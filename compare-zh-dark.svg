@@ -110,6 +110,6 @@
 <path d="M1070.8 1036v-172.0q0 -4 4 -4h54q4 0 4 4v172.0z" fill="#d28e05"/>
 <text x="1101.8" y="850.0" font-size="18" font-weight="500" fill="#efefef" text-anchor="middle">80.7</text>
 <text x="1101.8" y="1060.0" font-size="15" font-weight="400" fill="#a3a3a3" text-anchor="middle">mihomo</text>
-<text x="40.0" y="1114.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">Mynthe 0.1.0、Concord 0.1.1、mihomo 1.19.36。三个轮流跑五轮取中位数，内存是三轮。2027 年 1 月 1 日，三核 x86-64 虚拟服务器，Linux。</text>
+<text x="40.0" y="1114.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">Mynthe 0.1.0、Concord 0.1.1、mihomo 1.19.36。三个轮流跑五轮取中位数，内存和断线是三轮。2027 年 1 月 1 日，三核 x86-64 虚拟服务器，Linux。</text>
 <text x="40.0" y="1135.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">服务端是 Xray 26.12.31 和 Hysteria 2.14.1。最后两格在 Linux 容器里量，最后一格来回 150 毫秒，用的是稍早一点的 Mynthe。</text>
 </svg>

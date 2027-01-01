@@ -110,6 +110,6 @@
 <path d="M1070.8 1036v-172.0q0 -4 4 -4h54q4 0 4 4v172.0z" fill="#d28e05"/>
 <text x="1101.8" y="850.0" font-size="18" font-weight="500" fill="#efefef" text-anchor="middle">80.7</text>
 <text x="1101.8" y="1060.0" font-size="15" font-weight="400" fill="#a3a3a3" text-anchor="middle">mihomo</text>
-<text x="40.0" y="1114.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">Mynthe 0.1.0, Concord 0.1.1, mihomo 1.19.36. Medians of five alternating runs, three for memory. 1 January 2027, 3-core x86-64 virtual server, Linux.</text>
+<text x="40.0" y="1114.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">Mynthe 0.1.0, Concord 0.1.1, mihomo 1.19.36. Medians of five alternating runs, three for memory and the dead line. 1 January 2027, 3-core x86-64 virtual server, Linux.</text>
 <text x="40.0" y="1135.0" font-size="14" font-weight="400" fill="#a3a3a3" text-anchor="start">Servers: Xray 26.12.31 and Hysteria 2.14.1. The last two charts are from Linux containers, the last one with a 150 ms round trip and a slightly earlier Mynthe build.</text>
 </svg>
