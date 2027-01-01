@@ -2,7 +2,9 @@ name: Check
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'e2e/results/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'e2e/results/**', '.github/ISSUE_TEMPLATE/**']
 permissions:
   contents: read
 concurrency:
