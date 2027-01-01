@@ -31,10 +31,13 @@ pub fn memory() -> u64 {
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// 分配器默认要攒一会儿才还，改成马上还：速度量不出差别，满载过后占的内存少一半。
-/// 程序一开始就叫，晚了前面开的那些还是老样子。
+/// 用完的内存缓多少毫秒才还给系统。零是马上还：Naive 每收一块都借一次还一次，还了又借，
+/// 处理器多花一半。默认的要久得多，忙完以后会攒着不还。
+const PURGE_AFTER: std::ffi::c_long = 10;
+
+/// 让分配器省着用内存。程序一开始就叫，晚了前面开的那些还是老样子。
 pub fn frugal() {
-    mimalloc::option_set(mimalloc::sys::mi_option_purge_delay, 0);
+    mimalloc::option_set(mimalloc::sys::mi_option_purge_delay, PURGE_AFTER);
 }
 
 /// 把这条线程用完的内存还给系统。干完很费内存的事，就在干活的那条线程上叫一声。
