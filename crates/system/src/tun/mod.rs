@@ -72,6 +72,9 @@ pub enum TunError {
     /// 后面接着写是谁占着、等了多久，也可以空着。
     #[error("这个名字的网卡已经有了{0}")]
     Taken(Box<str>),
+    /// 系统给的名字。别的软件是照要求的名字找它的，找不到就等于没开。
+    #[error("系统给这张网卡起了别的名字：{0}")]
+    Renamed(Box<str>),
     #[error("缺少系统组件：{0}")]
     Missing(&'static str),
     #[error("{0}：{1}")]

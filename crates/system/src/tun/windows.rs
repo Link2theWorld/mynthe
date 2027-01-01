@@ -25,10 +25,10 @@ use windows_sys::Win32::Foundation::{
     ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceIndexToLuid, CreateIpForwardEntry2, CreateUnicastIpAddressEntry,
-    DeleteIpForwardEntry2, GetIpInterfaceEntry, InitializeIpForwardEntry,
-    InitializeUnicastIpAddressEntry, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW,
-    MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
+    ConvertInterfaceIndexToLuid, ConvertInterfaceLuidToAlias, CreateIpForwardEntry2,
+    CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIpInterfaceEntry,
+    InitializeIpForwardEntry, InitializeUnicastIpAddressEntry, MIB_IPFORWARD_ROW2,
+    MIB_IPINTERFACE_ROW, MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 use windows_sys::Win32::Networking::WinSock::{
@@ -84,12 +84,16 @@ impl PlatformTun {
         let seat = Seat::take(checked.name.as_deref())?;
         let has_v6 = !checked.v6_addrs.is_empty();
         let dev = seat.open(|| build(checked, &seat, &dll_path), map_open_error)?;
-        let real_name =
-            dev.name().map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
         let if_index =
             dev.if_index().map_err(|e| TunError::System("读取 Windows 网卡编号失败", e))?;
         let luid = index_to_luid(if_index)
             .map_err(|e| TunError::System("读取 Windows 网卡 LUID 失败", e))?;
+        // 以系统登记的为准。名字撞上了别的，系统会悄悄换一个，不会报错。
+        let real_name =
+            name_of(luid).map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
+        if real_name.to_lowercase() != seat.name.to_lowercase() {
+            return Err(TunError::Renamed(real_name.into()));
+        }
 
         // 补装额外的 IPv4 地址（tun-rs 未开 address-management 时仅配置第一个 IPv4）。
         for &(ip, bits) in checked.v4_addrs.iter().skip(1) {
@@ -217,6 +221,18 @@ fn index_to_luid(if_index: u32) -> io::Result<NET_LUID_LH> {
     let code = unsafe { ConvertInterfaceIndexToLuid(if_index, &raw mut luid) };
     win_result(code)?;
     Ok(luid)
+}
+
+/// 系统里登记的名字，也就是用户和别的软件看到的那个。
+fn name_of(luid: NET_LUID_LH) -> io::Result<String> {
+    // 系统规定最长 256 个字，再加结尾的零。
+    let mut room = [0_u16; 257];
+    // SAFETY: `luid` 有效，`room` 有 `room.len()` 个字可写。
+    let code =
+        unsafe { ConvertInterfaceLuidToAlias(&raw const luid, room.as_mut_ptr(), room.len()) };
+    win_result(code)?;
+    let name: Vec<u16> = room.into_iter().take_while(|c| *c != 0).collect();
+    Ok(String::from_utf16_lossy(&name))
 }
 
 fn add_unicast_addr(luid: NET_LUID_LH, ip: IpAddr, prefix_len: u8) -> io::Result<()> {

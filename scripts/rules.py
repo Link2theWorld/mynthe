@@ -41,7 +41,7 @@ ALLOWED = {
     "crates/system/src/net/windows.rs": {"unsafe_code"},
     "crates/system/src/mac_store.rs": {"unsafe_code"},
     "crates/system/src/speech.rs": {"unsafe_code"},
-    "crates/system/src/user.rs": {"unsafe_code"},
+    "crates/system/src/user/mod.rs": {"unsafe_code"},
     "crates/system/src/who/linux.rs": {"unsafe_code"},
     "crates/system/src/who/mac.rs": {"unsafe_code"},
     "crates/system/src/who/windows.rs": {"unsafe_code"},

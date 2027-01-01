@@ -3,7 +3,7 @@
 //! Myntra 让核心以管理员的身份跑，可是配置、名单这些文件都是用户的。拿管理员的权限去碰它们，
 //! 别的程序放一个链接、换一个文件夹，就能让核心替它读写系统文件。
 //! 所以替用户碰文件时，这条线程先换回用户自己的身份，碰完再换回来。
-//! Windows 上核心由服务或者用户自己开，没有这回事。
+//! Windows 上由系统服务开的核心也一样，见 `windows.rs`；用户自己开的没有这回事。
 
 // 理由：看身份、按线程换身份都只有系统调用。
 #![allow(unsafe_code)]
@@ -16,36 +16,51 @@ thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod sys;
+
 /// 管理员替谁跑：真正的用户和组。没有替谁就是空的。
 #[cfg(unix)]
-fn behalf() -> Option<(u32, u32)> {
-    // SAFETY: 这三个调用没有参数，不会失败。
-    let (uid, acting, gid) = unsafe { (libc::getuid(), libc::geteuid(), libc::getgid()) };
-    (uid != acting).then_some((uid, gid))
+mod who {
+    use std::io;
+
+    #[derive(Clone, Copy)]
+    pub struct Who {
+        pub uid: u32,
+        pub gid: u32,
+    }
+
+    pub fn behalf() -> io::Result<Option<Who>> {
+        // SAFETY: 这三个调用没有参数，不会失败。
+        let (uid, acting, gid) = unsafe { (libc::getuid(), libc::geteuid(), libc::getgid()) };
+        Ok((uid != acting).then_some(Who { uid, gid }))
+    }
 }
 
-#[cfg(not(unix))]
-fn behalf() -> Option<(u32, u32)> {
-    None
-}
+#[cfg(windows)]
+use sys::behalf;
+#[cfg(unix)]
+use who::behalf;
 
 /// 用真正的用户的权限碰文件。`work` 里不能等别的事：换的只是这一条线程。
 /// 换不过去就不做，报错。
 pub fn as_user<T, E: From<io::Error>>(work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-    let Some((uid, gid)) = behalf() else { return work() };
-    let _back = Back::new(uid, gid)?;
+    let Some(who) = behalf()? else { return work() };
+    let _back = Back::enter(|| sys::enter(who))?;
     work()
 }
 
-/// 以后都只用真正的用户的权限，回不来了。
+/// 以后都只用真正的用户的权限，回不来了。Windows 上整个程序换不了，只管得到 `as_user` 里面的。
 pub fn give_up() -> io::Result<()> {
-    let Some((uid, gid)) = behalf() else { return Ok(()) };
     #[cfg(unix)]
-    // SAFETY: 参数就是这个进程真正的用户和组。先换组：换了用户就没权限换组了。
-    if unsafe { libc::setgid(gid) != 0 || libc::setuid(uid) != 0 } || behalf().is_some() {
-        return Err(io::Error::last_os_error());
+    if let Some(who) = behalf()? {
+        // SAFETY: 参数就是这个进程真正的用户和组。先换组：换了用户就没权限换组了。
+        let failed = unsafe { libc::setgid(who.gid) != 0 || libc::setuid(who.uid) != 0 };
+        if failed || behalf()?.is_some() {
+            return Err(io::Error::last_os_error());
+        }
     }
-    let _ = (uid, gid);
     Ok(())
 }
 
@@ -53,9 +68,9 @@ pub fn give_up() -> io::Result<()> {
 struct Back;
 
 impl Back {
-    fn new(uid: u32, gid: u32) -> io::Result<Self> {
+    fn enter(enter: impl FnOnce() -> io::Result<()>) -> io::Result<Self> {
         if DEPTH.get() == 0 {
-            sys::enter(uid, gid)?;
+            enter()?;
         }
         DEPTH.set(DEPTH.get() + 1);
         Ok(Self)
@@ -83,9 +98,9 @@ mod sys {
     /// `sys/kauth.h` 的 `KAUTH_UID_NONE`、`KAUTH_GID_NONE`：换回进程自己的身份。
     const NONE: u32 = u32::MAX - 100;
 
-    pub fn enter(uid: u32, gid: u32) -> io::Result<()> {
+    pub fn enter(who: super::who::Who) -> io::Result<()> {
         // SAFETY: 只有两个数字。失败时身份没变，报错。
-        match unsafe { pthread_setugid_np(uid, gid) } {
+        match unsafe { pthread_setugid_np(who.uid, who.gid) } {
             0 => Ok(()),
             _ => Err(io::Error::last_os_error()),
         }
@@ -112,8 +127,8 @@ mod sys {
         }
     }
 
-    pub fn enter(uid: u32, gid: u32) -> io::Result<()> {
-        if set(uid, gid) {
+    pub fn enter(who: super::who::Who) -> io::Result<()> {
+        if set(who.uid, who.gid) {
             return Ok(());
         }
         leave();
@@ -132,11 +147,11 @@ mod sys {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux", target_os = "android"))))]
 mod sys {
     use std::io;
 
-    pub fn enter(_uid: u32, _gid: u32) -> io::Result<()> {
+    pub fn enter(_who: super::who::Who) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
 
