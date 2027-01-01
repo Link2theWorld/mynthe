@@ -50,10 +50,25 @@ pub async fn attach(desk: Arc<Desk>, at: &Path, token: &Secret) -> Result<(), Ta
     #[cfg(unix)]
     let io = tokio::net::UnixStream::connect(at).await.map_err(TalkError::Connect)?;
     #[cfg(windows)]
-    let io = tokio::net::windows::named_pipe::ClientOptions::new()
-        .open(at)
-        .map_err(TalkError::Connect)?;
+    let io = open_pipe(at).await.map_err(TalkError::Connect)?;
     talk(desk, io, token).await
+}
+
+/// 那头一个口子一次只接一个，正忙就隔一会儿再试。别的错马上报。
+#[cfg(windows)]
+async fn open_pipe(at: &Path) -> io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    /// 系统说口子都忙着（`ERROR_PIPE_BUSY`）。
+    const BUSY: i32 = 231;
+    const AGAIN: Duration = Duration::from_millis(50);
+    let start = tokio::time::Instant::now();
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(at) {
+            Err(e) if e.raw_os_error() == Some(BUSY) && start.elapsed() < GREETING => {
+                tokio::time::sleep(AGAIN).await;
+            }
+            done => return done,
+        }
+    }
 }
 
 pub(crate) async fn talk(
@@ -256,5 +271,32 @@ impl Talk {
             going.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
         });
         table.insert(id, Going { task, sub: Some((sub, credit)) });
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
+
+    use super::*;
+
+    /// 唯一的口子先被别人占着，放开以后接得上；根本没有的马上报错，不傻等。
+    #[tokio::test]
+    async fn a_busy_pipe_is_tried_again() {
+        let at = format!(r"\\.\pipe\mynthe-busy-{}", std::process::id());
+        let first = ServerOptions::new().max_instances(2).create(&at).unwrap();
+        let other = ClientOptions::new().open(&at).unwrap();
+        first.connect().await.unwrap();
+        let path = Path::new(&at).to_owned();
+        let waiting = tokio::spawn(async move { open_pipe(&path).await.map(drop) });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!waiting.is_finished());
+        let _second = ServerOptions::new().max_instances(2).create(&at).unwrap();
+        waiting.await.unwrap().unwrap();
+        drop(other);
+
+        let start = std::time::Instant::now();
+        assert!(open_pipe(Path::new(r"\\.\pipe\mynthe-nobody")).await.is_err());
+        assert!(start.elapsed() < Duration::from_secs(2));
     }
 }
