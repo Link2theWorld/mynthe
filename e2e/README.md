@@ -21,7 +21,7 @@ python3 e2e/compare.py hy2 all 5
 env -u MIHOMO python3 e2e/compare.py naive all 5
 ```
 
-About twelve minutes. The three cores take turns against the same server and the same files. Each line is a median;
+About a quarter of an hour. The three cores take turns against the same server and the same files. Each line is a median;
 `.work/compare/*.json` keeps every run with its minimum and maximum. mihomo sits out Naive because its Naive client only
 trusts publicly issued certificates, so it cannot reach the test server.
 
@@ -62,7 +62,7 @@ python3 e2e/compare.py hy2 all 5
 env -u MIHOMO python3 e2e/compare.py naive all 5
 ```
 
-大约十二分钟。三个核心轮流连同一个服务端、下同样的文件。屏幕上是中位数，`.work/compare/*.json` 里有每一轮的数和最快、最慢。
+大约一刻钟。三个核心轮流连同一个服务端、下同样的文件。屏幕上是中位数，`.work/compare/*.json` 里有每一轮的数和最快、最慢。
 mihomo 不参加 Naive 那一项：它的 Naive 只认公开签发的证书，连不上测试用的服务端。
 
 `e2e/servers.py vless hy2 naive ss` 比的是当服务器时和官方服务端；`e2e/weak_net.sh wireguard` 在容器里量又远又丢包的路。
