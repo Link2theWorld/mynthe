@@ -18,9 +18,9 @@ mod web;
 mod tests;
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use model::{Aim, Draft, FORMAT, Send};
+use model::{Aim, Draft, FORMAT, Listen, Send, WebSpec};
 use serde_json::{Map, Value};
 
 use crate::book::LineBook;
@@ -155,6 +155,10 @@ pub(crate) fn fuzz(data: &[u8]) {
 
 /// 读一份 Myntra 写的配置。
 pub fn read(text: &[u8], given: &Given) -> Result<Own, ImportError> {
+    parse_own_clash(&root(text)?, given)
+}
+
+fn root(text: &[u8]) -> Result<Val, ImportError> {
     if text.len() > MAX_OWN_BYTES {
         return Err(ImportError::TooBig);
     }
@@ -164,10 +168,26 @@ pub fn read(text: &[u8], given: &Given) -> Result<Own, ImportError> {
         return Err(ImportError::Unknown);
     }
     let root = if trimmed.starts_with('{') { parse_json(trimmed)? } else { parse_yaml(trimmed)? };
-    if !is_own_clash_document(&root) {
-        return Err(ImportError::Unknown);
-    }
-    parse_own_clash(&root, given)
+    if is_own_clash_document(&root) { Ok(root) } else { Err(ImportError::Unknown) }
+}
+
+/// 一份配置里的本机口子和网页控制接口。
+pub struct Doors {
+    pub listen: Vec<Listen>,
+    pub web: Option<WebSpec>,
+    /// 写了网页控制接口的地址。写了却没有 `web`，是没带口令或者写错了。
+    pub asked_web: bool,
+    pub notes: Vec<Note>,
+}
+
+/// 只读口子。命令行转换配置时用：用户自己拿着这份配置来转，里面的口子才认。
+/// 面板的网页文件不带过去，那个文件夹在别的地方。
+pub fn doors(text: &[u8]) -> Result<Doors, ImportError> {
+    let (root, mut notes) = (root(text)?, Vec::new());
+    let listen = parse_listens(&root, &mut notes);
+    let web = parse_web(&root, Path::new(""), &mut notes);
+    let asked_web = root.get("external-controller").and_then(Val::as_non_empty).is_some();
+    Ok(Doors { listen, web: web.map(|w| WebSpec { folder: None, ..w }), asked_web, notes })
 }
 
 fn parse_geo_urls(root: &Val) -> BTreeMap<Box<str>, Box<str>> {

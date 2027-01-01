@@ -33,7 +33,7 @@ systemctl enable --now mynthe
 | `mynthe check plan.toml` | 只检查写得对不对，不启动 |
 | `mynthe run plan.toml` | 跑起来 |
 | `mynthe keys` | 生成各种钥匙，写在屏幕上，不存 |
-| `mynthe convert 订阅.yaml 文件夹` | 把订阅转成计划 |
+| `mynthe convert 订阅.yaml 文件夹` | 把订阅转成计划，里面写的本机端口、网页面板一起带过来；没写端口就用 `127.0.0.1:7890` |
 | `journalctl -u mynthe -n 50` | 看最近的日志。里面不写网址和地址 |
 
 改了计划以后 `systemctl restart mynthe`，约一秒。启动前会先检查，写错了不会启动，日志里说明哪里错。
@@ -63,7 +63,7 @@ systemctl enable --now mynthe
 家里的手机、电视不用装东西，连上网就走线路。**核心停了、崩了，家里设备只会断网，不会变成直连。**
 
 1. 拿订阅转一份计划：`mynthe convert 订阅.yaml /etc/mynthe`
-2. 照 `examples/router.toml`，把最前面的两段 `[[take]]` 加进去。要看面板再加 `[web]`。
+2. 照 `examples/router.toml`，把最前面的两段 `[[take]]` 加进去。面板在订阅里写了地址和口令的会自动带过来，没有就自己加 `[web]`。
 3. 装防火墙规则：
 
    ```bash

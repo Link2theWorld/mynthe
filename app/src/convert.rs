@@ -3,12 +3,17 @@
 use std::collections::HashMap;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
-use import::{Fits, Level, Options};
+use import::{Fits, Level, Note, Options};
+use model::{Draft, Listen};
 use zeroize::Zeroizing;
 
 use crate::say;
+
+/// 配置里没写本机端口时用这个，和常见的客户端一样。
+const DEFAULT_PORT: u16 = 7890;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConvertError {
@@ -28,7 +33,9 @@ pub fn convert(from: &Path, folder: &Path, fits: Fits) -> Result<Vec<String>, Co
     let folder = folder.canonicalize()?;
     let options =
         Options { folder: folder.join("rule-sets"), parts: HashMap::new(), fits: Some(fits) };
-    let done = import::subscription(&text, &options)?;
+    let mut done = import::subscription(&text, &options)?;
+    let mut ports = Vec::new();
+    add_doors(&text, &mut done.draft, &mut done.notes, &mut ports);
     for (path, data) in &done.files {
         if let Some(parent) = path.parent() {
             make_folder(parent)?;
@@ -55,8 +62,58 @@ pub fn convert(from: &Path, folder: &Path, fits: Fits) -> Result<Vec<String>, Co
     said.extend(done.wanted.iter().map(|(name, _)| {
         format!("{}: {name}", say("A proxy provider was not downloaded", "还缺一份线路，没有下载"))
     }));
+    said.extend(ports);
     said.push(format!("{}: {}", say("Written", "写好了"), path.display()));
     Ok(said)
+}
+
+/// 把配置里写的本机口子和网页控制接口带过来，一个口子都没写的给一个默认的，不然跑起来没有地方可连。
+/// `said` 里写上开了哪些。
+fn add_doors(text: &[u8], draft: &mut Draft, notes: &mut Vec<Note>, said: &mut Vec<String>) {
+    // 分享链接之类没有口子可写，当作没写。
+    let doors = import::own::doors(text).ok();
+    let (mut listen, mut asked_web) = (Vec::new(), false);
+    if let Some(doors) = doors {
+        (listen, asked_web, draft.web) = (doors.listen, doors.asked_web, doors.web);
+        // 没口令这件事下面单独说。
+        notes.extend(doors.notes.into_iter().filter(|n| &*n.name != "external-controller"));
+    }
+    let chosen = !listen.is_empty();
+    if !chosen {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+        listen.push(Listen { name: "local".into(), address, open: false, users: Vec::new() });
+    }
+    for door in &listen {
+        let what = if chosen {
+            say("Local port", "本机端口")
+        } else {
+            say("The file names no local port, so this one is used", "配置里没写本机端口，用默认的")
+        };
+        said.push(format!("{what}: {}", door.address));
+        if door.open && door.users.is_empty() {
+            said.push(
+                say(
+                    "  Other devices can use it without a password (allow-lan)",
+                    "  别的设备不用口令就能连（allow-lan）",
+                )
+                .into(),
+            );
+        }
+    }
+    draft.listen = listen;
+    match &draft.web {
+        Some(web) => {
+            said.push(format!("{}: {}", say("Control API", "网页控制接口"), web.address));
+        }
+        None if asked_web => said.push(
+            say(
+                "Control API left out: external-controller needs an address and a secret",
+                "网页控制接口没带过来：external-controller 要写对地址，还要有口令（secret）",
+            )
+            .into(),
+        ),
+        None => {}
+    }
 }
 
 /// 里面有密码，别的用户不能看。
