@@ -2,7 +2,8 @@ This release fixes taking over all traffic with the virtual network card on Wind
 
 - **macOS:** Mynthe can reach the internet again while the card is on. Before, its own connections failed with "Network is unreachable".
 - **Windows:** Mynthe starts again after it was killed. Before, it said that the name of the card was taken.
-- **Windows:** programs look up names only through Mynthe while the card is on. Before, Windows also asked the DNS server of the real network card.
+- **Windows:** programs look up names only through Mynthe while the card is on. Before, Windows also asked the DNS server of the real network card. A program that asks the router on your local network directly now gets no answer.
+- **Windows:** changing the card's settings while it is on no longer leaves you without a card.
 - **Windows:** the computer's name, which Windows announces on every card, is no longer passed on.
 - **All systems:** a card without a name in the plan is now called `tun0` on Linux and `Ethernet 2` on Windows, or the next free number. If a script of yours looks for a card called `mynthe`, write that name under `[tun]`.
 
@@ -18,7 +19,8 @@ Taking over all traffic with the virtual network card is tested on Linux, Window
 
 - **macOS：** 开着网卡时，Mynthe 自己又能连上外面了。以前它往外连都会失败，报 “Network is unreachable”。
 - **Windows：** 被强行结束以后能再启动。以前会说网卡的名字已经有人用了。
-- **Windows：** 开着网卡时，程序查域名只问 Mynthe。以前 Windows 还会同时去问真网卡的域名服务器。
+- **Windows：** 开着网卡时，程序查域名只问 Mynthe。以前 Windows 还会同时去问真网卡的域名服务器。程序直接去问局域网里的路由器，现在得不到回答。
+- **Windows：** 开着网卡时改它的设置，新网卡不会再开不起来。
 - **Windows：** 系统会往每张网卡上广播电脑的名字，现在不再转出去。
 - **所有系统：** 计划里没写网卡名字的，现在 Linux 上叫 `tun0`，Windows 上叫 `Ethernet 2`，有人用了就往后数。你的脚本要是认 `mynthe` 这个名字，请在 `[tun]` 里写明。
 
