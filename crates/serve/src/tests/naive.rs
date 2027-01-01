@@ -223,6 +223,11 @@ async fn naive_wrong_auth_never_returns_407_and_plain_h2_client_works() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn naive_works_with_system_curl_proxy_http2() {
+    let about = Command::new("curl").arg("--version").output().unwrap().stdout;
+    if !String::from_utf8_lossy(&about).contains("HTTP2") {
+        eprintln!("这台机器的 curl 不带 HTTP/2（Windows 自带的就是），跳过");
+        return;
+    }
     let certs = CertBundle::generate();
     // 启一个最小 HTTP 目标服务器，给 curl 通过我们的 Naive HTTP/2 代理访问。
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
