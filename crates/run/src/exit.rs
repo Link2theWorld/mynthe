@@ -201,6 +201,15 @@ impl Exit {
         })
     }
 
+    /// 在虚拟网卡自己那一段里，真的网卡都够不着。那里没有别的设备，送出去只会漏到外面。
+    pub fn is_hollow(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        self.read(|s| {
+            s.tun.iter().any(|t| t.nets.iter().any(|n| n.contains(ip)))
+                && !s.net.near.iter().any(|n| n.net.contains(ip))
+        })
+    }
+
     /// 本机在各个网络里的地址，不算本机自己用的那些。组网时告诉别的设备，好在同一个局域网里直连。
     #[cfg(feature = "server")]
     pub fn locals(&self) -> Vec<IpAddr> {

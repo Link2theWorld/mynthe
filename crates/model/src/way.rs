@@ -81,7 +81,7 @@ pub enum Why {
     AllDown,
     #[error("这条线路不能传数据报，也没有指定另一条来传")]
     NoDatagram,
-    #[error("会绕回核心自己的端口")]
+    #[error("会绕回核心自己")]
     Loop,
     #[error("外面来的访客不许去服务器自己和它内网的地址")]
     Private,

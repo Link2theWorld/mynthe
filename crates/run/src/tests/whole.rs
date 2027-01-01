@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use line::BoxFuture;
-use model::{Host, TunSpec};
+use model::{Host, To, Transport, TunSpec, Why};
 use stack::{Packets, Port, Shape, Stack};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -18,6 +18,7 @@ use tokio::time::{Instant, timeout};
 
 use super::rig::*;
 use crate::catch::Catch;
+use crate::decide::Seen;
 use crate::engine::Engine;
 use crate::whole::{stack, take_in};
 
@@ -129,6 +130,27 @@ fn names(line: &str) -> String {
          [[rule]]\nwhen={{address=[\"127.0.0.0/8\"]}}\nto=\"direct\"\n\
          [[line]]\nname=\"址\"\nkind=\"by_address\"\nserver=\"c.example\"\nport=1\n"
     )
+}
+
+/// 虚拟网卡那一段里没有别的设备。Windows 往那里的广播地址喊自己的电脑名，不能照规则送出去。
+#[tokio::test]
+async fn nothing_leaves_for_the_cards_own_range() {
+    let (engine, _dial) = engine("[[rule]]\nwhen=\"always\"\nto=\"direct\"\n").await;
+    let hub = &engine.hub;
+    let ask = async |to: &str| {
+        let setup = hub.now.get().unwrap();
+        let mut seen = Seen::ours(Transport::Udp, &to.parse::<SocketAddr>().unwrap().into());
+        hub.consult(&setup, &mut seen).await.map(|said| said.to)
+    };
+    let (broadcast, outside) = ("198.18.255.255:137", "203.0.113.1:137");
+    assert_eq!(ask(broadcast).await, Ok(To::Direct), "没接管时和别的地址一样");
+    let address = vec!["198.18.0.1/16".parse_own(), "fdfe:dcba:9876::1/64".parse_own()];
+    hub.exit.take_over("没有这张网卡", &TunSpec { address, ..TunSpec::default() });
+    for inside in [broadcast, "198.18.0.1:80", "[fdfe:dcba:9876::5]:443", "[::ffff:198.18.3.4]:53"]
+    {
+        assert_eq!(ask(inside).await, Err(Why::Loop), "{inside}");
+    }
+    assert_eq!(ask(outside).await, Ok(To::Direct));
 }
 
 #[tokio::test]

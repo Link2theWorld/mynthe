@@ -166,6 +166,10 @@ impl Hub {
                 return Ok(To::Line(home::ID).into());
             }
         }
+        // Windows 会往每张网卡那一段的广播地址喊自己的电脑名。照规则送的话，就喊到外面去了。
+        if seen.host.ip().is_some_and(|ip| self.exit.is_hollow(ip)) {
+            return Err(Why::Loop);
+        }
         if let Send::All(to) = setup.send() {
             return Ok(Said { to, rule: None, not_direct: false });
         }
