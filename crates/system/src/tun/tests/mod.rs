@@ -43,13 +43,13 @@ fn validate_names_for_all_platforms() {
         assert!(plan::validate_name(bad, TargetOs::MacOs).is_err(), "{bad}");
     }
 
-    assert_eq!(plan::validate_name("", TargetOs::Linux).unwrap().as_deref(), Some("mynthe"));
+    assert_eq!(plan::validate_name("", TargetOs::Linux).unwrap(), None);
     assert_eq!(plan::validate_name("tun0", TargetOs::Linux).unwrap().as_deref(), Some("tun0"));
     assert!(plan::validate_name("1234567890123456", TargetOs::Linux).is_err());
     assert!(plan::validate_name("bad/name", TargetOs::Linux).is_err());
     assert!(plan::validate_name("bad name", TargetOs::Linux).is_err());
 
-    assert_eq!(plan::validate_name("", TargetOs::Windows).unwrap().as_deref(), Some("mynthe"));
+    assert_eq!(plan::validate_name("", TargetOs::Windows).unwrap(), None);
     assert_eq!(
         plan::validate_name("My Tun", TargetOs::Windows).unwrap().as_deref(),
         Some("My Tun")
@@ -79,6 +79,15 @@ fn prepare_validates_addresses_and_mtu() {
 
     spec.address = vec![own("fd00::1/64")];
     assert!(plan::prepare(&spec, TargetOs::Linux).is_err(), "缺少 IPv4 地址必须报错");
+}
+
+/// 没写名字时挑的名字不撞别人的，也看不出是谁开的。
+#[test]
+fn the_picked_name_is_free_and_says_nothing() {
+    assert_eq!(plan::pick_name("tun", 0, |_| false).unwrap(), "tun0");
+    let taken = |name: &str| ["Ethernet 2", "Ethernet 3"].contains(&name);
+    assert_eq!(plan::pick_name("Ethernet ", 2, taken).unwrap(), "Ethernet 4");
+    assert_eq!(plan::pick_name("tun", 0, |_| true), None);
 }
 
 /// Mac、Windows 上让系统查域名去问虚拟网卡里的一个邻居地址，它一定要在路由里。

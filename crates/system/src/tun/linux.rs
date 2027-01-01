@@ -19,7 +19,7 @@ use tun_rs::{AsyncDevice, DeviceBuilder, GROTable, VIRTIO_NET_HDR_LEN};
 use crate::tun::TunError;
 use crate::tun::gso::{self, build_icmpv6_prohibited};
 use crate::tun::linux_route::{LinuxRouteState, NetlinkSocket};
-use crate::tun::plan::{CheckedSpec, RoutePlan};
+use crate::tun::plan::{CheckedSpec, RoutePlan, pick_name};
 
 /// 单次 `Packets::recv` 最多批量拉取的报文数，平衡吞吐与延迟。
 const MAX_BATCH: usize = 64;
@@ -53,12 +53,14 @@ struct LinuxTx {
 
 impl PlatformTun {
     pub(crate) fn open(checked: &CheckedSpec) -> Result<Self, TunError> {
-        let wanted = checked.name.as_deref().unwrap_or("mynthe");
-        if interface_exists(wanted)? {
-            return Err(TunError::Taken);
-        }
+        let wanted = match &checked.name {
+            Some(name) if interface_exists(name)? => None,
+            Some(name) => Some(name.clone()),
+            None => pick_name("tun", 0, |name| interface_exists(name).unwrap_or(true)),
+        };
+        let wanted = wanted.ok_or(TunError::Taken)?;
 
-        let (dev, offload) = build_linux_device(checked, wanted)?;
+        let (dev, offload) = build_linux_device(checked, &wanted)?;
         let real_name = dev.name().map_err(|e| TunError::System("读取虚拟网卡名字失败", e))?;
         let if_index = dev.if_index().map_err(|e| TunError::System("读取虚拟网卡编号失败", e))?;
 

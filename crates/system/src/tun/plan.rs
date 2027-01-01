@@ -8,9 +8,6 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use model::{Net, Own, Routes, TunSpec};
 
-/// 默认虚拟网卡名字（Linux 与 Windows 在未指定名字时使用）。
-pub(crate) const DEFAULT_TUN_NAME: &str = "mynthe";
-
 /// Linux 与 macOS 网卡名长度上限（含末尾 NUL 为 16，见 POSIX `<net/if.h>` `IFNAMSIZ`）。
 const UNIX_MAX_NAME_LEN: usize = 15;
 /// Windows 适配器别名上限（与 `model::plan::check` 保持一致）。
@@ -56,7 +53,7 @@ pub(crate) struct V6Prefix {
 /// 经校验后的虚拟网卡打开参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CheckedSpec {
-    /// 传给系统的网卡名；Mac 上留空或写 `utun` 时为 `None`，交由内核自动挑号。
+    /// 传给系统的网卡名；`None` 是没写，Mac 由内核挑号，别的系统用 `pick_name` 挑一个。
     pub(crate) name: Option<String>,
     pub(crate) v4_addrs: Vec<(Ipv4Addr, u8)>,
     pub(crate) v6_addrs: Vec<(Ipv6Addr, u8)>,
@@ -144,6 +141,13 @@ fn names_server(own: Ipv4Addr, bits: u8) -> Ipv4Addr {
     })
 }
 
+/// 没写名字时挑一个没人用的：`base` 加号码，从 `first` 数起。用系统里常见的叫法，
+/// 不写软件自己的名字：网卡名是本机每个程序都看得到的。
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn pick_name(base: &str, first: u32, taken: impl Fn(&str) -> bool) -> Option<String> {
+    (first..first + 100).map(|n| format!("{base}{n}")).find(|name| !taken(name))
+}
+
 /// 按各系统规则校验并规范化网卡名。
 pub(crate) fn validate_name(
     raw: &str,
@@ -170,7 +174,7 @@ pub(crate) fn validate_name(
         }
         TargetOs::Linux => {
             if raw.is_empty() {
-                return Ok(Some(DEFAULT_TUN_NAME.to_owned()));
+                return Ok(None);
             }
             let ok = raw.len() <= UNIX_MAX_NAME_LEN
                 && !raw.bytes().any(|b| b == 0 || b == b'/' || b.is_ascii_whitespace());
@@ -181,7 +185,7 @@ pub(crate) fn validate_name(
         }
         TargetOs::Windows => {
             if raw.is_empty() {
-                return Ok(Some(DEFAULT_TUN_NAME.to_owned()));
+                return Ok(None);
             }
             if raw.len() > WINDOWS_MAX_NAME_LEN || raw.bytes().any(|b| b == 0) {
                 return bad("Windows 虚拟网卡名字不合规或太长");

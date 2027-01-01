@@ -40,7 +40,7 @@ use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAIL
 
 use crate::tun::TunError;
 use crate::tun::gso::build_icmpv6_prohibited;
-use crate::tun::plan::{CheckedSpec, RoutePlan};
+use crate::tun::plan::{CheckedSpec, RoutePlan, pick_name};
 use crate::tun::windows_names::Names;
 
 /// Wintun 环形缓冲容量（4 MiB，降低高吞吐下丢包概率）。
@@ -83,8 +83,16 @@ struct WindowsPackets {
 impl PlatformTun {
     pub(crate) fn open(checked: &CheckedSpec) -> Result<Self, TunError> {
         let dll_path = locate_wintun_dll()?;
-        let wanted = checked.name.as_deref().unwrap_or("mynthe");
-        wait_for_name(wanted)?;
+        let wanted = match &checked.name {
+            Some(name) => {
+                wait_for_name(name)?;
+                name.clone()
+            }
+            // 拔掉的真网卡也算占着名字，不然它插回来时会被改名。
+            None => pick_name("Ethernet ", 2, |name| find_luid(name).is_some())
+                .ok_or(TunError::Taken)?,
+        };
+        let wanted = wanted.as_str();
 
         let has_v6 = !checked.v6_addrs.is_empty();
         let mut builder = DeviceBuilder::new().name(wanted).mtu(checked.mtu).with(|opt| {
@@ -223,12 +231,7 @@ fn wait_for_name(name: &str) -> Result<(), TunError> {
 ///
 /// 程序被强行结束时网卡跟着没了，名字却还登记在系统里，照样查得到编号，只是查不到网卡。
 fn in_use(name: &str) -> bool {
-    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut luid = NET_LUID_LH { Value: 0 };
-    // SAFETY: `wide` 以 NUL 结尾，`luid` 指向有效可写结构体。
-    if unsafe { ConvertInterfaceAliasToLuid(wide.as_ptr(), &raw mut luid) } != NO_ERROR {
-        return false;
-    }
+    let Some(luid) = find_luid(name) else { return false };
     // SAFETY: `MIB_IF_ROW2` 为纯 C POD。
     let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
     row.InterfaceLuid = luid;
@@ -237,6 +240,15 @@ fn in_use(name: &str) -> bool {
     // 拔掉的真网卡也是“不在”，名字还是它的；虚拟的不在了就是没了。
     let gone = row.OperStatus == IfOperStatusNotPresent && row.Type == IF_TYPE_PROP_VIRTUAL;
     found && !gone
+}
+
+/// 系统里登记在这个名字下面的编号。
+fn find_luid(name: &str) -> Option<NET_LUID_LH> {
+    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut luid = NET_LUID_LH { Value: 0 };
+    // SAFETY: `wide` 以 NUL 结尾，`luid` 指向有效可写结构体。
+    let code = unsafe { ConvertInterfaceAliasToLuid(wide.as_ptr(), &raw mut luid) };
+    (code == NO_ERROR).then_some(luid)
 }
 
 fn index_to_luid(if_index: u32) -> io::Result<NET_LUID_LH> {

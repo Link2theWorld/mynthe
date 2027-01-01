@@ -54,7 +54,7 @@ pub(crate) fn resolvers(except: Option<&str>) -> Vec<SocketAddr> {
 /// 主网卡自己的解析服务器，写成 `resolv.conf` 的样子。用户手动设过的优先，没设过是路由器给的。
 #[cfg(target_os = "macos")]
 fn primary() -> Option<String> {
-    let store = Store::open("mynthe")?;
+    let store = Store::open("resolver")?;
     let main = store.read("State:/Network/Global/IPv4")?;
     let id = *texts(&main, "PrimaryService").first()?;
     ["Setup", "State"].iter().find_map(|from| {
