@@ -27,20 +27,22 @@ use windows_sys::Win32::Foundation::{
     ERROR_NOT_FOUND, ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceAliasToLuid, ConvertInterfaceIndexToLuid, CreateIpForwardEntry2,
-    CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIfEntry2, GetIpInterfaceEntry,
-    IF_TYPE_PROP_VIRTUAL, InitializeIpForwardEntry, InitializeUnicastIpAddressEntry, MIB_IF_ROW2,
-    MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW, MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
+    ConvertInterfaceAliasToLuid, ConvertInterfaceIndexToLuid, ConvertInterfaceLuidToGuid,
+    CreateIpForwardEntry2, CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIfEntry2,
+    GetIpInterfaceEntry, IF_TYPE_PROP_VIRTUAL, InitializeIpForwardEntry,
+    InitializeUnicastIpAddressEntry, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW,
+    MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusNotPresent, NET_LUID_LH};
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, IpDadStatePreferred, MIB_IPPROTO_NETMGMT, NlroManual, SOCKADDR_INET,
 };
 use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAILABLE};
+use windows_sys::core::GUID;
 
 use crate::tun::TunError;
 use crate::tun::gso::build_icmpv6_prohibited;
-use crate::tun::plan::{CheckedSpec, RoutePlan, pick_name};
+use crate::tun::plan::{CheckedSpec, RoutePlan, card_id, pick_name};
 use crate::tun::windows_names::Names;
 
 /// Wintun 环形缓冲容量（4 MiB，降低高吞吐下丢包概率）。
@@ -88,15 +90,14 @@ impl PlatformTun {
                 wait_for_name(name)?;
                 name.clone()
             }
-            // 拔掉的真网卡也算占着名字，不然它插回来时会被改名。
-            None => pick_name("Ethernet ", 2, |name| find_luid(name).is_some())
-                .ok_or(TunError::Taken)?,
+            None => pick_name("Ethernet ", 2, is_taken).ok_or(TunError::Taken)?,
         };
         let wanted = wanted.as_str();
 
         let has_v6 = !checked.v6_addrs.is_empty();
         let mut builder = DeviceBuilder::new().name(wanted).mtu(checked.mtu).with(|opt| {
             opt.wintun_file(dll_path.clone())
+                .device_guid(own_id(wanted))
                 .ring_capacity(WINTUN_RING_CAPACITY)
                 .metric(MIN_INTERFACE_METRIC as u16)
                 .wintun_log(false);
@@ -240,6 +241,20 @@ fn in_use(name: &str) -> bool {
     // 拔掉的真网卡也是“不在”，名字还是它的；虚拟的不在了就是没了。
     let gone = row.OperStatus == IfOperStatusNotPresent && row.Type == IF_TYPE_PROP_VIRTUAL;
     found && !gone
+}
+
+/// 自己挑名字时这个能不能用。拔掉的真网卡也算占着，不然它插回来时会被改名；上次自己留下的不算。
+fn is_taken(name: &str) -> bool {
+    let Some(luid) = find_luid(name) else { return false };
+    let (mut id, own) = (GUID::from_u128(0), GUID::from_u128(own_id(name)));
+    // SAFETY: 两个指针在调用期间都有效，`id` 可写。
+    let code = unsafe { ConvertInterfaceLuidToGuid(&raw const luid, &raw mut id) };
+    let parts = |g: GUID| (g.data1, g.data2, g.data3, g.data4);
+    code != NO_ERROR || parts(id) != parts(own) || in_use(name)
+}
+
+fn own_id(name: &str) -> u128 {
+    card_id(name, &std::env::var("COMPUTERNAME").unwrap_or_default())
 }
 
 /// 系统里登记在这个名字下面的编号。

@@ -148,6 +148,21 @@ pub(crate) fn pick_name(base: &str, first: u32, taken: impl Fn(&str) -> bool) ->
     (first..first + 100).map(|n| format!("{base}{n}")).find(|name| !taken(name))
 }
 
+/// Windows 上这张网卡的编号：同一台电脑上同一个名字的总是同一个。系统照编号给网卡存一份记录，
+/// 每次换新的，被强行结束一次就多一条没人收的。`machine` 是电脑名，不同的电脑编号就不同，认不出是谁。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn card_id(name: &str, machine: &str) -> u128 {
+    // Windows 的网卡名不分大小写。打散用的是 FNV-1a，换个起点算两遍。
+    let text = format!("{}\0{}", name.to_lowercase(), machine.to_lowercase());
+    let hash = |start: u64| {
+        text.bytes().fold(start, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    };
+    let (high, low) = (hash(0xcbf2_9ce4_8422_2325), hash(0x8422_2325_cbf2_9ce4));
+    // 第 8 版，怎么算由自己定（RFC 9562 第 5.8 节）。
+    let (high, low) = (high & !0xf000 | 0x8000, low & (u64::MAX >> 2) | 1 << 63);
+    u128::from(high) << 64 | u128::from(low)
+}
+
 /// 按各系统规则校验并规范化网卡名。
 pub(crate) fn validate_name(
     raw: &str,

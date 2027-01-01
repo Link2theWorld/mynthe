@@ -11,20 +11,26 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use model::{Net, Own, Routes, TunSpec};
-use system::tun::Tun;
+use system::tun::{Tun, TunError};
 
 const SERVER: &str = "198.18.0.2";
+/// 另开一个自己，开好网卡等着被强行结束。里面写网卡叫什么。
 const CHILD: &str = "MYNTHE_NAMES_CHILD";
+/// 写明名字的，和让我们自己挑的。
+const CARDS: [&str; 2] = if cfg!(windows) { ["mynthe-names", ""] } else { ["utun", ""] };
+
+fn said(words: &[&str]) -> String {
+    let done = Command::new(words[0]).args(&words[1..]).output().unwrap();
+    String::from_utf8_lossy(&done.stdout).into_owned()
+}
 
 /// 系统现在会去问谁。
 fn asked() -> String {
-    let words: &[&str] = if cfg!(windows) {
+    said(if cfg!(windows) {
         &["netsh", "interface", "ipv4", "show", "dnsservers"]
     } else {
         &["scutil", "--dns"]
-    };
-    let done = Command::new(words[0]).args(&words[1..]).output().unwrap();
-    String::from_utf8_lossy(&done.stdout).into_owned()
+    })
 }
 
 fn wait(there: bool) {
@@ -41,18 +47,18 @@ fn wait(there: bool) {
 fn others_can_ask(old: &str) -> bool {
     let ip = |word: &&str| word.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| !ip.is_loopback());
     let server = old.split_whitespace().find(ip).expect("测试机没有域名服务器");
-    let words = ["-type=a", "-timeout=2", "-retry=1", "github.com", server];
-    let done = Command::new("nslookup").args(words).output().unwrap();
-    String::from_utf8_lossy(&done.stdout).contains("Name:")
+    said(&["nslookup", "-type=a", "-timeout=2", "-retry=1", "github.com", server]).contains("Name:")
+}
+
+/// 系统里记着几张这种网卡，连已经没了的也算。
+#[cfg(windows)]
+fn records() -> usize {
+    let ask = "@(Get-PnpDevice -InstanceId 'SWD\\WINTUN\\*' -ErrorAction SilentlyContinue).Count";
+    said(&["powershell", "-NoProfile", "-NonInteractive", "-Command", ask]).trim().parse().unwrap()
 }
 
 /// 只接管一小段没人用的地址，测试机自己的联网不受影响。
-fn open() -> Tun {
-    try_open().unwrap()
-}
-
-fn try_open() -> Result<Tun, system::tun::TunError> {
-    let name = if cfg!(windows) { "mynthe-names" } else { "utun" };
+fn open(name: &str) -> Result<Tun, TunError> {
     Tun::open(&TunSpec {
         name: name.into(),
         address: vec![Own { ip: "198.18.0.1".parse().unwrap(), bits: 16 }],
@@ -67,20 +73,31 @@ fn try_open() -> Result<Tun, system::tun::TunError> {
 #[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
 async fn nothing_is_left_behind() {
     assert!(std::env::var_os("MYNTHE_TEST_MACHINE").is_some(), "只许在测试机上跑");
-    if std::env::var_os(CHILD).is_some() {
-        let tun = open();
+    if let Ok(name) = std::env::var(CHILD) {
+        let tun = open(&name).unwrap();
         println!("开好了");
         std::future::pending::<()>().await;
         drop(tun);
     }
     wait(false);
     let before = asked();
+    for name in CARDS {
+        closed_politely(name, &before);
+        killed_again_and_again(name, &before);
+    }
+}
+
+fn closed_politely(name: &str, before: &str) {
     #[cfg(windows)]
-    assert!(others_can_ask(&before), "测试机自己就查不了域名");
-    let tun = open();
+    assert!(others_can_ask(before), "测试机自己就查不了域名");
+    let tun = open(name).unwrap();
     wait(true);
     #[cfg(windows)]
-    assert!(!others_can_ask(&before), "开着的时候还问得到原来那台");
+    {
+        assert!(!others_can_ask(before), "开着的时候还问得到原来那台");
+        // 有人在用的名字不能抢。
+        assert!(matches!(open(tun.name()), Err(TunError::Taken)));
+    }
     #[cfg(target_os = "macos")]
     {
         // 补充的那条排在最前，原来的一条不少。
@@ -97,30 +114,36 @@ async fn nothing_is_left_behind() {
     wait(false);
     assert_eq!(asked(), before, "关掉以后和原来不一样");
     #[cfg(windows)]
-    assert!(others_can_ask(&before), "关掉以后还拦着");
+    assert!(others_can_ask(before), "关掉以后还拦着");
+}
 
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "nothing_is_left_behind", "--nocapture"])
-        .env(CHILD, "1")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let out = BufReader::new(child.stdout.take().unwrap());
-    assert!(out.lines().any(|l| l.unwrap().contains("开好了")));
-    wait(true);
-    child.kill().unwrap(); // 强行结束，它来不及收拾
-    child.wait().unwrap();
+fn killed_again_and_again(name: &str, before: &str) {
+    #[cfg(windows)]
+    let at_first = records();
+    for _ in 0..3 {
+        // 上一个刚被强行结束，同一个名字马上又要开得起来。
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "nothing_is_left_behind", "--nocapture"])
+            .env(CHILD, name)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = BufReader::new(child.stdout.take().unwrap());
+        assert!(out.lines().any(|l| l.unwrap().contains("开好了")), "{name:?} 没开起来");
+        wait(true);
+        child.kill().unwrap(); // 强行结束，它来不及收拾
+        child.wait().unwrap();
+    }
     wait(false);
     assert_eq!(asked(), before, "被强行结束以后和原来不一样");
     #[cfg(windows)]
-    assert!(others_can_ask(&before), "被强行结束以后还拦着");
-
-    // 网卡没了，名字还登记在系统里，不能当成有人在用。
-    let again = open();
-    wait(true);
-    // 真有人在用的，不能抢。
-    #[cfg(windows)]
-    assert!(matches!(try_open(), Err(system::tun::TunError::Taken)));
-    drop(again);
+    {
+        assert!(others_can_ask(before), "被强行结束以后还拦着");
+        let now = records();
+        assert!(now <= at_first + 1, "记录越积越多：{at_first} 变成 {now}");
+    }
+    drop(open(name).unwrap());
     wait(false);
+    #[cfg(windows)]
+    assert!(records() <= at_first, "正常关掉以后还留着记录");
 }

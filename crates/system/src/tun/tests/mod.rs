@@ -90,6 +90,16 @@ fn the_picked_name_is_free_and_says_nothing() {
     assert_eq!(plan::pick_name("tun", 0, |_| true), None);
 }
 
+/// 网卡的编号每次开都一样，才不会每被强行结束一次就多留一条记录。
+#[test]
+fn a_card_keeps_its_id() {
+    let id = plan::card_id("My Tun", "PC-1");
+    assert_eq!(id, plan::card_id("my tun", "pc-1"));
+    assert_ne!(id, plan::card_id("My Tun 2", "PC-1"));
+    assert_ne!(id, plan::card_id("My Tun", "PC-2"));
+    assert_eq!((id >> 76 & 0xf, id >> 62 & 3), (8, 2));
+}
+
 /// Mac、Windows 上让系统查域名去问虚拟网卡里的一个邻居地址，它一定要在路由里。
 #[test]
 fn names_are_asked_inside_the_tunnel() {
