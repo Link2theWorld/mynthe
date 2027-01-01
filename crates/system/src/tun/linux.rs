@@ -58,7 +58,7 @@ impl PlatformTun {
             Some(name) => Some(name.clone()),
             None => pick_name("tun", 0, |name| interface_exists(name).unwrap_or(true)),
         };
-        let wanted = wanted.ok_or(TunError::Taken)?;
+        let wanted = wanted.ok_or_else(|| TunError::Taken(Box::default()))?;
 
         let (dev, offload) = build_linux_device(checked, &wanted)?;
         let real_name = dev.name().map_err(|e| TunError::System("读取虚拟网卡名字失败", e))?;
@@ -162,7 +162,7 @@ fn is_offload_unsupported(err: &io::Error) -> bool {
 fn map_device_open_error(err: io::Error) -> TunError {
     match err.raw_os_error() {
         Some(libc::EPERM | libc::EACCES) => TunError::Denied,
-        Some(libc::EBUSY | libc::EEXIST) => TunError::Taken,
+        Some(libc::EBUSY | libc::EEXIST) => TunError::Taken(Box::default()),
         Some(libc::ENOENT | libc::ENODEV) => TunError::Missing("/dev/net/tun"),
         _ => TunError::System("打开 Linux 虚拟网卡失败", err),
     }

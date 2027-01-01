@@ -69,12 +69,19 @@ fn open(name: &str) -> Result<Tun, TunError> {
     })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 #[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
 async fn nothing_is_left_behind() {
     assert!(std::env::var_os("MYNTHE_TEST_MACHINE").is_some(), "只许在测试机上跑");
     if let Ok(name) = std::env::var(CHILD) {
-        let tun = open(&name).unwrap();
+        let start = Instant::now();
+        let tun = match open(&name) {
+            Ok(tun) => tun,
+            Err(e) => {
+                println!("没开起来，用了 {:?}：{e}", start.elapsed());
+                return;
+            }
+        };
         println!("开好了");
         std::future::pending::<()>().await;
         drop(tun);
@@ -83,6 +90,10 @@ async fn nothing_is_left_behind() {
     let before = asked();
     for name in CARDS {
         closed_politely(name, &before);
+        // 放进任务里跑，和核心换设置时一样。
+        tokio::spawn(changed_on_the_fly(name)).await.unwrap();
+        wait(false);
+        assert_eq!(asked(), before, "换过设置以后和原来不一样");
         killed_again_and_again(name, &before);
     }
 }
@@ -96,7 +107,7 @@ fn closed_politely(name: &str, before: &str) {
     {
         assert!(!others_can_ask(before), "开着的时候还问得到原来那台");
         // 有人在用的名字不能抢。
-        assert!(matches!(open(tun.name()), Err(TunError::Taken)));
+        assert!(matches!(open(tun.name()), Err(TunError::Taken(_))));
     }
     #[cfg(target_os = "macos")]
     {
@@ -117,10 +128,24 @@ fn closed_politely(name: &str, before: &str) {
     assert!(others_can_ask(before), "关掉以后还拦着");
 }
 
+/// 换设置：旧的刚关，收发包的任务还没来得及放手，同名的新的马上就要开起来。
+async fn changed_on_the_fly(name: &'static str) {
+    let old = open(name).unwrap();
+    let packets = old.packets();
+    let pump = tokio::spawn(async move {
+        let _held = packets;
+        std::future::pending::<()>().await;
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    pump.abort();
+    drop(old);
+    drop(open(name).unwrap_or_else(|e| panic!("{name:?} 换设置以后没开起来：{e}")));
+}
+
 fn killed_again_and_again(name: &str, before: &str) {
     #[cfg(windows)]
     let at_first = records();
-    for _ in 0..3 {
+    for turn in 1..=3 {
         // 上一个刚被强行结束，同一个名字马上又要开得起来。
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--ignored", "--exact", "nothing_is_left_behind", "--nocapture"])
@@ -128,8 +153,13 @@ fn killed_again_and_again(name: &str, before: &str) {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        let mut said = String::new();
         let out = BufReader::new(child.stdout.take().unwrap());
-        assert!(out.lines().any(|l| l.unwrap().contains("开好了")), "{name:?} 没开起来");
+        let opened = out.lines().map(Result::unwrap).any(|line| {
+            said += &format!("{line}\n");
+            line.contains("开好了")
+        });
+        assert!(opened, "{name:?} 第 {turn} 次没开起来：\n{said}");
         wait(true);
         child.kill().unwrap(); // 强行结束，它来不及收拾
         child.wait().unwrap();

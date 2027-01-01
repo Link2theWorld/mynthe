@@ -1,0 +1,244 @@
+//! Windows 上网卡的名字归谁。
+//!
+//! 管：占下一个名字（没写就挑一个）、等正在消失的上一张网卡走干净、开不了时说清楚是谁占着。
+//! 不管：真的建网卡（在 `windows.rs`）。
+//!
+//! 名字有三种占法，处理不一样：
+//! - 真有程序在用：不抢。是不是另一个核心，看一把跟着进程走的锁，进程一没系统就放开。
+//! - 我们上次被强行结束留下的：编号和算出来的一样，锁又没人拿着。等它走干净，接着用那条记录。
+//! - 网卡早没了，只剩名字还登记在系统里：当没人用。
+
+use std::io;
+use std::ptr::null;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use tokio::runtime::{Handle, RuntimeFlavor};
+use tokio::task::block_in_place;
+use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_LOCATE_DEVNODE_NORMAL, CM_LOCATE_DEVNODE_PHANTOM, CM_Locate_DevNodeW, CR_SUCCESS,
+};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ALREADY_EXISTS, ERROR_OBJECT_ALREADY_EXISTS, GetLastError, HANDLE, NO_ERROR,
+};
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    ConvertInterfaceAliasToLuid, ConvertInterfaceLuidToGuid, GetIfEntry2, IF_TYPE_PROP_VIRTUAL,
+    MIB_IF_ROW2,
+};
+use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusNotPresent, NET_LUID_LH};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::core::GUID;
+
+use crate::tun::TunError;
+use crate::tun::plan::{card_id, id_text, pick_name};
+
+/// 自己上次留下的正在消失，最多等它这么久。
+const OURS: Duration = Duration::from_secs(10);
+/// 别人的也可能刚好在退出，只等一小会儿。
+const THEIRS: Duration = Duration::from_secs(2);
+const AGAIN: Duration = Duration::from_millis(100);
+
+/// 占下的一个名字。丢掉就让出来。
+pub(crate) struct Seat {
+    pub(crate) name: String,
+    pub(crate) id: u128,
+    _lock: Lock,
+}
+
+impl Seat {
+    pub(crate) fn take(wanted: Option<&str>) -> Result<Self, TunError> {
+        let name = match wanted {
+            Some(name) => name.to_owned(),
+            None => pick_name("Ethernet ", 2, |name| {
+                let id = own_id(name);
+                // 拔掉的真网卡也算占着，不然它插回来时会被改名；自己上次留下的不算。
+                Card::named(name).is_some_and(|c| c.id != Some(id)) || Lock::take(id).is_none()
+            })
+            .ok_or_else(|| TunError::Taken("，能挑的都有人用".into()))?,
+        };
+        let id = own_id(&name);
+        let start = Instant::now();
+        loop {
+            if let Some(lock) = Lock::take(id) {
+                return Ok(Self { name, id, _lock: lock });
+            }
+            // 上一个可能刚被强行结束，还没退干净。
+            if start.elapsed() > THEIRS {
+                return Err(TunError::Taken("，是另一个正开着的核心".into()));
+            }
+            rest();
+        }
+    }
+
+    /// 等名字空出来，再用 `build` 建网卡。系统说还没空出来就再等等。
+    pub(crate) fn open<T>(
+        &self,
+        build: impl Fn() -> io::Result<T>,
+        failed: impl Fn(io::Error) -> TunError,
+    ) -> Result<T, TunError> {
+        let start = Instant::now();
+        loop {
+            let (why, patience) = match self.holder() {
+                Some(card) if card.id == Some(self.id) => (format!("上次留下的，{card}"), OURS),
+                Some(card) => (format!("别的程序的，{card}"), THEIRS),
+                None => match build() {
+                    Ok(made) => return Ok(made),
+                    Err(e) if is_taken(&e) => (format!("建的时候系统说：{e}"), OURS),
+                    Err(e) => return Err(failed(e)),
+                },
+            };
+            let waited = start.elapsed();
+            if waited > patience {
+                let waited = waited.as_secs_f32();
+                return Err(TunError::Taken(format!("（等了 {waited:.1} 秒，{why}）").into()));
+            }
+            rest();
+        }
+    }
+
+    /// 还占着这个名字，或者还占着这个编号的那张网卡。
+    fn holder(&self) -> Option<Card> {
+        // 自己上次的那张，名字可能先没了，设备还在收尾。
+        let ours = || Card { id: Some(self.id), device: Device::find(self.id), row: None };
+        Card::named(&self.name)
+            .filter(Card::is_there)
+            .or_else(|| Some(ours()).filter(Card::is_there))
+    }
+}
+
+/// 歇一下再看。换设置时先关旧的再开新的，给旧网卡收尾的任务可能就排在这个线程上，
+/// 光睡着它们就轮不到，网卡永远走不干净，所以先把它们交给别的线程。
+fn rest() {
+    let many = |h: Handle| h.runtime_flavor() == RuntimeFlavor::MultiThread;
+    if Handle::try_current().is_ok_and(many) {
+        block_in_place(|| sleep(AGAIN));
+    } else {
+        sleep(AGAIN);
+    }
+}
+
+fn is_taken(err: &io::Error) -> bool {
+    let code = err.raw_os_error().map(i32::cast_unsigned);
+    matches!(code, Some(ERROR_ALREADY_EXISTS | ERROR_OBJECT_ALREADY_EXISTS))
+}
+
+fn own_id(name: &str) -> u128 {
+    card_id(name, &std::env::var("COMPUTERNAME").unwrap_or_default())
+}
+
+/// 系统里登记着的一张网卡，不一定还在。
+struct Card {
+    id: Option<u128>,
+    device: Device,
+    /// 网络那边记着的状态和种类，没有这张就是空的。
+    row: Option<(i32, u32)>,
+}
+
+impl std::fmt::Display for Card {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let id = self.id.map_or_else(|| "不明".into(), id_text);
+        write!(f, "编号 {id}，设备 {:?}，状态和种类 {:?}", self.device, self.row)
+    }
+}
+
+impl Card {
+    fn named(name: &str) -> Option<Self> {
+        let (name, mut luid) = (wide(name), NET_LUID_LH { Value: 0 });
+        // SAFETY: `name` 以零结尾，`luid` 可写。
+        let code = unsafe { ConvertInterfaceAliasToLuid(name.as_ptr(), &raw mut luid) };
+        if code != NO_ERROR {
+            return None;
+        }
+        let mut id = GUID::from_u128(0);
+        // SAFETY: 两个指针在调用期间都有效，`id` 可写。
+        let code = unsafe { ConvertInterfaceLuidToGuid(&raw const luid, &raw mut id) };
+        let id = (code == NO_ERROR).then(|| number(id));
+        // SAFETY: 这个结构里都是数字，全零是合法的。
+        let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
+        row.InterfaceLuid = luid;
+        // SAFETY: `row` 可写，要查的编号已经填好。
+        let found = unsafe { GetIfEntry2(&raw mut row) } == NO_ERROR;
+        let device = id.map_or(Device::Other, Device::find);
+        Some(Self { id, device, row: found.then_some((row.OperStatus, row.Type)) })
+    }
+
+    fn is_there(&self) -> bool {
+        match self.device {
+            Device::Here => true,
+            Device::Gone => false,
+            // 拔掉的真网卡状态也是“不在”，名字还是它的；虚拟的不在了就是没了。
+            Device::Other => self.row.is_some_and(|(status, kind)| {
+                status != IfOperStatusNotPresent || kind != IF_TYPE_PROP_VIRTUAL
+            }),
+        }
+    }
+}
+
+/// Wintun 网卡的设备还在不在。网络那边的状态说不准：网卡没了，它照样可能答得出来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Device {
+    Here,
+    /// 没了，只剩一条记录。
+    Gone,
+    /// 不是 Wintun 的。
+    Other,
+}
+
+impl Device {
+    fn find(id: u128) -> Self {
+        let path = wide(&format!("SWD\\WINTUN\\{{{}}}", id_text(id)));
+        let locate = |how| {
+            let mut node = 0;
+            // SAFETY: `path` 以零结尾，`node` 可写。
+            unsafe { CM_Locate_DevNodeW(&raw mut node, path.as_ptr(), how) == CR_SUCCESS }
+        };
+        if locate(CM_LOCATE_DEVNODE_NORMAL) {
+            Self::Here
+        } else if locate(CM_LOCATE_DEVNODE_PHANTOM) {
+            Self::Gone
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// 一把全机只有一份的锁，用来认出另一个正开着的核心。
+struct Lock(HANDLE);
+
+// SAFETY: 句柄不分线程，哪个线程关都行。
+unsafe impl Send for Lock {}
+// SAFETY: 拿到以后只在丢掉时用一次。
+unsafe impl Sync for Lock {}
+
+impl Lock {
+    /// 有人拿着就是空的。
+    fn take(id: u128) -> Option<Self> {
+        let name = wide(&format!("Global\\{{{}}}", id_text(id)));
+        // SAFETY: 安全设置用默认的；`name` 以零结尾。
+        let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
+        // SAFETY: 紧跟着上一个调用读它的结果。
+        let before = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        // 别的账户开着的，连看都不让看，也算有人。
+        let lock = (!handle.is_null()).then_some(Self(handle))?;
+        (!before).then_some(lock)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // SAFETY: 句柄是自己开的，只关一次。
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn number(id: GUID) -> u128 {
+    let low = u64::from_be_bytes(id.data4);
+    u128::from(id.data1) << 96
+        | u128::from(id.data2) << 80
+        | u128::from(id.data3) << 64
+        | u128::from(low)
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}

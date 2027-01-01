@@ -222,7 +222,7 @@ fn next_seq(state: &mut MacRouteState) -> i32 {
 fn map_open_error(err: io::Error) -> TunError {
     match err.raw_os_error() {
         Some(libc::EPERM | libc::EACCES) => TunError::Denied,
-        Some(libc::EBUSY | libc::EEXIST) => TunError::Taken,
+        Some(libc::EBUSY | libc::EEXIST) => TunError::Taken(Box::default()),
         _ => TunError::System("打开 Mac 虚拟网卡失败", err),
     }
 }

@@ -148,6 +148,20 @@ pub(crate) fn pick_name(base: &str, first: u32, taken: impl Fn(&str) -> bool) ->
     (first..first + 100).map(|n| format!("{base}{n}")).find(|name| !taken(name))
 }
 
+/// 编号照系统的写法写出来（RFC 9562 第 4 节）。
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn id_text(id: u128) -> String {
+    let part = |from: u32, mask: u128| id >> from & mask;
+    format!(
+        "{:08X}-{:04X}-{:04X}-{:04X}-{:012X}",
+        part(96, 0xffff_ffff),
+        part(80, 0xffff),
+        part(64, 0xffff),
+        part(48, 0xffff),
+        part(0, 0xffff_ffff_ffff)
+    )
+}
+
 /// Windows 上这张网卡的编号：同一台电脑上同一个名字的总是同一个。系统照编号给网卡存一份记录，
 /// 每次换新的，被强行结束一次就多一条没人收的。`machine` 是电脑名，不同的电脑编号就不同，认不出是谁。
 #[cfg_attr(not(windows), allow(dead_code))]

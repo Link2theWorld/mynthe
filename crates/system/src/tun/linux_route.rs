@@ -308,7 +308,7 @@ fn is_v6_disabled(err: &io::Error) -> bool {
 fn map_nl_error(ctx: &'static str, err: io::Error) -> TunError {
     match err.raw_os_error() {
         Some(libc::EPERM | libc::EACCES) => TunError::Denied,
-        Some(libc::EEXIST | libc::EBUSY) => TunError::Taken,
+        Some(libc::EEXIST | libc::EBUSY) => TunError::Taken(Box::default()),
         _ => TunError::System(ctx, err),
     }
 }

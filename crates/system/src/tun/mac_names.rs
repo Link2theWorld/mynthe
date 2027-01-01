@@ -12,6 +12,7 @@ use std::net::Ipv4Addr;
 
 use crate::mac_store::Store;
 use crate::tun::TunError;
+use crate::tun::plan::id_text;
 
 /// 系统里的那条设置。丢掉就撤。
 pub(crate) struct Names {
@@ -34,17 +35,9 @@ fn settings(server: Ipv4Addr) -> String {
 
 /// 这一条的名字。本机每个程序都看得到，所以写成系统自己给网络服务编号的样子，不写是谁加的。
 fn title(tun: &str) -> String {
-    let part = || RandomState::new().hash_one((std::process::id(), tun));
-    let (a, b) = (part(), part());
+    let part = || u128::from(RandomState::new().hash_one((std::process::id(), tun)));
     // 第 4 版的随机编号（RFC 9562 第 5.4 节）。
-    format!(
-        "{:08X}-{:04X}-4{:03X}-{:04X}-{:012X}",
-        a >> 32,
-        a >> 16 & 0xffff,
-        a & 0xfff,
-        b >> 48 & 0x3fff | 0x8000,
-        b & 0xffff_ffff_ffff,
-    )
+    id_text((part() << 64 | part()) & !(0xf << 76 | 3 << 62) | 4 << 76 | 2 << 62)
 }
 
 fn failed(what: &'static str) -> TunError {

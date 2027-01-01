@@ -98,6 +98,8 @@ fn a_card_keeps_its_id() {
     assert_ne!(id, plan::card_id("My Tun 2", "PC-1"));
     assert_ne!(id, plan::card_id("My Tun", "PC-2"));
     assert_eq!((id >> 76 & 0xf, id >> 62 & 3), (8, 2));
+    let id = 0x0123_4567_89ab_8def_8123_4567_89ab_cdef;
+    assert_eq!(plan::id_text(id), "01234567-89AB-8DEF-8123-456789ABCDEF");
 }
 
 /// Mac、Windows 上让系统查域名去问虚拟网卡里的一个邻居地址，它一定要在路由里。

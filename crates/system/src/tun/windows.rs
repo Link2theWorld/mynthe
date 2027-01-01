@@ -14,8 +14,6 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use pool::BoxFuture;
@@ -23,26 +21,25 @@ use stack::Packets;
 use tokio::sync::Notify;
 use tun_rs::{AsyncDevice, DeviceBuilder};
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_MOD_NOT_FOUND,
-    ERROR_NOT_FOUND, ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR,
+    ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MOD_NOT_FOUND, ERROR_NOT_FOUND,
+    ERROR_OBJECT_ALREADY_EXISTS, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    ConvertInterfaceAliasToLuid, ConvertInterfaceIndexToLuid, ConvertInterfaceLuidToGuid,
-    CreateIpForwardEntry2, CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIfEntry2,
-    GetIpInterfaceEntry, IF_TYPE_PROP_VIRTUAL, InitializeIpForwardEntry,
-    InitializeUnicastIpAddressEntry, MIB_IF_ROW2, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW,
+    ConvertInterfaceIndexToLuid, CreateIpForwardEntry2, CreateUnicastIpAddressEntry,
+    DeleteIpForwardEntry2, GetIpInterfaceEntry, InitializeIpForwardEntry,
+    InitializeUnicastIpAddressEntry, MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW,
     MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
 };
-use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusNotPresent, NET_LUID_LH};
+use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, IpDadStatePreferred, MIB_IPPROTO_NETMGMT, NlroManual, SOCKADDR_INET,
 };
 use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAILABLE};
-use windows_sys::core::GUID;
 
 use crate::tun::TunError;
 use crate::tun::gso::build_icmpv6_prohibited;
-use crate::tun::plan::{CheckedSpec, RoutePlan, card_id, pick_name};
+use crate::tun::plan::{CheckedSpec, RoutePlan};
+use crate::tun::windows_card::Seat;
 use crate::tun::windows_names::Names;
 
 /// Wintun 环形缓冲容量（4 MiB，降低高吞吐下丢包概率）。
@@ -51,8 +48,6 @@ const WINTUN_RING_CAPACITY: u32 = 0x40_0000;
 const MIN_INTERFACE_METRIC: u32 = 1;
 /// 单次 `Packets::recv` 最多从 Wintun 环中连续取出的报文数。
 const MAX_BATCH: usize = 64;
-/// 上一个同名的网卡最多等它这么久。
-const NAME_LINGERS: Duration = Duration::from_secs(2);
 /// 可复用读缓冲块初始容量。
 const RX_SLAB_INIT: usize = 64 * 1024;
 
@@ -64,6 +59,7 @@ pub(crate) struct PlatformTun {
     has_v6: bool,
     state: Mutex<WindowsRouteState>,
     io: Arc<WindowsPackets>,
+    _seat: Seat,
 }
 
 struct WindowsRouteState {
@@ -85,34 +81,9 @@ struct WindowsPackets {
 impl PlatformTun {
     pub(crate) fn open(checked: &CheckedSpec) -> Result<Self, TunError> {
         let dll_path = locate_wintun_dll()?;
-        let wanted = match &checked.name {
-            Some(name) => {
-                wait_for_name(name)?;
-                name.clone()
-            }
-            None => pick_name("Ethernet ", 2, is_taken).ok_or(TunError::Taken)?,
-        };
-        let wanted = wanted.as_str();
-
+        let seat = Seat::take(checked.name.as_deref())?;
         let has_v6 = !checked.v6_addrs.is_empty();
-        let mut builder = DeviceBuilder::new().name(wanted).mtu(checked.mtu).with(|opt| {
-            opt.wintun_file(dll_path.clone())
-                .device_guid(own_id(wanted))
-                .ring_capacity(WINTUN_RING_CAPACITY)
-                .metric(MIN_INTERFACE_METRIC as u16)
-                .wintun_log(false);
-            if has_v6 {
-                opt.mtu_v6(checked.mtu);
-            }
-        });
-        if let Some(&(ip, bits)) = checked.v4_addrs.first() {
-            builder = builder.ipv4(ip, bits, None);
-        }
-        for &(ip, bits) in &checked.v6_addrs {
-            builder = builder.ipv6(ip, bits);
-        }
-
-        let dev = builder.build_async().map_err(map_open_error)?;
+        let dev = seat.open(|| build(checked, &seat, &dll_path), map_open_error)?;
         let real_name =
             dev.name().map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
         let if_index =
@@ -165,6 +136,7 @@ impl PlatformTun {
             has_v6,
             state: Mutex::new(route_state),
             io,
+            _seat: seat,
         })
     }
 
@@ -198,6 +170,29 @@ impl Drop for PlatformTun {
     }
 }
 
+/// 建网卡，设好它的前几个地址。
+fn build(checked: &CheckedSpec, seat: &Seat, dll_path: &str) -> io::Result<AsyncDevice> {
+    let has_v6 = !checked.v6_addrs.is_empty();
+    let mut builder = DeviceBuilder::new().name(&seat.name).mtu(checked.mtu).with(|opt| {
+        opt.wintun_file(dll_path.to_owned())
+            .device_guid(seat.id)
+            .ring_capacity(WINTUN_RING_CAPACITY)
+            .metric(MIN_INTERFACE_METRIC as u16)
+            .wintun_log(false);
+        if has_v6 {
+            opt.mtu_v6(checked.mtu);
+        }
+    });
+    if let Some(&(ip, bits)) = checked.v4_addrs.first() {
+        builder = builder.ipv4(ip, bits, None);
+    }
+    for &(ip, bits) in &checked.v6_addrs {
+        builder = builder.ipv6(ip, bits);
+    }
+
+    builder.build_async()
+}
+
 /// 严格从当前可执行文件所在目录定位 `wintun.dll`，绝不搜索当前目录或系统 PATH，防止 DLL 劫持。
 fn locate_wintun_dll() -> Result<String, TunError> {
     let exe = std::env::current_exe().map_err(|e| TunError::System("获取程序所在目录失败", e))?;
@@ -214,56 +209,6 @@ fn locate_wintun_dll() -> Result<String, TunError> {
             io::Error::from(io::ErrorKind::InvalidInput),
         )
     })
-}
-
-/// 等这个名字空出来。刚退出或者刚被强行结束的上一个，网卡要过一会儿才没。
-fn wait_for_name(name: &str) -> Result<(), TunError> {
-    let start = Instant::now();
-    while in_use(name) {
-        if start.elapsed() > NAME_LINGERS {
-            return Err(TunError::Taken);
-        }
-        sleep(NAME_LINGERS / 20);
-    }
-    Ok(())
-}
-
-/// 是不是真有一张网卡在用这个名字。
-///
-/// 程序被强行结束时网卡跟着没了，名字却还登记在系统里，照样查得到编号，只是查不到网卡。
-fn in_use(name: &str) -> bool {
-    let Some(luid) = find_luid(name) else { return false };
-    // SAFETY: `MIB_IF_ROW2` 为纯 C POD。
-    let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
-    row.InterfaceLuid = luid;
-    // SAFETY: `row` 为有效可写指针，已按说明填好要查的 LUID。
-    let found = unsafe { GetIfEntry2(&raw mut row) } == NO_ERROR;
-    // 拔掉的真网卡也是“不在”，名字还是它的；虚拟的不在了就是没了。
-    let gone = row.OperStatus == IfOperStatusNotPresent && row.Type == IF_TYPE_PROP_VIRTUAL;
-    found && !gone
-}
-
-/// 自己挑名字时这个能不能用。拔掉的真网卡也算占着，不然它插回来时会被改名；上次自己留下的不算。
-fn is_taken(name: &str) -> bool {
-    let Some(luid) = find_luid(name) else { return false };
-    let (mut id, own) = (GUID::from_u128(0), GUID::from_u128(own_id(name)));
-    // SAFETY: 两个指针在调用期间都有效，`id` 可写。
-    let code = unsafe { ConvertInterfaceLuidToGuid(&raw const luid, &raw mut id) };
-    let parts = |g: GUID| (g.data1, g.data2, g.data3, g.data4);
-    code != NO_ERROR || parts(id) != parts(own) || in_use(name)
-}
-
-fn own_id(name: &str) -> u128 {
-    card_id(name, &std::env::var("COMPUTERNAME").unwrap_or_default())
-}
-
-/// 系统里登记在这个名字下面的编号。
-fn find_luid(name: &str) -> Option<NET_LUID_LH> {
-    let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut luid = NET_LUID_LH { Value: 0 };
-    // SAFETY: `wide` 以 NUL 结尾，`luid` 指向有效可写结构体。
-    let code = unsafe { ConvertInterfaceAliasToLuid(wide.as_ptr(), &raw mut luid) };
-    (code == NO_ERROR).then_some(luid)
 }
 
 fn index_to_luid(if_index: u32) -> io::Result<NET_LUID_LH> {
@@ -437,7 +382,6 @@ fn win_result(code: u32) -> io::Result<()> {
 fn map_open_error(err: io::Error) -> TunError {
     match err.raw_os_error().map(|c| c as u32) {
         Some(ERROR_ACCESS_DENIED) => TunError::Denied,
-        Some(ERROR_ALREADY_EXISTS | ERROR_OBJECT_ALREADY_EXISTS) => TunError::Taken,
         Some(ERROR_MOD_NOT_FOUND | ERROR_FILE_NOT_FOUND) => TunError::Missing("wintun.dll"),
         _ => TunError::System("打开 Windows 虚拟网卡失败", err),
     }
@@ -456,7 +400,6 @@ fn map_names_error(err: io::Error) -> TunError {
 fn map_win_error(ctx: &'static str, err: io::Error) -> TunError {
     match err.raw_os_error().map(|c| c as u32) {
         Some(ERROR_ACCESS_DENIED) => TunError::Denied,
-        Some(ERROR_ALREADY_EXISTS | ERROR_OBJECT_ALREADY_EXISTS) => TunError::Taken,
         _ => TunError::System(ctx, err),
     }
 }

@@ -18,6 +18,8 @@ mod rtmsg;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_card;
+#[cfg(windows)]
 mod windows_names;
 
 #[cfg(test)]
@@ -67,8 +69,9 @@ pub const FUZZ: &[Fuzz] =
 pub enum TunError {
     #[error("没有权限开虚拟网卡，要用管理员身份运行")]
     Denied,
-    #[error("这个名字的网卡已经有了")]
-    Taken,
+    /// 后面接着写是谁占着、等了多久，也可以空着。
+    #[error("这个名字的网卡已经有了{0}")]
+    Taken(Box<str>),
     #[error("缺少系统组件：{0}")]
     Missing(&'static str),
     #[error("{0}：{1}")]
