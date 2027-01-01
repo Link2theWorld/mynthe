@@ -11,7 +11,7 @@
 """
 import asyncio, concurrent.futures, contextlib, os, pathlib, statistics, subprocess, sys, threading, time
 
-from rig import Mynthe, Concord, Server, Site, curl, port
+from rig import Concord, Mihomo, Mynthe, Server, Site, curl, port
 
 MOST = 60
 
@@ -144,7 +144,9 @@ def main():
         for kind in ("hy2", "naive", "vless"):
             server = Server(kind, site)
             for way in (lonely, busy):
-                for make in (Mynthe, Concord):
+                # mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端。
+                third = [Mihomo] if os.environ.get("MIHOMO") and kind != "naive" else []
+                for make in [Mynthe, Concord, *third]:
                     for _ in range(rounds):
                         road = (Cut if os.environ.get("CUT") else Road)(server)
                         near = Server.__new__(Server)
