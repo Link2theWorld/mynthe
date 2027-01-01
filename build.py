@@ -4,7 +4,7 @@ import html, json, math, pathlib, sys
 
 BASE = "https://link2theworld.github.io/mynthe/"
 REPO = "https://github.com/Link2theWorld/mynthe"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 here = pathlib.Path(__file__).resolve().parent
 
 EN = dict(
@@ -37,7 +37,7 @@ EN = dict(
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="Copy", done="Copied",
     get="Download Mynthe " + VERSION, more="Read the setup guide",
     limits="What to know first",
-    limits_p=["This is the first public release. Nobody outside the project has audited it.",
+    limits_p=["Nobody outside the project has audited it.",
               "TUIC, AnyTLS, SSR and Snell are not supported. Lines that use them are skipped and named, and the rest of the configuration still works."],
     faq="Questions",
     qa=[("Is Mynthe open source?", "The source is public, but the license is not an open source license. MINTNC-1.0 lets people and eligible companies use, change and sell it. It excludes the state bodies and companies listed in the license."),
@@ -76,7 +76,7 @@ ZH = dict(
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="复制", done="已复制",
     get="下载 Mynthe " + VERSION, more="看使用说明",
     limits="先知道这些",
-    limits_p=["这是第一个公开版本，还没有外面的人做过安全审计。",
+    limits_p=["还没有外面的人做过安全审计。",
               "不支持 TUIC、AnyTLS、SSR 和 Snell。配置里有这些线路时会跳过，并告诉你是哪几条，其余的照常用。"],
     faq="常见问题",
     qa=[("Mynthe 是开源的吗？", "源码是公开的，但用的不是开源许可。MINTNC-1.0 允许个人和符合条件的公司使用、修改、出售，许可里列出的政府机构和公司不能用。"),
