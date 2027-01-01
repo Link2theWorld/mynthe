@@ -24,7 +24,7 @@ class Front:
     def __init__(self, binary, *, token=None, env=None, show=False, more=()):
         self.binary, self.env, self.show, self.more = binary, env, show, more
         self.token = token or secrets.token_hex(16)  # Concord 只认 32 个小写十六进制字
-        self.home = pathlib.Path(tempfile.mkdtemp(prefix="扮-", dir="/tmp"))
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="mynthe-front-", dir="/tmp"))
         self.work = self.home / "工作"
         self.work.mkdir()
         self.next, self.waiting, self.feeds, self.calls = 1, {}, {}, {}

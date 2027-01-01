@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""和Concord比：速度、处理器、内存。两个核心交替跑，每项取中位数。
+"""Compares mynthe with Concord and, if MIHOMO is set, mihomo: seconds, CPU seconds and memory.
+The cores take turns, every number is kept, and the median, minimum and maximum are reported.
 
-用法：e2e/compare.py <vless|hy2|naive> [speed|memory|all] [轮数，默认 5]
-结果同时写进 .work/比较/<协议>-<机器>.json。
+和 Concord（设了 MIHOMO 就再加 mihomo）比：用时、处理器、内存。几个核心轮流跑，每一轮都记下，给中位数、最快、最慢。
+
+Usage: e2e/compare.py <vless|hy2|naive> [speed|memory|all] [rounds, default 5]
+Results also go to .work/compare/<protocol>-<what>-<system>.json. How to set it up: e2e/README.md
 """
 import asyncio, platform, statistics, struct, threading
 from rig import *
@@ -17,6 +20,11 @@ IDLE_NAIVE = 200
 
 def median(values):
     return statistics.median(values)
+
+
+def spread(values):
+    """中位数、最小、最大，和每一轮的。"""
+    return {"median": median(values), "min": min(values), "max": max(values), "runs": values}
 
 
 class Watch(threading.Thread):
@@ -83,11 +91,12 @@ def burst(core, dest, count=50, times=1):
     asyncio.run(everyone())
 
 
+# 每一项的名字也是结果文件里的名字。
 SPEED = {
-    "单条下载（加密网站）": lambda core, site: download(core, site.url("big"), 1),
-    "单条下载（不加密）": lambda core, site: download(core, site.url("big", False), 1),
-    "八条同时下载": lambda core, site: download(core, site.url("big"), 8),
-    "五十个小连接，连做十遍": lambda core, site: burst(core, site.http, 50, 10),
+    "one download, TLS site": lambda core, site: download(core, site.url("big"), 1),
+    "one download, plain site": lambda core, site: download(core, site.url("big", False), 1),
+    "eight downloads at once": lambda core, site: download(core, site.url("big"), 8),
+    "50 small requests, 10 times": lambda core, site: burst(core, site.http, 50, 10),
 }
 
 
@@ -103,10 +112,10 @@ def speed(kind, rounds):
         for turn in range(rounds):
             for core in cores if turn % 2 == 0 else reversed(cores):
                 runs[core.name].append(timed(core, lambda: work(core, site)))
-        result[what] = {name: {k: median([r[k] for r in all_runs]) for k in all_runs[0]}
+        result[what] = {name: {"seconds": spread([r["用时"] for r in all_runs]), "cpu": spread([r["处理器"] for r in all_runs])}
             for name, all_runs in runs.items()}
-        line = "；".join(f"{name} {v['用时']:.3f} 秒，处理器 {v['处理器']:.2f} 秒" for name, v in result[what].items())
-        print(f"{kind} {what}：{line}", flush=True)
+        line = "; ".join(f"{name} {v['seconds']['median']:.3f} s, CPU {v['cpu']['median']:.2f} s" for name, v in result[what].items())
+        print(f"{kind} {what}: {line}", flush=True)
     for core in cores:
         core.stop()
     return result
@@ -148,37 +157,43 @@ def rest():
 
 
 def memory(kind, rounds):
+    """每一轮：几个核心一起开着空闲连接等（互不影响，省时间），再挨个满载下载看最高占多少。"""
     import resource
-    resource.setrlimit(resource.RLIMIT_NOFILE, (8192, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (16384, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
     site = Site(big=int(os.environ.get("BIG_MB", "300")))
     server = Server(kind, site)
-    runs = {make.name: [] for make in CORES}
-    many = IDLE_NAIVE if kind == "naive" else IDLE
+    runs = {make.name: {} for make in CORES}
+    add = lambda core, what, kb: runs[core.name].setdefault(what, []).append(kb / 1024)
+    # Concord 走 Naive 时开不满一千条，另外少开一些再比一次。
+    counts = [IDLE_NAIVE, IDLE] if kind == "naive" else [IDLE]
+    rest()
     for _ in range(rounds):
-        for make in CORES:
-            core = make(server)
+        for count in counts:
+            cores = [make(server) for make in CORES if count == counts[0] or make is not Concord]
             time.sleep(2)
-            one = {"刚启动": usage(core.process.pid)[1]}
-            burst(core, site.http, 1)
-            one["一条连接后"] = usage(core.process.pid)[1]
-            rest()
-            one[f"{many} 条空闲"] = asyncio.run(idle(core, many))
-            core.stop()
+            if count == counts[0]:
+                for core in cores:
+                    add(core, "at start", usage(core.process.pid)[1])
+
+            async def together():
+                return await asyncio.gather(*(idle(core, count) for core in cores))
+            for core, kb in zip(cores, asyncio.run(together())):
+                add(core, f"{count} idle connections", kb)
+            for core in cores:
+                core.stop()
+        for make in CORES:
             core = make(server)
             watch = Watch(core.process.pid)
             watch.start()
             download(core, site.url("big"), 8)
-            one["满载最高"] = watch.end()
+            add(core, "peak, eight downloads", watch.end())
             core.stop()
-            runs[make.name].append(one)
-    if many < IDLE:
-        core = Mynthe(server)
-        print(f"{kind} {IDLE} 条空闲：只有Mynthe做得到，{asyncio.run(idle(core, IDLE)) / 1024:.1f} MB", flush=True)
-        core.stop()
     result = {}
-    for what in runs[CORES[0].name][0]:
-        result[what] = {name: median([r[what] for r in all_runs]) / 1024 for name, all_runs in runs.items()}
-        print(f"{kind} {what}：" + "；".join(f"{n} {v:.1f} MB" for n, v in result[what].items()), flush=True)
+    for name, all_of_it in runs.items():
+        for what, values in all_of_it.items():
+            result.setdefault(what, {})[name] = {"mb": spread(values)}
+    for what, cores in result.items():
+        print(f"{kind} {what}: " + "; ".join(f"{n} {v['mb']['median']:.1f} MB" for n, v in cores.items()), flush=True)
     return result
 
 
@@ -190,10 +205,10 @@ if __name__ == "__main__":
     rounds = int(words[2]) if len(words) > 2 else 5
     out = {}
     if what in ("speed", "all"):
-        out["速度"] = speed(words[0], rounds)
+        out |= speed(words[0], rounds)
     if what in ("memory", "all"):
-        out["内存"] = memory(words[0], min(rounds, 3))
-    folder = ROOT / ".work/比较"
+        out |= memory(words[0], min(rounds, 3))
+    folder = ROOT / ".work/compare"
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / f"{words[0]}-{what}-{platform.system()}.json", "w") as f:
-        json.dump(out, f, ensure_ascii=False, indent=1)
+        json.dump(out, f, indent=1)

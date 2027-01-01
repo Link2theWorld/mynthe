@@ -14,7 +14,7 @@ CERTS = ROOT / "e2e/certs"
 NAME = "test.example"
 USER = "0d6c1a52-3b9e-4a57-8f2c-5b1f1d0c9a77"
 SHORT_ID = "a1b2c3d4"
-WORK = pathlib.Path(tempfile.mkdtemp(prefix="mynthe-台子-"))  # 只有自己能读
+WORK = pathlib.Path(tempfile.mkdtemp(prefix="mynthe-rig-"))  # 只有自己能读
 atexit.register(shutil.rmtree, WORK, True)
 running = []
 
@@ -215,8 +215,7 @@ class Concord:
             f"tls:\n  {self.trust}:\n    - |\n{root}"
             f"proxies:\n  - {json.dumps(proxy)}\n"
             'proxy-groups:\n  - { name: PICK, type: select, proxies: ["line"] }\nrules:\n  - MATCH,PICK\n')
-        folder = WORK / f"old-{self.port}"
-        folder.mkdir()
+        folder = tempfile.mkdtemp(prefix="concord-", dir=WORK)
         binary = binary or os.environ.get("CONCORD") or "concord"
         self.process = start([binary, *self.words, config, "-d", folder], "oldcore")
         wait(self.port)
@@ -229,7 +228,7 @@ class Concord:
 
 
 class Mihomo(Concord):
-    """mihomo 官方程序，设置写法和Concord一样。"""
+    """mihomo 官方程序，设置写法和 Concord 一样。"""
     name = "mihomo"
     words = ["-f"]
     trust = "custom-certifactes"  # 它的文档里就是这么拼的
