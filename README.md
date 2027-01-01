@@ -8,6 +8,28 @@ Mynthe is a network proxy core written in Rust. It sends each connection where y
 
 [Website](https://link2theworld.github.io/mynthe/) | [Download](https://github.com/Link2theWorld/mynthe/releases) | [Discussions](https://github.com/Link2theWorld/mynthe/discussions)
 
+## Compared with Concord and mihomo
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/compare-dark.svg">
+  <img src="docs/compare-light.svg" alt="Nine bar charts comparing Mynthe, Concord and mihomo, in that order. Memory at start (MB, VLESS): 11.7, 21.8, 47.1. Memory, 1,000 idle connections (MB, VLESS): 23.6, 38.4, 157. Peak memory, 8 downloads (MB, VLESS): 14.3, 26.1, 50.4. CPU, 8 downloads at once (CPU seconds, VLESS): 0.23, 0.50, 0.27. CPU, 8 downloads at once (CPU seconds, Hysteria 2): 8.8, 9.5, 10.5. CPU, 500 small requests (CPU seconds, VLESS): 0.24, 0.21, 0.43. Time, 8 downloads at once (seconds, VLESS): 1.85, 1.98, 1.84. Time, one 200 MB download (seconds, Hysteria 2): 1.23, 1.24, 1.34. Time, 5 MB upload, 3% packet loss (seconds, WireGuard): 2.6, 15.0, 80.7.">
+</picture>
+
+Mynthe used about half the memory of Concord and a quarter of mihomo's at start. Downloads take about the same time on all three. For many small requests, Concord uses slightly less CPU.
+
+<details>
+<summary><b>How this was measured</b></summary>
+
+The three cores took turns against the same official servers on one machine, and the order changed every round. The machine is a 3-core virtual server with 8 GB of memory running Linux. It also ran its usual services during the test. CPU counts only the core itself.
+
+- **Same-machine results are not internet speeds.** They show how much work each core does.
+- **Packet loss.** The last chart uses a container with a 150 ms round trip. Downloads on the same road took about as long on all three: 97, 100 and 93 seconds for 5 MB.
+- **NaiveProxy** is not in the chart, because mihomo's client only accepts publicly issued certificates and could not reach the test server.
+
+[All results](e2e/results/2027-01-01.json), including the runs behind each median, and [how to repeat the test](e2e/README.md).
+
+</details>
+
 ## Quick start
 
 1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it. The Mac version is not signed yet, so on a Mac also run `xattr -d com.apple.quarantine mynthe` in that folder.

@@ -8,6 +8,28 @@ Mynthe 是用 Rust 写的网络代理核心。每条连接去哪里，照你写�
 
 [介绍网页](https://link2theworld.github.io/mynthe/zh/) | [下载](https://github.com/Link2theWorld/mynthe/releases) | [讨论区](https://github.com/Link2theWorld/mynthe/discussions)
 
+## 和 Concord、mihomo 对比
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/compare-zh-dark.svg">
+  <img src="docs/compare-zh-light.svg" alt="九格柱状图，依次是 Mynthe、Concord、mihomo。刚启动时的内存（兆，VLESS）：11.7、21.8、47.1。一千条空闲连接的内存（兆，VLESS）：23.6、38.4、157。八个同时下载的最高内存（兆，VLESS）：14.3、26.1、50.4。八个同时下载的处理器（处理器用时，秒，VLESS）：0.23、0.50、0.27。八个同时下载的处理器（处理器用时，秒，Hysteria 2）：8.8、9.5、10.5。五百个小请求的处理器（处理器用时，秒，VLESS）：0.24、0.21、0.43。八个同时下载的用时（秒，VLESS）：1.85、1.98、1.84。下载一个 200 兆文件的用时（秒，Hysteria 2）：1.23、1.24、1.34。丢包 3% 时上传 5 兆的用时（秒，WireGuard）：2.6、15.0、80.7。">
+</picture>
+
+刚启动时，Mynthe 占的内存约是 Concord 的一半、mihomo 的四分之一。下载用时三个差不多。小请求很多时，Concord 用的处理器略少一点。
+
+<details>
+<summary><b>怎么量的</b></summary>
+
+三个核心在同一台机器上轮流连同样的官方服务端，每一轮先后对调。机器是一台三核、8 GB 内存的虚拟服务器，系统是 Linux，量的时候还跑着平常的服务。处理器只算核心自己用的。
+
+- **都在一台机器里量，不等于上网的速度。** 看的是每个核心要干多少活。
+- **丢包那一格**是在来回 150 毫秒的容器里量的。同样的路上，下载 5 兆三个差不多：97、100、93 秒。
+- **NaiveProxy** 没画进去，因为 mihomo 只认公开签发的证书，连不上测试用的服务端。
+
+[全部数字](e2e/results/2027-01-01.json)和[重做一遍的办法](e2e/README.md#端到端测试)都在仓库里。
+
+</details>
+
 ## 快速开始
 
 1. [下载](https://github.com/Link2theWorld/mynthe/releases)你的系统用的文件，解压。Mac 版还没有签名，要在那个文件夹里再运行一句 `xattr -d com.apple.quarantine mynthe`。

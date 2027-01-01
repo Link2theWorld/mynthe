@@ -1,0 +1,1454 @@
+{
+ "date": "2027-01-01",
+ "cores": {
+  "Mynthe": "0.1.0, standalone build, commit ebb3983",
+  "Concord": "0.1.1, as shipped in Myntra 5.2.0 (the program reports 0.1.1 but not its commit)",
+  "mihomo": "v1.19.36 official linux-amd64 build (go1.26.12, 2026-12-24)"
+ },
+ "servers": {
+  "VLESS": "Xray 26.12.31 (b1ed35b)",
+  "Hysteria 2": "Hysteria v2.14.1",
+  "NaiveProxy": "Caddy v2.11.9 with the naive branch of forwardproxy",
+  "test sites": "Caddy v2.11.9"
+ },
+ "environment": {
+  "cpu": "3 virtual cores, Intel Skylake",
+  "memory": "8 GB",
+  "os": "Fedora Linux 45 Server, kernel 7.3.11, x86-64",
+  "network": "loopback only, everything on one machine",
+  "note": {
+   "en": "A shared virtual server that was also running its usual services.",
+   "zh": "一台还跑着日常服务的虚拟服务器。"
+  }
+ },
+ "method": {
+  "en": "The cores take turns against the same server and files; the order flips every round. CPU is the core's own process time. Medians; all runs are included.",
+  "zh": "三个核心轮流连同一个服务端、下同样的文件，每一轮先后对调。处理器只算核心自己的。取中位数，每一轮的数都附上。"
+ },
+ "client": [
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "one download, TLS site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.34,
+     "min": 0.325,
+     "max": 0.356,
+     "runs": [0.338, 0.353, 0.325, 0.356, 0.34]
+    },
+    "Concord": {
+     "median": 0.34,
+     "min": 0.331,
+     "max": 0.349,
+     "runs": [0.339, 0.34, 0.331, 0.349, 0.342]
+    },
+    "mihomo": {
+     "median": 0.347,
+     "min": 0.332,
+     "max": 0.358,
+     "runs": [0.332, 0.358, 0.347, 0.334, 0.357]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "one download, TLS site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.06,
+     "min": 0.05,
+     "max": 0.06,
+     "runs": [0.06, 0.05, 0.06, 0.05, 0.06]
+    },
+    "Concord": {
+     "median": 0.08,
+     "min": 0.07,
+     "max": 0.08,
+     "runs": [0.07, 0.08, 0.08, 0.08, 0.08]
+    },
+    "mihomo": {
+     "median": 0.07,
+     "min": 0.07,
+     "max": 0.09,
+     "runs": [0.07, 0.07, 0.07, 0.07, 0.09]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "one download, plain site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.209,
+     "min": 0.203,
+     "max": 0.241,
+     "runs": [0.211, 0.241, 0.209, 0.208, 0.203]
+    },
+    "Concord": {
+     "median": 0.204,
+     "min": 0.196,
+     "max": 0.224,
+     "runs": [0.204, 0.222, 0.224, 0.196, 0.204]
+    },
+    "mihomo": {
+     "median": 0.23,
+     "min": 0.224,
+     "max": 0.233,
+     "runs": [0.23, 0.233, 0.224, 0.225, 0.233]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "one download, plain site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.11,
+     "min": 0.1,
+     "max": 0.13,
+     "runs": [0.12, 0.13, 0.1, 0.1, 0.11]
+    },
+    "Concord": {
+     "median": 0.15,
+     "min": 0.14,
+     "max": 0.17,
+     "runs": [0.15, 0.17, 0.16, 0.14, 0.15]
+    },
+    "mihomo": {
+     "median": 0.16,
+     "min": 0.15,
+     "max": 0.16,
+     "runs": [0.16, 0.15, 0.16, 0.16, 0.16]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "eight downloads at once",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 1.85,
+     "min": 1.829,
+     "max": 1.929,
+     "runs": [1.838, 1.829, 1.85, 1.929, 1.88]
+    },
+    "Concord": {
+     "median": 1.976,
+     "min": 1.889,
+     "max": 2.025,
+     "runs": [2.021, 1.909, 1.889, 2.025, 1.976]
+    },
+    "mihomo": {
+     "median": 1.839,
+     "min": 1.807,
+     "max": 1.865,
+     "runs": [1.807, 1.827, 1.839, 1.865, 1.858]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "eight downloads at once",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.23,
+     "min": 0.22,
+     "max": 0.24,
+     "runs": [0.22, 0.23, 0.22, 0.24, 0.24]
+    },
+    "Concord": {
+     "median": 0.5,
+     "min": 0.48,
+     "max": 0.53,
+     "runs": [0.5, 0.48, 0.5, 0.53, 0.51]
+    },
+    "mihomo": {
+     "median": 0.27,
+     "min": 0.26,
+     "max": 0.28,
+     "runs": [0.26, 0.27, 0.26, 0.28, 0.27]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "50 small requests, 10 times",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.382,
+     "min": 0.37,
+     "max": 0.385,
+     "runs": [0.385, 0.383, 0.382, 0.37, 0.38]
+    },
+    "Concord": {
+     "median": 0.37,
+     "min": 0.365,
+     "max": 0.382,
+     "runs": [0.368, 0.37, 0.381, 0.382, 0.365]
+    },
+    "mihomo": {
+     "median": 0.442,
+     "min": 0.425,
+     "max": 0.466,
+     "runs": [0.448, 0.425, 0.433, 0.466, 0.442]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "50 small requests, 10 times",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.24,
+     "min": 0.24,
+     "max": 0.25,
+     "runs": [0.24, 0.24, 0.25, 0.24, 0.24]
+    },
+    "Concord": {
+     "median": 0.21,
+     "min": 0.21,
+     "max": 0.22,
+     "runs": [0.21, 0.21, 0.21, 0.22, 0.21]
+    },
+    "mihomo": {
+     "median": 0.43,
+     "min": 0.42,
+     "max": 0.45,
+     "runs": [0.42, 0.42, 0.43, 0.45, 0.43]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "at start",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory right after start",
+    "zh": "刚启动的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 11.74,
+     "min": 11.73,
+     "max": 11.84,
+     "runs": [11.734, 11.742, 11.844]
+    },
+    "Concord": {
+     "median": 21.79,
+     "min": 21.66,
+     "max": 22.15,
+     "runs": [21.785, 21.66, 22.152]
+    },
+    "mihomo": {
+     "median": 47.1,
+     "min": 46.98,
+     "max": 47.29,
+     "runs": [47.102, 47.293, 46.98]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "1000 idle connections",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory with 1,000 idle connections",
+    "zh": "一千条空闲连接的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 23.56,
+     "min": 23.03,
+     "max": 23.56,
+     "runs": [23.031, 23.559, 23.559]
+    },
+    "Concord": {
+     "median": 38.35,
+     "min": 38.09,
+     "max": 38.96,
+     "runs": [38.352, 38.094, 38.957]
+    },
+    "mihomo": {
+     "median": 156.58,
+     "min": 155.27,
+     "max": 159.39,
+     "runs": [155.27, 156.578, 159.395]
+    }
+   }
+  },
+  {
+   "protocol": "vless",
+   "protocol_name": "VLESS + REALITY + Vision",
+   "item": "peak, eight downloads",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Peak memory, eight downloads at once",
+    "zh": "八个同时下载时最高占的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 14.34,
+     "min": 14.3,
+     "max": 14.63,
+     "runs": [14.336, 14.629, 14.297]
+    },
+    "Concord": {
+     "median": 26.13,
+     "min": 25.95,
+     "max": 26.61,
+     "runs": [26.609, 26.129, 25.949]
+    },
+    "mihomo": {
+     "median": 50.42,
+     "min": 50.23,
+     "max": 51.1,
+     "runs": [50.227, 51.098, 50.418]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "one download, TLS site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 1.227,
+     "min": 1.22,
+     "max": 1.279,
+     "runs": [1.223, 1.22, 1.227, 1.279, 1.244]
+    },
+    "Concord": {
+     "median": 1.241,
+     "min": 1.196,
+     "max": 1.323,
+     "runs": [1.241, 1.228, 1.196, 1.323, 1.266]
+    },
+    "mihomo": {
+     "median": 1.335,
+     "min": 1.304,
+     "max": 1.362,
+     "runs": [1.335, 1.36, 1.305, 1.304, 1.362]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "one download, TLS site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.79,
+     "min": 0.78,
+     "max": 0.81,
+     "runs": [0.79, 0.79, 0.78, 0.81, 0.8]
+    },
+    "Concord": {
+     "median": 0.89,
+     "min": 0.85,
+     "max": 0.91,
+     "runs": [0.89, 0.85, 0.86, 0.91, 0.9]
+    },
+    "mihomo": {
+     "median": 1.08,
+     "min": 1.06,
+     "max": 1.11,
+     "runs": [1.08, 1.11, 1.08, 1.06, 1.11]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "one download, plain site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 1.169,
+     "min": 1.141,
+     "max": 1.218,
+     "runs": [1.218, 1.169, 1.178, 1.141, 1.156]
+    },
+    "Concord": {
+     "median": 1.228,
+     "min": 1.195,
+     "max": 1.322,
+     "runs": [1.322, 1.195, 1.255, 1.228, 1.225]
+    },
+    "mihomo": {
+     "median": 1.321,
+     "min": 1.291,
+     "max": 1.449,
+     "runs": [1.449, 1.321, 1.347, 1.291, 1.311]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "one download, plain site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.8,
+     "min": 0.78,
+     "max": 0.82,
+     "runs": [0.82, 0.8, 0.8, 0.78, 0.79]
+    },
+    "Concord": {
+     "median": 0.91,
+     "min": 0.88,
+     "max": 0.93,
+     "runs": [0.93, 0.88, 0.91, 0.9, 0.91]
+    },
+    "mihomo": {
+     "median": 1.14,
+     "min": 1.13,
+     "max": 1.25,
+     "runs": [1.25, 1.14, 1.18, 1.13, 1.13]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "eight downloads at once",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 13.271,
+     "min": 12.845,
+     "max": 13.706,
+     "runs": [12.845, 13.004, 13.706, 13.427, 13.271]
+    },
+    "Concord": {
+     "median": 13.288,
+     "min": 12.782,
+     "max": 13.599,
+     "runs": [13.288, 13.043, 13.599, 13.393, 12.782]
+    },
+    "mihomo": {
+     "median": 13.407,
+     "min": 12.95,
+     "max": 14.766,
+     "runs": [13.407, 13.032, 13.764, 14.766, 12.95]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "eight downloads at once",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 8.79,
+     "min": 8.35,
+     "max": 9.05,
+     "runs": [8.35, 8.64, 9.05, 8.81, 8.79]
+    },
+    "Concord": {
+     "median": 9.47,
+     "min": 9.23,
+     "max": 9.81,
+     "runs": [9.47, 9.47, 9.81, 9.65, 9.23]
+    },
+    "mihomo": {
+     "median": 10.53,
+     "min": 10.2,
+     "max": 11.56,
+     "runs": [10.53, 10.28, 10.88, 11.56, 10.2]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "50 small requests, 10 times",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.141,
+     "min": 0.134,
+     "max": 0.153,
+     "runs": [0.134, 0.136, 0.141, 0.153, 0.142]
+    },
+    "Concord": {
+     "median": 0.141,
+     "min": 0.139,
+     "max": 0.143,
+     "runs": [0.14, 0.141, 0.142, 0.139, 0.143]
+    },
+    "mihomo": {
+     "median": 0.153,
+     "min": 0.142,
+     "max": 0.154,
+     "runs": [0.154, 0.142, 0.154, 0.153, 0.142]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "50 small requests, 10 times",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.05,
+     "min": 0.04,
+     "max": 0.05,
+     "runs": [0.05, 0.05, 0.05, 0.04, 0.05]
+    },
+    "Concord": {
+     "median": 0.05,
+     "min": 0.04,
+     "max": 0.06,
+     "runs": [0.04, 0.05, 0.06, 0.04, 0.06]
+    },
+    "mihomo": {
+     "median": 0.07,
+     "min": 0.06,
+     "max": 0.08,
+     "runs": [0.07, 0.07, 0.07, 0.08, 0.06]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "at start",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory right after start",
+    "zh": "刚启动的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 12.77,
+     "min": 12.73,
+     "max": 12.79,
+     "runs": [12.727, 12.785, 12.773]
+    },
+    "Concord": {
+     "median": 21.75,
+     "min": 21.65,
+     "max": 21.96,
+     "runs": [21.965, 21.754, 21.648]
+    },
+    "mihomo": {
+     "median": 49.11,
+     "min": 48.23,
+     "max": 49.23,
+     "runs": [49.234, 49.105, 48.23]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "1000 idle connections",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory with 1,000 idle connections",
+    "zh": "一千条空闲连接的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 22.61,
+     "min": 22.42,
+     "max": 22.82,
+     "runs": [22.418, 22.613, 22.824]
+    },
+    "Concord": {
+     "median": 36.6,
+     "min": 36.16,
+     "max": 36.79,
+     "runs": [36.789, 36.602, 36.164]
+    },
+    "mihomo": {
+     "median": 75.9,
+     "min": 75.23,
+     "max": 76.11,
+     "runs": [76.105, 75.902, 75.227]
+    }
+   }
+  },
+  {
+   "protocol": "hy2",
+   "protocol_name": "Hysteria 2",
+   "item": "peak, eight downloads",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Peak memory, eight downloads at once",
+    "zh": "八个同时下载时最高占的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 17.0,
+     "min": 16.92,
+     "max": 17.15,
+     "runs": [16.996, 17.152, 16.918]
+    },
+    "Concord": {
+     "median": 27.48,
+     "min": 27.21,
+     "max": 27.83,
+     "runs": [27.207, 27.48, 27.828]
+    },
+    "mihomo": {
+     "median": 56.97,
+     "min": 56.72,
+     "max": 56.97,
+     "runs": [56.973, 56.719, 56.973]
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "one download, TLS site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.419,
+     "min": 0.374,
+     "max": 0.426,
+     "runs": [0.374, 0.409, 0.419, 0.424, 0.426]
+    },
+    "Concord": {
+     "median": 0.416,
+     "min": 0.393,
+     "max": 0.42,
+     "runs": [0.393, 0.416, 0.402, 0.42, 0.417]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "one download, TLS site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, HTTPS site",
+    "zh": "下载一个 200 兆文件，加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.16,
+     "min": 0.15,
+     "max": 0.18,
+     "runs": [0.15, 0.16, 0.16, 0.18, 0.18]
+    },
+    "Concord": {
+     "median": 0.2,
+     "min": 0.18,
+     "max": 0.2,
+     "runs": [0.2, 0.2, 0.18, 0.2, 0.2]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "one download, plain site",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.325,
+     "min": 0.307,
+     "max": 0.346,
+     "runs": [0.312, 0.325, 0.328, 0.346, 0.307]
+    },
+    "Concord": {
+     "median": 0.327,
+     "min": 0.3,
+     "max": 0.355,
+     "runs": [0.327, 0.355, 0.336, 0.3, 0.304]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "one download, plain site",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "One 200 MB download, plain HTTP site",
+    "zh": "下载一个 200 兆文件，不加密网站"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.19,
+     "min": 0.18,
+     "max": 0.22,
+     "runs": [0.19, 0.19, 0.2, 0.22, 0.18]
+    },
+    "Concord": {
+     "median": 0.2,
+     "min": 0.18,
+     "max": 0.22,
+     "runs": [0.21, 0.22, 0.2, 0.2, 0.18]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "eight downloads at once",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 2.801,
+     "min": 2.725,
+     "max": 2.922,
+     "runs": [2.772, 2.801, 2.725, 2.809, 2.922]
+    },
+    "Concord": {
+     "median": 2.737,
+     "min": 2.686,
+     "max": 2.846,
+     "runs": [2.716, 2.843, 2.846, 2.737, 2.686]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "eight downloads at once",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "Eight 200 MB downloads at once",
+    "zh": "八个 200 兆文件同时下载"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 1.34,
+     "min": 1.33,
+     "max": 1.44,
+     "runs": [1.33, 1.37, 1.34, 1.34, 1.44]
+    },
+    "Concord": {
+     "median": 1.43,
+     "min": 1.37,
+     "max": 1.45,
+     "runs": [1.43, 1.45, 1.45, 1.37, 1.38]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "50 small requests, 10 times",
+   "measure": "elapsed",
+   "unit": "s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.148,
+     "min": 0.127,
+     "max": 0.206,
+     "runs": [0.148, 0.206, 0.157, 0.129, 0.127]
+    },
+    "Concord": {
+     "median": 0.132,
+     "min": 0.129,
+     "max": 0.153,
+     "runs": [0.135, 0.153, 0.129, 0.132, 0.13]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "50 small requests, 10 times",
+   "measure": "cpu",
+   "unit": "cpu-s",
+   "title": {
+    "en": "50 small requests at once, ten times",
+    "zh": "五十个小连接一起来，连做十遍"
+   },
+   "lower_is_better": true,
+   "rounds": 5,
+   "values": {
+    "Mynthe": {
+     "median": 0.05,
+     "min": 0.04,
+     "max": 0.08,
+     "runs": [0.05, 0.08, 0.07, 0.04, 0.05]
+    },
+    "Concord": {
+     "median": 0.05,
+     "min": 0.04,
+     "max": 0.06,
+     "runs": [0.06, 0.05, 0.06, 0.04, 0.05]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "at start",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory right after start",
+    "zh": "刚启动的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 11.89,
+     "min": 11.82,
+     "max": 12.07,
+     "runs": [11.895, 11.824, 12.066]
+    },
+    "Concord": {
+     "median": 22.14,
+     "min": 21.55,
+     "max": 22.57,
+     "runs": [22.57, 21.551, 22.137]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "200 idle connections",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory with 200 idle connections",
+    "zh": "两百条空闲连接的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 16.78,
+     "min": 16.75,
+     "max": 16.88,
+     "runs": [16.781, 16.754, 16.879]
+    },
+    "Concord": {
+     "median": 28.96,
+     "min": 28.39,
+     "max": 29.57,
+     "runs": [29.57, 28.391, 28.965]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "1000 idle connections",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Memory with 1,000 idle connections",
+    "zh": "一千条空闲连接的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 21.79,
+     "min": 21.62,
+     "max": 21.94,
+     "runs": [21.941, 21.621, 21.785]
+    },
+    "Concord": null,
+    "mihomo": null
+   },
+   "missing": {
+    "Concord": {
+     "en": "Concord stalls above roughly 250 idle Naive connections in this setup",
+     "zh": "这个测法里 Concord 走 Naive 时，空闲连接开到两百五十条左右就卡住"
+    },
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  },
+  {
+   "protocol": "naive",
+   "protocol_name": "NaiveProxy",
+   "item": "peak, eight downloads",
+   "measure": "memory",
+   "unit": "MB",
+   "title": {
+    "en": "Peak memory, eight downloads at once",
+    "zh": "八个同时下载时最高占的内存"
+   },
+   "lower_is_better": true,
+   "rounds": 3,
+   "values": {
+    "Mynthe": {
+     "median": 25.85,
+     "min": 24.24,
+     "max": 26.39,
+     "runs": [25.852, 24.238, 26.391]
+    },
+    "Concord": {
+     "median": 33.64,
+     "min": 33.48,
+     "max": 35.94,
+     "runs": [33.645, 33.48, 35.941]
+    },
+    "mihomo": null
+   },
+   "missing": {
+    "mihomo": {
+     "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+     "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+    }
+   }
+  }
+ ],
+ "wireguard": {
+  "version": {
+   "en": "Measured 2027-01-01 before the rename, on an earlier build of the same code; only medians were kept.",
+   "zh": "2027-01-01 改名之前用同一份代码的较早一版量的，只留下了中位数。"
+  },
+  "setup": {
+   "en": "Container with 150 ms round trip and random loss; the far side is Xray 26.12.31. mihomo and Concord versions as above. Downloads are slow for everyone under loss because the far side sends slowly.",
+   "zh": "容器里做出来回 150 毫秒和随机丢包；对面是 Xray 26.12.31，Concord 和 mihomo 的版本同上。丢包时下载都慢，是对面发得慢。"
+  },
+  "unit": "s",
+  "lower_is_better": true,
+  "min_max": null,
+  "rows": [
+   {
+    "item": "small page",
+    "title": {
+     "en": "Open a small page",
+     "zh": "开一个小网页"
+    },
+    "road": "150 ms, no loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 0.3,
+     "Concord": 0.3,
+     "mihomo": 0.3
+    }
+   },
+   {
+    "item": "small page",
+    "title": {
+     "en": "Open a small page",
+     "zh": "开一个小网页"
+    },
+    "road": "150 ms, 0.5% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 0.3,
+     "Concord": 0.3,
+     "mihomo": 0.3
+    }
+   },
+   {
+    "item": "small page",
+    "title": {
+     "en": "Open a small page",
+     "zh": "开一个小网页"
+    },
+    "road": "150 ms, 3% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 0.3,
+     "Concord": 0.3,
+     "mihomo": 0.3
+    }
+   },
+   {
+    "item": "download",
+    "title": {
+     "en": "Download 20 MB",
+     "zh": "下载 20 兆"
+    },
+    "road": "150 ms, no loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 6.9,
+     "Concord": 7.1,
+     "mihomo": 13.1
+    }
+   },
+   {
+    "item": "download",
+    "title": {
+     "en": "Download 20 MB",
+     "zh": "下载 20 兆"
+    },
+    "road": "150 ms, 0.5% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 130,
+     "Concord": 151,
+     "mihomo": 139
+    }
+   },
+   {
+    "item": "download",
+    "title": {
+     "en": "Download 5 MB",
+     "zh": "下载 5 兆"
+    },
+    "road": "150 ms, 3% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 97,
+     "Concord": 100,
+     "mihomo": 93
+    }
+   },
+   {
+    "item": "upload",
+    "title": {
+     "en": "Upload 10 MB",
+     "zh": "上传 10 兆"
+    },
+    "road": "150 ms, no loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 2.6,
+     "Concord": 2.7,
+     "mihomo": 3.6
+    }
+   },
+   {
+    "item": "upload",
+    "title": {
+     "en": "Upload 10 MB",
+     "zh": "上传 10 兆"
+    },
+    "road": "150 ms, 0.5% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 2.9,
+     "Concord": 2.8,
+     "mihomo": 76
+    }
+   },
+   {
+    "item": "upload",
+    "title": {
+     "en": "Upload 5 MB",
+     "zh": "上传 5 兆"
+    },
+    "road": "150 ms, 3% loss",
+    "unit": "s",
+    "values": {
+     "Mynthe": 2.6,
+     "Concord": 15,
+     "mihomo": 81
+    }
+   }
+  ]
+ },
+ "server": {
+  "version": {
+   "en": "Measured 2027-01-01 before the rename, on an earlier build of the same code; only medians were kept.",
+   "zh": "2027-01-01 改名之前用同一份代码的较早一版量的，只留下了中位数。"
+  },
+  "official": {
+   "vless": "Xray 26.12.31",
+   "hy2": "Hysteria v2.14.1",
+   "naive": "Caddy v2.11.9 with forwardproxy (naive branch)",
+   "shadowsocks": "Xray 26.12.31, its Shadowsocks 2022 inbound (not shadowsocks-rust)"
+  },
+  "clients": {
+   "en": "Official Xray and Hysteria clients; Naive has no official client here, so mynthe was the client for both sides.",
+   "zh": "客户端用官方的 Xray 和 Hysteria；Naive 没有现成的官方客户端，两边都用 mynthe 当客户端。"
+  },
+  "lower_is_better": true,
+  "min_max": null,
+  "rows": [
+   {
+    "item": "one download",
+    "title": {
+     "en": "CPU for one 200 MB download",
+     "zh": "下载一个 200 兆文件的处理器"
+    },
+    "unit": "cpu-s",
+    "values": {
+     "vless": {
+      "Mynthe": 0.09,
+      "official": 0.12
+     },
+     "hy2": {
+      "Mynthe": 0.31,
+      "official": 0.42
+     },
+     "naive": {
+      "Mynthe": 0.16,
+      "official": 0.26
+     },
+     "shadowsocks": {
+      "Mynthe": 0.08,
+      "official": 0.13
+     }
+    }
+   },
+   {
+    "item": "eight downloads",
+    "title": {
+     "en": "CPU for eight downloads at once",
+     "zh": "八个同时下载的处理器"
+    },
+    "unit": "cpu-s",
+    "values": {
+     "vless": {
+      "Mynthe": 0.4,
+      "official": 0.35
+     },
+     "hy2": {
+      "Mynthe": 2.77,
+      "official": 3.67
+     },
+     "naive": {
+      "Mynthe": 1.57,
+      "official": 1.69
+     },
+     "shadowsocks": {
+      "Mynthe": 0.8,
+      "official": 1.29
+     }
+    }
+   },
+   {
+    "item": "eight downloads elapsed",
+    "title": {
+     "en": "Time for eight downloads at once",
+     "zh": "八个同时下载的用时"
+    },
+    "unit": "s",
+    "values": {
+     "vless": {
+      "Mynthe": 1.78,
+      "official": 1.83
+     },
+     "hy2": {
+      "Mynthe": 5.33,
+      "official": 5.72
+     },
+     "naive": {
+      "Mynthe": 2.6,
+      "official": 2.83
+     },
+     "shadowsocks": {
+      "Mynthe": 2.25,
+      "official": 2.9
+     }
+    }
+   },
+   {
+    "item": "small requests elapsed",
+    "title": {
+     "en": "Time for 50 small requests, ten times",
+     "zh": "五十个小连接做十遍的用时"
+    },
+    "unit": "s",
+    "values": {
+     "vless": {
+      "Mynthe": 0.5,
+      "official": 0.45
+     },
+     "hy2": {
+      "Mynthe": 0.15,
+      "official": 0.17
+     },
+     "naive": {
+      "Mynthe": 0.12,
+      "official": 0.13
+     },
+     "shadowsocks": {
+      "Mynthe": 0.17,
+      "official": 0.2
+     }
+    }
+   },
+   {
+    "item": "idle memory",
+    "title": {
+     "en": "Memory with 1,000 idle connections",
+     "zh": "一千条空闲连接的内存"
+    },
+    "unit": "MB",
+    "values": {
+     "vless": {
+      "Mynthe": 32,
+      "official": 104
+     },
+     "hy2": {
+      "Mynthe": 43,
+      "official": 61
+     },
+     "naive": {
+      "Mynthe": 30,
+      "official": 99
+     },
+     "shadowsocks": {
+      "Mynthe": 23,
+      "official": 208
+     }
+    }
+   }
+  ]
+ }
+}
