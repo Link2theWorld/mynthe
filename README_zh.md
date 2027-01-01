@@ -117,8 +117,8 @@ cargo build --release --locked -p mynthe --features standalone
 <details>
 <summary><b>目前的不足</b></summary>
 
-- 这是第一个公开版本，还没有外面的人做过安全审计。
-- 用虚拟网卡接管整台电脑，只在 Linux 上从头到尾测过；Windows 和 macOS 只测过开网卡和改域名设置。
+- 还没有外面的人做过安全审计。
+- 用虚拟网卡接管整台电脑，在 Linux、Windows Server 2025 和 macOS 26 上都测过。程序自己指定网卡时，没有防火墙拦着，仍能绕过去；在 Mac 上，直接问路由器的域名查询也能绕过去。
 - 当软路由时不传 `ping`。
 - 不支持 TUIC、AnyTLS、SSR、Snell、shadow-tls 插件和解密 HTTPS。
 

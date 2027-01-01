@@ -117,8 +117,8 @@ Leave out `--features standalone` for a smaller program without the server and m
 <details>
 <summary><b>Known limits</b></summary>
 
-- This is the first public release. Nobody outside the project has audited it.
-- Taking over all traffic with the virtual network card is tested from end to end on Linux only. On Windows and macOS, only opening the card and changing the DNS settings have been tested.
+- Nobody outside the project has audited it.
+- Taking over all traffic with the virtual network card is tested on Linux, Windows Server 2025 and macOS 26. A program that picks a network card itself can still go around it unless a firewall stops it. On a Mac, so can a name lookup sent straight to the router.
 - Router mode does not carry `ping`.
 - TUIC, AnyTLS, SSR, Snell, the shadow-tls plugin and HTTPS interception are not supported.
 
