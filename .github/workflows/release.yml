@@ -31,7 +31,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: apt-get update && apt-get install -y --no-install-recommends cmake libclang-dev
       - if: runner.os != 'Linux'
-        run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal && rustup default $RUST_TOOLCHAIN
+        run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal -c rustfmt && rustup default $RUST_TOOLCHAIN
       - if: runner.os == 'Windows'
         run: choco install nasm -y --no-progress && echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
       - if: runner.os == 'Windows'

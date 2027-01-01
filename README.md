@@ -81,7 +81,7 @@ The Linux download contains working examples for each: `server.toml`, `router.to
 <details>
 <summary><b>Build it yourself</b></summary>
 
-You need Rust 1.99, CMake and libclang, and on Windows also NASM.
+You need Rust 1.99, CMake and libclang, and on Windows also NASM and rustfmt.
 
 ```bash
 cargo build --release --locked -p mynthe --features standalone

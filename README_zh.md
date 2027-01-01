@@ -81,7 +81,7 @@ Linux 版的下载包里有现成的例子：`server.toml`、`router.toml`、`me
 <details>
 <summary><b>自己编译</b></summary>
 
-要有 Rust 1.99、CMake 和 libclang，Windows 上还要 NASM。
+要有 Rust 1.99、CMake 和 libclang，Windows 上还要 NASM 和 rustfmt。
 
 ```bash
 cargo build --release --locked -p mynthe --features standalone
