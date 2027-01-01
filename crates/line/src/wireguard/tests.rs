@@ -133,6 +133,8 @@ struct Middle {
 
 #[derive(Default)]
 struct Network {
+    /// 服务端现在在哪个端口。
+    server: u16,
     seen: HashSet<SocketAddr>,
     lost: HashSet<SocketAddr>,
 }
@@ -148,35 +150,39 @@ impl Middle {
         self.network.lock().unwrap().seen.len()
     }
 
+    /// 服务端换成另一个端口上的那个，客户端看不出来。
+    fn retarget(&self, server: u16) {
+        self.network.lock().unwrap().server = server;
+    }
+
     fn switch(&self) {
         let mut net = self.network.lock().unwrap();
         net.lost = net.seen.clone();
     }
 }
 
-async fn middle(server_port: u16) -> Middle {
+async fn middle(server: u16) -> Middle {
     let front = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let port = front.local_addr().unwrap().port();
-    let network = Arc::<Mutex<Network>>::default();
+    let network = Arc::new(Mutex::new(Network { server, ..Network::default() }));
     let shared = network.clone();
     let task = tokio::spawn(async move {
         let back = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        back.connect((Ipv4Addr::LOCALHOST, server_port)).await.unwrap();
         let (mut client, mut a, mut b) = (None, vec![0u8; 2048], vec![0u8; 2048]);
         loop {
             tokio::select! {
                 Ok((n, from)) = front.recv_from(&mut a) => {
-                    let pass = {
+                    let (pass, server) = {
                         let mut net = shared.lock().unwrap();
                         net.seen.insert(from);
-                        !net.lost.contains(&from)
+                        (!net.lost.contains(&from), net.server)
                     };
                     if pass {
                         client = Some(from);
-                        let _ = back.send(&a[..n]).await;
+                        let _ = back.send_to(&a[..n], (Ipv4Addr::LOCALHOST, server)).await;
                     }
                 }
-                Ok(n) = back.recv(&mut b) => {
+                Ok((n, _)) = back.recv_from(&mut b) => {
                     if let Some(to) = client {
                         let pass = !shared.lock().unwrap().lost.contains(&to);
                         if pass {
@@ -242,9 +248,12 @@ async fn recovers_after_server_restart_and_port_switch() {
     within(echo_once(&*line, &dest)).await.unwrap();
     assert_eq!(way.seen(), 1);
 
-    // 1. 服务端杀掉再起来：旧会话失效，没回音时先在原端口重新握手，有人应就不换端口。
+    // 1. 服务端重启：旧会话失效，没回音时先在原端口重新握手，有人应就不换端口。
+    // 第二个事先开好，一瞬间切过去：真的重启要看机器快慢，停过三秒就该换端口了。
+    let again = free_port();
+    let _second = start_xray_wg(again, &server_priv, &client_pub, &psk).await;
     first.kill();
-    let _second = start_xray_wg(port, &server_priv, &client_pub, &psk).await;
+    way.retarget(again);
     within(echo_once(&*line, &dest)).await.unwrap();
     assert_eq!(way.seen(), 1, "路没断，不用换端口");
 

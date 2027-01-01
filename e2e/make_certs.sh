@@ -2,6 +2,7 @@
 # 做一套测试用的证书：自己的根证书，和它签的几张——正常的、过期的、域名不对的，另有一张自签的。
 # 只在本机测试用，不进仓库。
 set -euo pipefail
+export MSYS2_ARG_CONV_EXCL="*" # Windows 上 Git 带的命令行会把 /CN=… 当成路径改掉
 # macOS 自带的 LibreSSL 不能指定有效期，要用 OpenSSL 3。
 for bin in /opt/homebrew/opt/openssl@3/bin /opt/homebrew/bin; do [ -x "$bin/openssl" ] && PATH="$bin:$PATH" && break; done
 cd "$(dirname "$0")"; mkdir -p certs; cd certs
