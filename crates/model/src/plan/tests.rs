@@ -68,6 +68,9 @@ fn wrong_references_are_reported_with_their_place() {
         ("[[rule]]\nwhen=\"always\"\nto={line=\"b\"}\n".to_string(), "第 1 条规则"),
         (format!("{a}{}", line("b", "udp_via=\"c\"")), "第 2 条线路"),
         (line("a", "udp_via=\"a\""), "第 1 条线路"),
+        (line("a", "via={line=\"b\"}"), "第 1 条线路"),
+        (line("a", "via={line=\"a\"}"), "第 1 条线路"),
+        (format!("{a}{}", line("b", "via={group=\"a\"}")), "第 2 条线路"),
         (format!("{a}{a}"), "重复"),
         ("[send]\nall={group=\"g\"}\n".into(), "总去向"),
         ("[names]\nask=[\"n\"]\n".into(), "解析服务器"),
@@ -88,6 +91,15 @@ fn line_ids_follow_content_not_names() {
     let draft: Draft =
         toml::from_str(&format!("format=2\n{}", line("a", "[line.settings]\nx=1\ny=2"))).unwrap();
     assert_eq!(draft.line[0].id(), Some(a));
+
+    // 先走的线路不一样，就是两条不一样的线路。
+    let two = |via: &str| {
+        let text = line("b", "") + &line("a", &format!("{via}\n[line.settings]\nx=1\ny=2"));
+        plan(&text).unwrap().lines[1].id
+    };
+    let (none, direct, over) = (two(""), two("via=\"direct\""), two("via={line=\"b\"}"));
+    assert_eq!(none, a);
+    assert!(direct != a && over != a && direct != over);
 }
 
 #[test]

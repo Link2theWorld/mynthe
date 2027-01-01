@@ -14,8 +14,8 @@ use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 use crate::testing::{
-    NAME, Server, cert, exercise, free_port, line, open, parts, pattern, target, udp_target,
-    wait_udp, within,
+    NAME, Server, cert, exercise, free_port, front, line, line_over, open, parts, pattern, target,
+    udp_target, wait_udp, within,
 };
 use crate::{Line, LineError};
 
@@ -342,4 +342,28 @@ async fn closes_at_once() {
     assert!(within(s.read_u8()).await.is_err());
     assert!(matches!(within(channel.recv()).await, Err(LineError::Closed)));
     assert!(matches!(line.open(&dest).await, Err(LineError::Closed)));
+}
+
+/// 先走另一条线路再到服务器，混淆和换端口都还有。前一段断了要知道，好了能再连上。
+#[tokio::test(flavor = "multi_thread")]
+async fn works_through_another_line() {
+    let (front_server, front) = front().await;
+    let port = free_port();
+    let _server = server(port, "good.pem", COVER);
+    for extra in ["", "ports = \"{}\"\nhop_seconds = 1\n"] {
+        let extra = format!("obfs_password = \"salt\"\n{}", extra.replace("{}", &port.to_string()));
+        let line = line_over(&front, "hy2", port, &settings(&extra));
+        exercise(&*line).await;
+        datagrams(&*line).await;
+        line.close();
+    }
+    let line = line_over(&front, "hy2", port, &settings("obfs_password = \"salt\"\n"));
+    let dest = target().await;
+    echo(&*line, &dest).await.unwrap();
+    drop(front_server);
+    let start = Instant::now();
+    while echo(&*line, &dest).await.is_ok() {
+        assert!(start.elapsed() < Duration::from_secs(10), "前一段断了还不知道");
+    }
+    assert!(start.elapsed() < Duration::from_secs(15));
 }

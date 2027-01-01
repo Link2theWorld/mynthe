@@ -211,7 +211,7 @@ async fn run_ours(
     let ap_open = Keys::new(suite, master.traffic("c ap traffic", &done)?)?;
     let mut ap_seal = Keys::new(suite, master.traffic("s ap traffic", &done)?)?;
     send_mirror_tickets(&mut conn, &mut ap_seal, &ticket_lens).await?;
-    Ok(TlsStream::new(conn, client_raw, ap_open, ap_seal))
+    Ok(TlsStream::new(conn.into(), client_raw, ap_open, ap_seal))
 }
 
 fn build_server_hello(

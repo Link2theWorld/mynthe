@@ -40,6 +40,7 @@ pub use self::secure::decode_base64url;
 /// 传输层乱数据测试入口：WebSocket 收帧、gRPC 收帧、HTTP 回应头与 chunked 解码。
 pub use self::grpc::fuzz as fuzz_grpc;
 pub use self::http::fuzz as fuzz_http;
+pub use self::http::{check_headers, parse_response};
 pub use self::ws_frame::fuzz as fuzz_ws;
 pub const FUZZ: &[Fuzz] =
     &[("carry-ws", fuzz_ws), ("carry-grpc", fuzz_grpc), ("carry-http", fuzz_http)];

@@ -347,7 +347,7 @@ fn resolve_group_members(
                 if entry.provider.as_deref() == Some(prov_t) {
                     had_any = true;
                     if filters.allows(&entry.display_name, &entry.kind) {
-                        col.push(Aim::Line(entry.canonical.clone()), &entry.raw_name);
+                        col.push(entry.aim(), &entry.raw_name);
                     }
                 }
             }
@@ -367,7 +367,7 @@ fn resolve_group_members(
                 || (inc_proxies && entry.provider.is_none())
                 || (inc_providers && entry.provider.is_some());
             if take && filters.allows(&entry.display_name, &entry.kind) {
-                col.push(Aim::Line(entry.canonical.clone()), &entry.raw_name);
+                col.push(entry.aim(), &entry.raw_name);
             }
         }
     }
@@ -421,7 +421,7 @@ fn resolve_named_target(
     group_names: &HashMap<Box<str>, Box<str>>,
 ) -> Option<Aim> {
     if let Some(line) = book.resolve(raw) {
-        return Some(Aim::Line(line.into()));
+        return Some(line);
     }
     if let Some(group) = group_names.get(raw) {
         return Some(Aim::Group(group.clone()));
@@ -556,7 +556,7 @@ pub(crate) fn resolve_target_aim(raw: &str, book: &LineBook, groups: &GroupBook)
             if let Some(g) = groups.resolve(other) {
                 Some(Aim::Group(g.into()))
             } else {
-                book.resolve(other).map(|l| Aim::Line(l.into()))
+                book.resolve(other)
             }
         }
     }

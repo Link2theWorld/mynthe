@@ -204,3 +204,14 @@ async fn xray_wrong_password_fails_without_hanging() {
         assert!(res.is_err(), "{method} 密码错误应当报错而不是成功或卡住");
     }
 }
+
+/// 先走另一条线路再到服务器，数据报也一样。
+#[tokio::test]
+async fn works_through_another_line() {
+    let (_server, front) = testing::front().await;
+    let s = start_xray("2022-blake3-aes-128-gcm", K16_SERVER, None).await;
+    let settings = format!("method = \"{}\"\npassword = \"{}\"\n", s.method, s.password);
+    let line = testing::line_over(&front, "ss", s.port, &settings);
+    exercise(&*line).await;
+    check_udp(&*line).await;
+}

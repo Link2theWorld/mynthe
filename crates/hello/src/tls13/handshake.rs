@@ -3,9 +3,8 @@
 //! 只认 TLS 1.3，不做会话恢复、不做客户端证书、不接受重来一次的请求：
 //! 走这里的只有 REALITY 服务器，它用不到这些。对方是谁由调用者传进来的 `check` 判断。
 
-use pool::Held;
+use pool::{Held, Wire};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 use super::keys::{Keys, Schedule, SecretBytes, Suite, kind};
 use super::records;
@@ -56,7 +55,7 @@ struct Greeting {
 }
 
 pub async fn handshake(
-    mut io: TcpStream,
+    mut io: Wire,
     offer: Offer,
     check: impl FnOnce(&Proof<'_>) -> Result<(), HelloError>,
 ) -> Result<TlsStream, HelloError> {
@@ -65,6 +64,7 @@ pub async fn handshake(
     first.bytes(&[kind::HANDSHAKE, 3, 1]);
     first.sized(2, |v| v.bytes(&offer.message));
     io.write_all(&first).await?;
+    io.flush().await?;
 
     let mut inbox = Inbox { io: &mut io, raw: Held::default(), pending: Vec::new(), total: 0 };
     let mut log = offer.message.clone();
@@ -96,6 +96,7 @@ pub async fn handshake(
     last.resize(at + super::keys::sealed_len(finished.len()), 0);
     seal.seal(kind::HANDSHAKE, &finished, last.get_mut(at..).unwrap_or(&mut []))?;
     io.write_all(&last).await?;
+    io.flush().await?;
 
     let open = Keys::new(suite, master.traffic("s ap traffic", &done)?)?;
     let seal = Keys::new(suite, master.traffic("c ap traffic", &done)?)?;
@@ -144,7 +145,7 @@ pub fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 struct Inbox<'a> {
-    io: &'a mut TcpStream,
+    io: &'a mut Wire,
     raw: Held,
     /// 已解密、还没读走的握手报文。
     pending: Vec<u8>,

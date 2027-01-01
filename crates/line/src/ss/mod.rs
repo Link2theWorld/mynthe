@@ -24,7 +24,6 @@ mod tests;
 mod units;
 
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -255,10 +254,10 @@ impl Line for Ss {
         Box::pin(async move {
             let stream: Box<dyn Duplex> = match &self.plugin {
                 Plugin::None => {
-                    let tcp = self.dial.tcp(&self.server).await.map_err(LineError::dial)?;
+                    let wire = self.dial.wire(&self.server).await.map_err(LineError::dial)?;
                     Box::new(
                         SsStream::new(
-                            tcp,
+                            wire,
                             self.keys.clone(),
                             self.salts.clone(),
                             dest.clone(),
@@ -268,8 +267,8 @@ impl Line for Ss {
                     )
                 }
                 Plugin::Obfs(cfg) => {
-                    let tcp = self.dial.tcp(&self.server).await.map_err(LineError::dial)?;
-                    let wrapped = ObfsStream::new(tcp, cfg, self.clock.clone());
+                    let wire = self.dial.wire(&self.server).await.map_err(LineError::dial)?;
+                    let wrapped = ObfsStream::new(wire, cfg, self.clock.clone());
                     Box::new(
                         SsStream::new(
                             wrapped,
@@ -313,14 +312,11 @@ impl Line for Ss {
     }
 
     fn datagrams(&self) -> BoxFuture<'_, Result<Arc<dyn Datagrams>, LineError>> {
-        // UDP 不经过插件，照原来的直接走底层 UDP 套接字。
+        // UDP 不经过插件，直接发数据报。
         Box::pin(async move {
-            let ip = self.dial.resolve(&self.server.host).await.map_err(LineError::dial)?;
-            let addr = SocketAddr::new(ip, self.server.port);
-            let socket = self.dial.udp(addr).map_err(LineError::dial)?;
+            let server = self.dial.locate(&self.server).await.map_err(LineError::dial)?;
             let channel = SsDatagrams::new(
-                socket,
-                addr,
+                self.dial.udp_wire(&server).map_err(LineError::dial)?,
                 self.keys.clone(),
                 self.salts.clone(),
                 self.clock.clone(),

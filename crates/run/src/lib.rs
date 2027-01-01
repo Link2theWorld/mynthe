@@ -5,6 +5,7 @@
 
 mod caller;
 mod catch;
+mod chain;
 mod decide;
 mod dial;
 mod engine;

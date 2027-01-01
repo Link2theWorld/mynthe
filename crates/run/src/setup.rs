@@ -6,12 +6,14 @@ use std::sync::{Arc, PoisonError, RwLock};
 use hello::Hello;
 use line::{BuildError, Dial, Line, Parts};
 use model::{
-    Limits, LineId, LineSpec, MeshSpec, PeekSpec, Plan, Send, SetSpec, To, Way, When, Why, wipe,
+    Aim, Limits, LineId, LineSpec, MeshSpec, PeekSpec, Plan, Send, SetSpec, To, Way, When, Why,
+    wipe,
 };
 use names::{Asked, Checks, NamesError, Resolver};
 use route::{Book, RouteError, Rules};
 use tokio::sync::broadcast;
 
+use crate::chain::{Chain, TwoHop};
 use crate::groups::Groups;
 use crate::health::Health;
 use crate::home::{self, Gateway, Inside};
@@ -57,6 +59,8 @@ pub(crate) struct Entry {
     pub kind: Box<str>,
     /// 内容相同、名字不同的线路合成一条，名字都留着。
     pub names: Vec<Box<str>>,
+    /// 先走哪一条再去它的服务器。
+    pub via: Option<Aim>,
     pub udp_via: Option<LineId>,
     pub no_udp: bool,
 }
@@ -98,7 +102,8 @@ impl Setup {
         if let Some(MeshSpec { name, .. }) = mesh {
             let (line, kind) = (tools.gateway.clone(), home::KIND.into());
             let names = vec![name];
-            lines.insert(home::ID, Entry { line, kind, names, udp_via: None, no_udp: false });
+            let entry = Entry { line, kind, names, via: None, udp_via: None, no_udp: false };
+            lines.insert(home::ID, entry);
         }
         let groups = Groups::new(groups, tools.health.clone());
         let send = RwLock::new(send);
@@ -148,7 +153,7 @@ fn lines(
 ) -> Result<HashMap<LineId, Entry>, SetupError> {
     let mut out: HashMap<LineId, Entry> = HashMap::with_capacity(specs.len());
     for (at, spec) in specs.into_iter().enumerate() {
-        let LineSpec { id, name, kind, server, udp_via, no_udp, mut settings } = spec;
+        let LineSpec { id, name, kind, server, via, udp_via, no_udp, mut settings } = spec;
         if let Some(same) = out.get_mut(&id) {
             wipe(&mut settings);
             same.names.push(name);
@@ -160,11 +165,17 @@ fn lines(
             wipe(&mut settings);
             line.clone()
         } else {
-            let (dial, hello) = (tools.dial.clone(), tools.hello.clone());
+            let chain = via.clone().map(|via| Chain::new(id, via, tools.road.clone()));
+            let dial = chain.clone().map_or(tools.dial.clone(), |c| Arc::new(c) as Arc<dyn Dial>);
+            let (to, hello) = (server.clone(), tools.hello.clone());
             let parts = Parts { kind: kind.clone(), server, settings, dial, hello };
-            (tools.build)(parts).map_err(|e| SetupError::Line(at + 1, e))?
+            let line = (tools.build)(parts).map_err(|e| SetupError::Line(at + 1, e))?;
+            match chain {
+                Some(chain) => Arc::new(TwoHop::new(line, chain, to)),
+                None => line,
+            }
         };
-        out.insert(id, Entry { line, kind, names: vec![name], udp_via, no_udp });
+        out.insert(id, Entry { line, kind, names: vec![name], via, udp_via, no_udp });
     }
     Ok(out)
 }

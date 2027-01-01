@@ -1,16 +1,18 @@
 //! Clash YAML 代理线路入口及 VLESS / VMess / Trojan 解析。
 //!
-//! 管：按协议类型分发 Clash YAML 里的线路，校验公共字段（`dialer-proxy`、`udp`、名字），
+//! 管：按协议类型分发 Clash YAML 里的线路，读公共字段（`dialer-proxy`、`udp`、名字），
 //! 以及解析 `vless`、`vmess`、`trojan` 三种线路。
 //! 不管：加密/传输拼装（见 `carry.rs`）、其余协议（见 `line_other.rs`）。
 
-use model::LineDraft;
+use model::{Aim, LineDraft};
 use toml::Table;
 
+use crate::book::DIRECT;
 use crate::carry::{
     insert_carry, insert_secure, note_client_fp, parse_carry_yaml, parse_secure_yaml,
 };
 use crate::line_other::{parse_hy2_yaml, parse_naive_yaml, parse_two_simple_yaml, parse_wg_yaml};
+use crate::line_proxy::{parse_direct_yaml, parse_http_yaml, parse_socks_yaml};
 use crate::line_ss::parse_ss_yaml;
 use crate::text::{clean_name, normalize_host, parse_uuid, safe_tag};
 use crate::yaml::Val;
@@ -37,10 +39,6 @@ pub(crate) fn parse_proxy_yaml_opts(
         if c.is_empty() { "未命名".to_string() } else { c }
     };
     let note_name = if raw_note_name { raw_name.as_str() } else { name.as_str() };
-    if val.get("dialer-proxy").and_then(Val::as_non_empty).is_some() {
-        notes.push(drop_note(note_name, "暂不支持代理链（dialer-proxy），已跳过"));
-        return None;
-    }
     let Some(proto_raw) = val.get("type").and_then(Val::as_non_empty) else {
         notes.push(drop_note(note_name, "线路缺少协议类型，已跳过"));
         return None;
@@ -62,6 +60,9 @@ pub(crate) fn parse_proxy_yaml_opts(
         "naive" => parse_naive_yaml(note_name, val, no_udp, notes),
         "2simple" => parse_two_simple_yaml(note_name, val, no_udp),
         "wireguard" | "wg" => parse_wg_yaml(note_name, val, no_udp, notes),
+        "http" => parse_http_yaml(note_name, val, notes),
+        "socks5" => parse_socks_yaml(note_name, val, no_udp, notes),
+        DIRECT => parse_direct_yaml(note_name, val, no_udp, notes),
         _ => {
             let msg = match safe_tag(&proto) {
                 Some(tag) => format!("不支持 {tag} 协议"),
@@ -80,6 +81,9 @@ pub(crate) fn parse_proxy_yaml_opts(
         Ok(mut line) => {
             // `LineDraft.name` 始终用清洗后的名字，只有 `notes` 保留原名。
             line.name = name.into();
+            // 先写原名，线路和组都认全了以后再对上号（`LineBook::settle_vias`）。
+            let via = val.get("dialer-proxy").and_then(Val::as_non_empty);
+            line.via = via.map(|raw| Aim::Line((*raw).into()));
             Some((raw_name, line))
         }
         Err(why) => {
@@ -137,6 +141,7 @@ fn parse_vless_yaml(
         kind: "vless".into(),
         server: server.into(),
         port,
+        via: None,
         udp_via: None,
         no_udp,
         settings,
@@ -203,6 +208,7 @@ fn parse_vmess_yaml(
         kind: "vmess".into(),
         server: server.into(),
         port,
+        via: None,
         udp_via: None,
         no_udp,
         settings,
@@ -246,6 +252,7 @@ fn parse_trojan_yaml(
         kind: "trojan".into(),
         server: server.into(),
         port,
+        via: None,
         udp_via: None,
         no_udp,
         settings,

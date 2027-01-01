@@ -58,6 +58,7 @@ pub(crate) fn parse_ss_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineDraf
         kind: "ss".into(),
         server: server.into(),
         port,
+        via: None,
         udp_via: None,
         no_udp: false,
         settings,

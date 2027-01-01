@@ -12,6 +12,7 @@ mod dns_policy;
 mod group;
 mod line;
 mod line_other;
+mod line_proxy;
 mod line_ss;
 pub mod own;
 mod pattern;

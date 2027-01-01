@@ -7,9 +7,8 @@ use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 
-use pool::Held;
+use pool::{Held, Wire};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
 
 use super::keys::{Keys, MAX_PLAIN, kind, sealed_len};
 use super::records;
@@ -30,7 +29,7 @@ enum Mode {
 }
 
 pub struct TlsStream {
-    io: TcpStream,
+    io: Wire,
     raw: Held,
     /// `raw` 开头有多少字节已经解密、还没交出去，以及它后面要跳过多少。
     plain: usize,
@@ -47,7 +46,7 @@ pub struct TlsStream {
 }
 
 impl TlsStream {
-    pub fn new(io: TcpStream, raw: Held, open: Keys, seal: Keys) -> Self {
+    pub fn new(io: Wire, raw: Held, open: Keys, seal: Keys) -> Self {
         Self {
             io,
             raw,
@@ -73,7 +72,8 @@ impl TlsStream {
     pub fn bare(&self) -> pool::Bare<'_> {
         let read = self.reading == Mode::Raw && self.plain == 0 && self.raw.is_empty();
         let write = self.writing == Mode::Raw && self.out.is_empty();
-        pool::Bare { read: read.then_some(&self.io), write: write.then_some(&self.io) }
+        let tcp = self.io.tcp();
+        pool::Bare { read: tcp.filter(|_| read), write: tcp.filter(|_| write) }
     }
 
     /// 从下一个字节起不再解密。已经解开的明文仍会先交出去。

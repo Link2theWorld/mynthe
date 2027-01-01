@@ -4,6 +4,7 @@
 //!     250ms 统一定时、以及实现 `stack::Packets` 接到用户态网络栈。
 //! 不管：配置读取（在 `config`）、`Line`/`Datagrams` 对外接口（在 `mod` / `udp`）。
 
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -12,15 +13,16 @@ use std::time::Duration;
 use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
 use bytes::BytesMut;
+use model::Dest;
 use stack::{Packets, Shape, Stack};
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, timeout};
 
 use super::config::{PeerConfig, WgConfig};
-use crate::burst::Burst;
+use crate::burst::{Bag, Burst};
 use crate::pulse::Pulse;
-use crate::{BoxFuture, Dial, LineError};
+use crate::{BoxFuture, Dial, LineError, Through, UdpWire};
 
 /// 定时驱动 `Tunn::update_timers` 的周期。
 const TICK: Duration = Duration::from_millis(250);
@@ -45,20 +47,46 @@ const WG_INIT: u8 = 1;
 /// 合法 WireGuard 数据包最小长度（4 字节类型+保留）。
 const WG_MIN_HDR: usize = 4;
 
-/// 去一个对端的 UDP 套接字。
-struct UdpPath {
-    burst: Burst,
-    endpoint: SocketAddr,
+/// 去一个对端的 UDP 口子。
+enum UdpPath {
+    Own(Burst, SocketAddr),
+    /// 从另一条线路里穿过去。
+    Over(Through),
 }
 
 impl UdpPath {
-    fn open(dial: &dyn Dial, endpoint: SocketAddr) -> Result<Self, LineError> {
-        let socket = dial.udp(endpoint).map_err(LineError::dial)?;
-        Ok(Self { burst: Burst::new(socket).map_err(LineError::dial)?, endpoint })
+    async fn open(dial: &dyn Dial, endpoint: &Dest) -> io::Result<Self> {
+        let server = dial.locate(endpoint).await?;
+        Ok(match dial.udp_wire(&server)? {
+            UdpWire::Own(socket, to) => Self::Own(Burst::new(socket)?, to),
+            UdpWire::Over(through) => Self::Over(through),
+        })
     }
 
     async fn send(&self, packets: &[Vec<u8>]) {
-        self.burst.send(self.endpoint, packets).await;
+        match self {
+            Self::Own(burst, to) => burst.send(*to, packets).await,
+            Self::Over(through) => {
+                for packet in packets {
+                    if through.room().await.is_err() {
+                        return;
+                    }
+                    let _ = through.try_send(packet);
+                }
+            }
+        }
+    }
+
+    /// 收一批，一个一个交给 `see`。中途丢下不会丢包。
+    async fn recv(&self, bag: &mut Bag, mut see: impl FnMut(&mut [u8])) -> io::Result<()> {
+        match self {
+            Self::Own(burst, _) => {
+                burst.recv(bag).await?;
+                bag.each(|_, packet| see(packet));
+            }
+            Self::Over(through) => see(&mut BytesMut::from(through.recv().await?)),
+        }
+        Ok(())
     }
 }
 
@@ -91,9 +119,7 @@ impl PeerRuntime {
         dial: &dyn Dial,
         back: Arc<Notify>,
     ) -> Result<Self, LineError> {
-        let ip = dial.resolve(&cfg.endpoint.host).await.map_err(LineError::dial)?;
-        let endpoint = SocketAddr::new(ip, cfg.endpoint.port);
-        let path = Arc::new(UdpPath::open(dial, endpoint)?);
+        let path = Arc::new(UdpPath::open(dial, &cfg.endpoint).await.map_err(LineError::dial)?);
         let tunn = build_tunn(private, &cfg, (idx as u32).wrapping_add(1));
         Ok(Self {
             cfg,
@@ -200,9 +226,7 @@ impl PeerRuntime {
 
     /// 重新查地址、换一个本机套接字、重新握手。隧道里的连接不受影响。
     async fn reopen(&self, dial: &dyn Dial, reserved: [u8; 3]) {
-        let Ok(ip) = dial.resolve(&self.cfg.endpoint.host).await else { return };
-        let endpoint = SocketAddr::new(ip, self.cfg.endpoint.port);
-        let Ok(new_path) = UdpPath::open(dial, endpoint) else { return };
+        let Ok(new_path) = UdpPath::open(dial, &self.cfg.endpoint).await else { return };
         *lock(&self.path) = Arc::new(new_path);
         self.sock_notify.notify_one();
 
@@ -385,27 +409,27 @@ async fn peer_rx_loop(
     config: Arc<WgConfig>,
     to_stack: mpsc::Sender<BytesMut>,
 ) {
-    let mut bag = peer.current_path().burst.bag();
+    let mut bag = Bag::default();
     let mut dec_buf = vec![0u8; usize::from(config.mtu).saturating_add(WG_OVERHEAD).max(2048)];
     let mut replies: Vec<Vec<u8>> = Vec::new();
 
     loop {
         let path = peer.current_path();
+        replies.clear();
+        let see = |raw: &mut [u8]| {
+            if strip_reserved(raw, config.reserved) {
+                process_udp_packet(&peer, &config, raw, &mut dec_buf, &mut replies, &to_stack);
+            }
+        };
         tokio::select! {
             biased;
             _ = peer.sock_notify.notified() => continue,
-            res = path.burst.recv(&mut bag) => if res.is_err() {
+            res = path.recv(&mut bag, see) => if res.is_err() {
                 // 网卡没了会一直出错，歇一下，别空转。换好套接字时上面那条会叫醒。
                 tokio::time::sleep(PAUSE).await;
                 continue;
             }
         }
-        replies.clear();
-        bag.each(|_, raw| {
-            if strip_reserved(raw, config.reserved) {
-                process_udp_packet(&peer, &config, raw, &mut dec_buf, &mut replies, &to_stack);
-            }
-        });
         if !replies.is_empty() {
             path.send(&replies).await;
         }

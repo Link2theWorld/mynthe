@@ -255,6 +255,36 @@ async fn one_unknown_rule_does_not_spoil_the_rest() {
     }
 }
 
+/// 自己写的直连线路选得中，界面上说的是它自己的名字。两跳的也照常列出来。
+#[tokio::test]
+async fn named_direct_lines_keep_their_name() {
+    let mut ui = Ui::new("直连线路").await;
+    ui.greet().await;
+    let text = "
+proxies:
+  - {name: 家里, type: direct}
+  - {name: 前, type: socks5, server: a.example, port: 1}
+  - {name: 后, type: http, server: b.example, port: 1, dialer-proxy: 前}
+proxy-groups:
+  - {name: 选, type: select, proxies: [后, 家里]}
+rules: ['MATCH,选']
+";
+    let got = ui.apply(text).await.unwrap();
+    let told = got["warnings"].as_array().unwrap();
+    assert!(told.iter().all(|w| w["level"] != "warning"), "{told:?}");
+    for name in ["家里", "后", "家里"] {
+        ui.ask("proxy.select", json!({ "group": "选", "proxy": name })).await.unwrap();
+        let groups = ui.ask("proxy.groups", json!({})).await.unwrap();
+        assert_eq!(groups["groups"][0]["now"], name);
+        assert_eq!(groups["groups"][0]["all"], json!(["后", "家里"]));
+    }
+    let states = ui.ask("proxy.states", json!({})).await.unwrap();
+    let names: Vec<_> = states["proxies"].as_array().unwrap().iter().map(|p| &p["name"]).collect();
+    for name in ["家里", "前", "后"] {
+        assert_eq!(names.iter().filter(|n| ***n == name).count(), 1, "{names:?}");
+    }
+}
+
 #[tokio::test]
 async fn nonsense_ends_the_talk() {
     for nonsense in [&[0xff; 8][..], b"\x02\0\0\0[]", b"\x05\0\0\0{\"id\"", b"\0\0\0\0"] {

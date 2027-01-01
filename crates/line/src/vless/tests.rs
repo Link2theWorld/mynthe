@@ -106,15 +106,18 @@ fn cert_pin_hex(name: &str) -> String {
 }
 
 impl Setup {
-    fn reality_line(&self, change: impl Fn(String) -> String) -> Arc<dyn Line> {
-        let text = format!(
+    fn reality_settings(&self) -> String {
+        format!(
             "uuid = \"{USER}\"\nflow = \"{}\"\n\
              secure = {{ reality = {{ sni = \"{}\", public_key = \"{}\", short_id = \"a1b2c3d4\" }} }}\n",
             self.flow,
             testing::NAME,
             self.public_key
-        );
-        testing::line("vless", self.port, &change(text))
+        )
+    }
+
+    fn reality_line(&self, change: impl Fn(String) -> String) -> Arc<dyn Line> {
+        testing::line("vless", self.port, &change(self.reality_settings()))
     }
 }
 
@@ -378,4 +381,23 @@ async fn vless_tls_certs_and_flow_checks() {
     assert!(matches!(try_line("vless", 443, &bad_flow_carry), Err(BuildError::Field("flow"))));
     let bad_flow_plain = format!("uuid = \"{USER}\"\nflow = \"xtls-rprx-vision\"\n");
     assert!(matches!(try_line("vless", 443, &bad_flow_plain), Err(BuildError::Field("flow"))));
+}
+
+/// 先走另一条线路再到服务器：两种外层加密都行，脱壳也照样对。
+#[tokio::test]
+async fn works_through_another_line() {
+    let (_server, front) = testing::front().await;
+    let s = setup_reality("xtls-rprx-vision", r#""network":"raw""#).await;
+    let line = testing::line_over(&front, "vless", s.port, &s.reality_settings());
+    exercise(&*line).await;
+    verify_inner_tls_direct(line).await;
+
+    let s = setup_tls("good", "xtls-rprx-vision", r#""network":"raw""#, "").await;
+    let cfg = format!(
+        "uuid = \"{USER}\"\nflow = \"xtls-rprx-vision\"\nsecure = {{ tls = {{ sni = \"{}\" }} }}\n",
+        testing::NAME
+    );
+    let line = testing::line_over(&front, "vless", s.port, &cfg);
+    exercise(&*line).await;
+    verify_inner_tls_direct(line).await;
 }

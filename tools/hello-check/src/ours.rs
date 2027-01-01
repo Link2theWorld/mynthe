@@ -31,7 +31,7 @@ pub async fn reality(times: usize) -> Outcome<Vec<Vec<u8>>> {
             drop(theirs);
             record
         };
-        let (_, record) = tokio::join!(server.connect(ours, &hello.shape), read);
+        let (_, record) = tokio::join!(server.connect(ours.into(), &hello.shape), read);
         out.push(record.ok_or("REALITY 没有发出握手")?);
     }
     Ok(out)

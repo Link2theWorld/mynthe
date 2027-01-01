@@ -1,16 +1,21 @@
 //! 线路总登记簿：负责去重、重名编号、别名解析与 Naive 借用 HY2 传数据报。
 //!
-//! 管：内容完全相同的线路只留一条但保留全部名字映射、重名加 ` 2`/` 3`、
+//! 管：自己写的直连线路（`type: direct`）当成直连的别名、先走另一条的（`dialer-proxy`）对上号、
+//! 内容完全相同的线路只留一条但保留全部名字映射、重名加 ` 2`/` 3`、
 //! 以及同一服务器上有 `hy2` 时给 `naive` 接上 `udp_via`。
 //! 不管：单条线路的解析（见 `line.rs`、`line_other.rs`、`uri.rs`）。
 
 use std::collections::{HashMap, HashSet};
 
-use model::{Host, LineDraft, LineId};
+use model::{Aim, Host, LineDraft, LineId};
 use serde_json::{Map, Value};
 
+use crate::group::{GroupBook, resolve_target_aim};
 use crate::text::clean_name;
 use crate::{Fits, Level, Note, Place};
+
+/// 直连线路在登记簿里的种类。它不进计划：当成一条线路的话，“拿不准就不许直连”就管不到它了。
+pub(crate) const DIRECT: &str = "direct";
 
 /// 登记簿里的条目，保留“原显示名、配置原名、提供者来源与原始定义”，方便筛选器和界面展示。
 pub(crate) struct LineEntry {
@@ -20,6 +25,13 @@ pub(crate) struct LineEntry {
     pub kind: Box<str>,
     pub provider: Option<Box<str>>,
     pub raw: Option<Box<Map<String, Value>>>,
+}
+
+impl LineEntry {
+    /// 在计划里指它怎么写。
+    pub(crate) fn aim(&self) -> Aim {
+        if &*self.kind == DIRECT { Aim::Direct } else { Aim::Line(self.canonical.clone()) }
+    }
 }
 
 /// 线路总登记簿。
@@ -34,6 +46,8 @@ pub(crate) struct LineBook {
     by_content: HashMap<(LineId, bool), Box<str>>,
     alias_to_canonical: HashMap<Box<str>, Box<str>>,
     used_names: HashSet<Box<str>>,
+    /// 哪些是直连的别名。
+    directs: HashSet<Box<str>>,
 }
 
 impl LineBook {
@@ -94,6 +108,9 @@ impl LineBook {
         if let Some(k) = key {
             self.by_content.insert(k, canonical.clone());
         }
+        if &*kind == DIRECT {
+            self.directs.insert(canonical.clone());
+        }
         self.alias_to_canonical.entry(canonical.clone()).or_insert_with(|| canonical.clone());
         if !raw_name.is_empty() {
             self.alias_to_canonical.entry(raw_name.into()).or_insert_with(|| canonical.clone());
@@ -128,20 +145,48 @@ impl LineBook {
         }
     }
 
-    /// 查任意线路名（包括去重前的名字、清洗前的名字）对应的规范线路名。
-    pub(crate) fn resolve(&self, name: &str) -> Option<&str> {
-        if let Some(c) = self.alias_to_canonical.get(name) {
-            return Some(c);
+    /// 任意线路名（包括去重前的名字、清洗前的名字）在计划里怎么写。
+    pub(crate) fn resolve(&self, name: &str) -> Option<Aim> {
+        let found = self.alias_to_canonical.get(name);
+        let found = found.or_else(|| self.alias_to_canonical.get(clean_name(name).as_str()))?;
+        Some(if self.directs.contains(found) { Aim::Direct } else { Aim::Line(found.clone()) })
+    }
+
+    /// 放进计划的线路，直连的别名不算。
+    pub(crate) fn into_lines(self) -> Vec<LineDraft> {
+        let real = self.lines.into_iter().filter(|l| &*l.kind != DIRECT);
+        real.collect()
+    }
+
+    /// 线路读进来时，要先走哪条（`via`）写的还是配置里的原名。线路和组都认全了以后对上号。
+    /// 对不上的改成拒绝：自己直接去的话，会露出真实地址。
+    pub(crate) fn settle_vias(&mut self, groups: &GroupBook, notes: &mut Vec<Note>) {
+        let wanted = |line: &LineDraft| match &line.via {
+            Some(Aim::Line(raw)) => Some(resolve_target_aim(raw, self, groups)),
+            _ => None,
+        };
+        let found: Vec<_> = self.lines.iter().map(wanted).collect();
+        for (line, found) in self.lines.iter_mut().zip(found) {
+            let Some(found) = found else { continue };
+            let itself = Aim::Line(line.name.clone());
+            let via = found.filter(|via| *via != itself).unwrap_or_else(|| {
+                notes.push(Note {
+                    place: Place::Line,
+                    name: line.name.clone(),
+                    level: Level::Dropped,
+                    why: "要先走的线路（dialer-proxy）不存在，这条用不了".into(),
+                });
+                Aim::Refuse
+            });
+            line.via = Some(via).filter(|via| *via != Aim::Direct);
         }
-        let cleaned = clean_name(name);
-        self.alias_to_canonical.get(cleaned.as_str()).map(Box::as_ref)
     }
 
     /// 去掉不能用的线路。要在读组和规则之前做，组里引用到的才会跟着去掉。
     pub(crate) fn sift(&mut self, fits: Option<&Fits>, notes: &mut Vec<Note>) {
         let Some(fits) = fits else { return };
         let mut bad = HashSet::new();
-        for line in &self.lines {
+        for line in self.lines.iter().filter(|l| &*l.kind != DIRECT) {
             if let Err(why) = fits(line) {
                 let why = format!("写得不对，已跳过：{why}").into();
                 let name = line.name.clone();
@@ -162,13 +207,14 @@ impl LineBook {
 
     /// 给同一台服务器上有 Hysteria2 的 Naive 线路自动接上 `udp_via`。
     pub(crate) fn link_naive_udp(&mut self, notes: &mut Vec<Note>) {
-        let mut hy2_by_host: HashMap<Host, Box<str>> = HashMap::new();
+        // 先走的线路也要一样：不然数据报会绕开它，自己直接去。
+        let mut hy2_by_host: HashMap<(Host, Option<Aim>), Box<str>> = HashMap::new();
         for line in &self.lines {
             if &*line.kind == "hy2"
                 && !line.no_udp
                 && let Ok(host) = Host::parse(&line.server)
             {
-                hy2_by_host.entry(host).or_insert_with(|| line.name.clone());
+                hy2_by_host.entry((host, line.via.clone())).or_insert_with(|| line.name.clone());
             }
         }
         if hy2_by_host.is_empty() {
@@ -179,7 +225,7 @@ impl LineBook {
                 && !line.no_udp
                 && line.udp_via.is_none()
                 && let Ok(host) = Host::parse(&line.server)
-                && let Some(hy2_name) = hy2_by_host.get(&host)
+                && let Some(hy2_name) = hy2_by_host.get(&(host, line.via.clone()))
             {
                 line.udp_via = Some(hy2_name.clone());
                 notes.push(Note {

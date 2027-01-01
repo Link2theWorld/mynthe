@@ -98,6 +98,7 @@ pub(crate) fn parse_clash(root: &Val, options: &Options) -> Result<Imported, Imp
 
     // 2. 读线路组（含去环和手选组默认选第一个）。
     let groups = parse_proxy_groups(root, &book, &known_providers, &mut notes);
+    book.settle_vias(&groups, &mut notes);
 
     // 3. 读规则集和规则。
     let parsed_sets = parse_rule_providers(root, options, &book, &groups, &mut notes);
@@ -141,7 +142,7 @@ pub(crate) fn parse_clash(root: &Val, options: &Options) -> Result<Imported, Imp
         rule: parsed_rules.rules,
         set: parsed_sets.sets,
         group: groups.groups,
-        line: book.lines,
+        line: book.into_lines(),
     };
     // 与 `model::plan::check` 的上限对齐，超过即拒绝，保证返回成功时一定能过校验。
     if draft.line.len() > (1 << 16) || draft.group.len() > (1 << 12) || draft.rule.len() > (1 << 20)

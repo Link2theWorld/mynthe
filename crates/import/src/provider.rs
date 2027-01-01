@@ -6,9 +6,9 @@
 
 use std::collections::HashSet;
 
-use model::LineDraft;
+use model::{Aim, LineDraft};
 
-use crate::book::LineBook;
+use crate::book::{DIRECT, LineBook};
 use crate::line::parse_proxy_yaml_opts;
 use crate::own::raw::val_as_object;
 use crate::pattern::Matcher;
@@ -247,15 +247,7 @@ fn merge_provider_lines(
     notes: &mut Vec<Note>,
 ) {
     let ov = cfg.get("override");
-    if ov.and_then(|o| o.get("dialer-proxy")).and_then(Val::as_non_empty).is_some() {
-        notes.push(Note {
-            place: Place::Other,
-            name: prov_name.into(),
-            level: Level::Dropped,
-            why: "线路提供者覆写了 dialer-proxy（代理链），暂不支持，已跳过".into(),
-        });
-        return;
-    }
+    let via = ov.and_then(|o| o.get("dialer-proxy")).and_then(Val::as_non_empty);
     if ov.and_then(|o| o.get("skip-cert-verify")).and_then(Val::as_bool) == Some(true) {
         notes.push(Note {
             place: Place::Other,
@@ -286,6 +278,7 @@ fn merge_provider_lines(
                 continue;
             }
             apply_provider_override(&mut line, &prefix, &suffix, &renames, override_no_udp);
+            go_via(&mut line, via.as_deref());
             let raw_name =
                 if has_name_ov { line.name.to_string() } else { orig_raw_name.to_string() };
             if let Some(map) = raw_map.as_mut() {
@@ -294,6 +287,9 @@ fn merge_provider_lines(
                 }
                 if override_no_udp {
                     map.insert("udp".into(), serde_json::Value::Bool(false));
+                }
+                if let Some(via) = &via {
+                    map.insert("dialer-proxy".into(), (**via).into());
                 }
             }
             book.add_with_raw(&raw_name, line, Some(prov_name), raw_map);
@@ -304,9 +300,17 @@ fn merge_provider_lines(
                 continue;
             }
             apply_provider_override(&mut line, &prefix, &suffix, &renames, override_no_udp);
+            go_via(&mut line, via.as_deref());
             let raw_name = line.name.to_string();
             book.add(&raw_name, line, Some(prov_name));
         }
+    }
+}
+
+/// 名单写明里面每一条都先走哪条线路。直连的不用。
+fn go_via(line: &mut LineDraft, via: Option<&str>) {
+    if let Some(via) = via.filter(|_| &*line.kind != DIRECT) {
+        line.via = Some(Aim::Line(via.into()));
     }
 }
 

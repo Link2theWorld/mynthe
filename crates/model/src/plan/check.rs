@@ -66,6 +66,13 @@ impl Draft {
             let id = GroupId(u32::try_from(at).map_err(|_| PlanError::TooBig)?);
             unique(&mut book.groups, "个线路组", at, &group.name, id)?;
         }
+        for (at, line) in lines.iter().enumerate() {
+            let Some(via) = &line.via else { continue };
+            if book.find(via).is_none_or(|to| to == To::Line(line.id)) {
+                let why = "要先走的线路（via）不存在，或者就是它自己";
+                return Err(PlanError::At { what: "条线路", at: at + 1, why });
+            }
+        }
         let groups = book.all("个线路组", self.group, read_group)?;
         no_circles(&groups)?;
         let rules = book.all("条规则", self.rule, |book, r| {
@@ -196,11 +203,11 @@ fn read_lines(drafts: Vec<LineDraft>, book: &mut Book) -> Result<Vec<LineSpec>, 
         let why =
             PlanError::At { what: "条线路", at: at + 1, why: "服务器地址写得不对" };
         let server = Dest::new(Host::parse(&draft.server).map_err(|_| why)?, draft.port);
-        let LineDraft { name, kind, udp_via, no_udp, settings, .. } = draft;
-        let id = line_id(&kind, &server, &settings);
+        let LineDraft { name, kind, via, udp_via, no_udp, settings, .. } = draft;
+        let id = line_id(&kind, &server, via.as_ref(), &settings);
         unique(&mut book.lines, "条线路", at, &name, id)?;
         vias.push(udp_via);
-        out.push(LineSpec { id, name, kind, server, udp_via: None, no_udp, settings });
+        out.push(LineSpec { id, name, kind, server, via, udp_via: None, no_udp, settings });
     }
     for (at, (line, via)) in out.iter_mut().zip(vias).enumerate() {
         let Some(via) = via else { continue };

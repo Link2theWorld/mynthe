@@ -7,12 +7,14 @@
 //! 一千条空闲连接因此不占缓冲，这是“每条空闲连接不超过 16 KB”的前提。
 
 mod flow;
+mod wire;
 
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub use flow::{Bare, BoxFuture, Duplex, Stream};
+pub use wire::Wire;
 
 /// 一次能装下几条最大的 TLS 记录（RFC 8446 第 5.2 节：密文最长 16384 + 256，另加 5 字节头）。
 pub const LARGE: usize = 4 * RECORD;

@@ -2,8 +2,8 @@
 //!
 //! 外层分三种：
 //! - `Reality`：自研 TLS 1.3，自带 `stepwise`/`read_raw`/`write_raw`，走原来的最快路径。
-//! - `TlsVision`：BoringSSL（`tokio_boring::SslStream<TcpStream>`）。BoringSSL 不做预读、
-//!   每次严格按单条 TLS 记录边界从底层读取，脱壳后直接读写 `get_mut()` 底下的 `TcpStream`。
+//! - `TlsVision`：BoringSSL（`tokio_boring::SslStream<Wire>`）。BoringSSL 不做预读、
+//!   每次严格按单条 TLS 记录边界从底层读取，脱壳后直接读写 `get_mut()` 底下的连接。
 //! - `Plain`：非 Vision，接任意传输层 `Stream`。
 
 use std::io;
@@ -14,15 +14,14 @@ use hello::browser::SslStream;
 use hello::tls13::TlsStream;
 use pool::Held;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
 
 use super::vision::{self, CONTINUE, DIRECT, Piece, Unpad, Watch};
-use crate::Stream;
+use crate::{Stream, Wire};
 
 enum Outer {
     Reality(Box<TlsStream>),
     TlsVision {
-        ssl: SslStream<TcpStream>,
+        ssl: SslStream<Wire>,
         read_raw: bool,
         write_raw: bool,
         /// 还没被 `SslStream::poll_write` 完整收下的块：BoringSSL 要求重调时缓冲不变。
@@ -85,7 +84,7 @@ impl VlessStream {
         }
     }
 
-    pub fn new_tls(ssl: SslStream<TcpStream>, head: Vec<u8>, user: [u8; 16]) -> Self {
+    pub fn new_tls(ssl: SslStream<Wire>, head: Vec<u8>, user: [u8; 16]) -> Self {
         Self {
             outer: Outer::TlsVision {
                 ssl,
@@ -121,8 +120,8 @@ impl VlessStream {
                 let read = *read_raw && ssl.ssl().pending() == 0;
                 let write = *write_raw && pending.is_empty();
                 pool::Bare {
-                    read: read.then_some(ssl.get_ref()),
-                    write: write.then_some(ssl.get_ref()),
+                    read: ssl.get_ref().tcp().filter(|_| read),
+                    write: ssl.get_ref().tcp().filter(|_| write),
                 }
             }
             Outer::Plain { .. } => pool::Bare::default(),

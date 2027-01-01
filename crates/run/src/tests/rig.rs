@@ -17,6 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{Mutex, mpsc};
 
+use super::chain::{Hop, Named};
 use crate::dial::Dialer;
 use crate::engine::Engine;
 use crate::exit::Exit;
@@ -295,6 +296,8 @@ fn build(parts: Parts) -> Result<Arc<dyn Line>, BuildError> {
         "flat" => Ok(Arc::new(Flat)),
         "by_address" => Ok(Arc::new(ByAddress)),
         "dead" => Ok(Arc::new(Dead)),
+        "named" => Ok(Arc::new(Named(parts.server))),
+        "hop" => Ok(Arc::new(Hop::new(parts))),
         _ => Err(BuildError::UnknownKind),
     }
 }

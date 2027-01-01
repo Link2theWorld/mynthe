@@ -149,3 +149,95 @@ fn rule_sets_are_never_fetched_directly_on_our_own() {
     let line = Aim::Line("好".into());
     assert_eq!(via, [None, Some(Aim::Refuse), Some(Aim::Direct), Some(line)]);
 }
+
+fn lines(text: &str) -> Draft {
+    let options = Options { folder: "rules".into(), parts: Default::default(), fits: None };
+    let read = subscription(text.as_bytes(), &options).unwrap();
+    assert!(read.draft.clone().check().is_ok());
+    read.draft
+}
+
+/// 先走另一条的线路：对得上线路也对得上组；对不上的、指着自己的改成拒绝，绝不自己直接去。
+#[test]
+fn a_line_that_goes_through_another_never_goes_alone() {
+    let ss = "type: ss, server: a.example, port: 1, cipher: aes-128-gcm, password: a";
+    let one = |name: &str, via: &str| format!("  - {{name: {name}, {ss}, dialer-proxy: {via}}}\n");
+    let draft = lines(&format!(
+        "proxies:\n  - {{name: 前, {ss}}}\n  - {{name: 坏, type: snell}}\n{}{}{}{}{}{}\
+         proxy-groups:\n  - {{name: 组, type: select, proxies: [前, 一]}}\nrules: ['MATCH,组']\n",
+        one("一", "前"),
+        one("二", "组"),
+        one("三", "没有"),
+        one("四", "坏"),
+        one("五", "五"),
+        one("六", "DIRECT"),
+    ));
+    let via: Vec<_> = draft.line.iter().map(|l| (&*l.name, l.via.clone())).collect();
+    let refuse = Some(Aim::Refuse);
+    assert_eq!(
+        via,
+        [
+            ("前", None),
+            ("一", Some(Aim::Line("前".into()))),
+            ("二", Some(Aim::Group("组".into()))),
+            ("三", refuse.clone()),
+            ("四", refuse.clone()),
+            ("五", refuse),
+            ("六", None),
+        ]
+    );
+}
+
+/// Naive 借同一台服务器的 HY2 传数据报，只有先走的线路也一样时才借。
+#[test]
+fn packets_are_not_lent_past_the_front_line() {
+    let udp_via = |naive: &str, hy2: &str| {
+        let text = "proxies:
+  - {name: 前, type: hysteria2, server: b.example, port: 2, password: p}
+  - {name: 网, type: naive, server: a.example, port: 1, username: u, password: p甲}
+  - {name: 快, type: hysteria2, server: a.example, port: 1, password: p乙}
+";
+        lines(&text.replace('甲', naive).replace('乙', hy2)).line[1].udp_via.clone()
+    };
+    let (front, lent) = (", dialer-proxy: 前", Some("快".into()));
+    assert_eq!((udp_via("", ""), udp_via(front, front)), (lent.clone(), lent));
+    assert_eq!((udp_via(front, ""), udp_via("", front)), (None, None));
+}
+
+/// 自己写的直连线路就是直连，所有防漏的规矩照样管它。
+#[test]
+fn a_direct_line_is_just_another_name_for_direct() {
+    let groups = groups(&[
+        ("选", "select", "家里, 好"),
+        ("快", "url-test", "不支持, 家里"),
+        ("少", "select", "不支持, 家里"),
+    ]);
+    let proxies =
+        "- {name: 家里, type: direct}\n- {name: 网卡, type: direct, interface-name: en9}\n";
+    let draft =
+        read(&(proxies.to_owned() + &groups + "rules: ['DOMAIN,a.example,家里', 'MATCH,网卡']\n"));
+    assert!(draft.clone().check().is_ok());
+    assert_eq!(draft.line.len(), 1);
+    assert_eq!(draft.group[0].members, [Aim::Direct, Aim::Line("好".into())]);
+    assert_eq!(draft.group[0].picked, Some(Aim::Direct));
+    // 别的成员都用不了，只剩直连：自动组改成拒绝，手选组不替用户选它。
+    assert_eq!(draft.group[1].members, [Aim::Refuse]);
+    assert_eq!(draft.group[2].picked, None);
+    assert_eq!(draft.rule[0].to, Aim::Direct);
+    assert_eq!(draft.rule[1].to, Aim::Refuse);
+}
+
+#[test]
+fn plain_proxies_are_read() {
+    let draft = lines(
+        "proxies:\n\
+         - {name: 甲, type: http, server: a.example, port: 8080, username: u, password: p, \
+            headers: {X-A: b}, tls: true, sni: b.example}\n\
+         - {name: 乙, type: socks5, server: 192.0.2.1, port: 1080, udp: false}\n",
+    );
+    let (http, socks) = (&draft.line[0], &draft.line[1]);
+    assert_eq!((&*http.kind, &*socks.kind, socks.no_udp), ("http", "socks5", true));
+    let want = "username='u'\npassword='p'\nheaders={X-A='b'}\nsecure={tls={sni='b.example'}}";
+    assert_eq!(http.settings, toml::from_str(want).unwrap());
+    assert!(socks.settings.is_empty());
+}

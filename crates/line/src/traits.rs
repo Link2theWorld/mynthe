@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use model::{Dest, Host};
-use pool::{BoxFuture, Stream};
+use pool::{BoxFuture, Stream, Wire};
 use stack::{Ask, Pong};
 use tokio::net::{TcpStream, UdpSocket};
 
-use crate::LineError;
+use crate::{LineError, UdpWire};
 
 pub trait Line: Send + Sync {
     /// 开一条连到 `dest` 的连接。返回时线路本身已经通了（握手、登录都过了），
@@ -88,7 +88,29 @@ pub trait Datagrams: Send + Sync {
 pub type Backlog = Box<dyn Fn() -> Option<usize> + Send + Sync>;
 
 /// 拨号口。所有往外的连接都从这里开，实现在 `run`，协议里不许自己建套接字。
+///
+/// 协议去自己的服务器只用 `wire`、`locate`、`udp_wire`：线路要先走另一条时，换掉的就是这三个。
 pub trait Dial: Send + Sync {
+    /// 连到服务器。平常就是 `tcp`。
+    fn wire<'a>(&'a self, server: &'a Dest) -> BoxFuture<'a, io::Result<Wire>> {
+        Box::pin(async move { self.tcp(server).await.map(Wire::Tcp) })
+    }
+
+    /// 服务器写成能往那里发数据报的样子。平常是查好地址；要穿过另一条线路时，
+    /// 域名原样交给那一条去查，不在本机查。
+    fn locate<'a>(&'a self, server: &'a Dest) -> BoxFuture<'a, io::Result<Dest>> {
+        Box::pin(
+            async move { Ok(Dest::new(self.resolve(&server.host).await?.into(), server.port)) },
+        )
+    }
+
+    /// 开一个去服务器的数据报口子。`server` 是 `locate` 给的，端口可以换。
+    fn udp_wire(&self, server: &Dest) -> io::Result<UdpWire> {
+        let ip = server.host.ip().ok_or(io::ErrorKind::InvalidInput)?;
+        let to = SocketAddr::new(ip, server.port);
+        Ok(UdpWire::Own(self.udp(to)?, to))
+    }
+
     /// 连到服务器。已经设好不攒小包（TCP_NODELAY）。
     fn tcp<'a>(&'a self, to: &'a Dest) -> BoxFuture<'a, io::Result<TcpStream>>;
 

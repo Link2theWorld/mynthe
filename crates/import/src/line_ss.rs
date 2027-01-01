@@ -58,6 +58,7 @@ pub(crate) fn parse_ss_yaml(
         kind: "ss".into(),
         server: server.into(),
         port,
+        via: None,
         udp_via: None,
         no_udp,
         settings,

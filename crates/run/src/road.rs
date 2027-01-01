@@ -155,7 +155,7 @@ fn failed(e: impl std::fmt::Display) -> io::Error {
 }
 
 impl Paths {
-    fn hub(&self) -> io::Result<(Arc<Hub>, Arc<Setup>)> {
+    pub fn hub(&self) -> io::Result<(Arc<Hub>, Arc<Setup>)> {
         let hub = self.hub.get().and_then(Weak::upgrade);
         let setup = hub.as_ref().and_then(|h| h.now.get());
         hub.zip(setup).ok_or_else(|| io::ErrorKind::NotConnected.into())

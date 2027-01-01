@@ -1,6 +1,7 @@
 //! 用假线路试总控：默认拒绝、不偷偷直连、上限、停止、换计划。
 
 mod auto;
+mod chain;
 mod change;
 mod ending;
 mod events;

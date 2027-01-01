@@ -81,10 +81,20 @@ fn shown_how(how: How) -> &'static str {
     }
 }
 
+/// 组里的一个成员在这个组里叫什么。直连可能有好几个名字，要说这个组里写的那个。
+fn member_name<'a>(faces: &'a Faces, view: &GroupView, aim: &'a Aim) -> &'a str {
+    let members = faces.group(&view.name).map_or(&[][..], |f| &f.members);
+    if members.iter().any(|m| **m == *faces.name(aim)) {
+        return faces.name(aim);
+    }
+    let named = members.iter().find(|m| faces.aim(m) == Some(aim));
+    named.map_or_else(|| faces.name(aim), |m| m)
+}
+
 fn group(faces: &Faces, view: &GroupView) -> Value {
     let face = faces.group(&view.name);
     let now = match &view.now {
-        Some(aim) => faces.name(aim),
+        Some(aim) => member_name(faces, view, aim),
         // 手选的没选、选中的没了，实际就是拒绝。自动的还没测出来就空着。
         None if view.how == How::Pick => REFUSE,
         None => "",
@@ -175,8 +185,10 @@ fn states(host: &Host) -> Value {
         json!({ "name": faces.name(&aim), "udp": l.udp, "alive": alive(&l.history),
             "history": history(&l.history), "extra": extra.get(&aim).cloned().unwrap_or_default() })
     };
+    let direct = faces.lines().iter().filter(|l| faces.aim(&l.name) == Some(&Aim::Direct));
     let all: Vec<_> = [DIRECT, REFUSE]
         .into_iter()
+        .chain(direct.map(|l| &*l.name))
         .map(plain)
         .chain(lines.iter().map(line))
         .chain(groups.iter().map(|g| plain(faces.group(&g.name).map_or(&g.name, |f| &f.name))))

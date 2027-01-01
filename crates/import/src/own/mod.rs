@@ -227,6 +227,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
     // 2. 读线路组，并按 `given.picks`（原名）填好手选结果。
     let (group_book, group_faces) =
         parse_proxy_groups_own(root, &book, &known_providers, &given.picks, &mut notes);
+    book.settle_vias(&group_book, &mut notes);
     let sources = resolve_sources(pending_sources, &book, &group_book, &mut notes);
 
     // 3. 读规则集和规则（同时记录与 `draft.rule` 一一对应的 `RuleFace`）。
@@ -280,7 +281,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
         rule: parsed_rules.rules,
         set: parsed_sets.sets,
         group: group_book.groups,
-        line: book.lines,
+        line: book.into_lines(),
     };
     if draft.line.len() > (1 << 16) || draft.group.len() > (1 << 12) || draft.rule.len() > (1 << 20)
     {

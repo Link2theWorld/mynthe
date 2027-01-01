@@ -23,7 +23,8 @@ pub struct Burst {
     state: UdpSocketState,
 }
 
-/// 收包用的格子，反复用。
+/// 收包用的格子，反复用。空的第一次收的时候才备好。
+#[derive(Default)]
 pub struct Bag {
     slots: Vec<Vec<u8>>,
     meta: Vec<RecvMeta>,
@@ -40,13 +41,21 @@ impl Burst {
         &self.socket
     }
 
+    fn size(&self) -> (usize, usize) {
+        if self.state.gro_segments() > 1 { BLOCKS } else { SINGLES }
+    }
+
     pub fn bag(&self) -> Bag {
-        let (count, size) = if self.state.gro_segments() > 1 { BLOCKS } else { SINGLES };
+        let (count, size) = self.size();
         Bag { slots: vec![vec![0; size]; count], meta: vec![RecvMeta::default(); count], got: 0 }
     }
 
     /// 收一批。中途丢下不会丢包。
     pub async fn recv(&self, bag: &mut Bag) -> io::Result<()> {
+        let (count, size) = self.size();
+        if bag.slots.len() < count || bag.slots.iter().any(|s| s.len() < size) {
+            *bag = self.bag();
+        }
         bag.got = 0;
         loop {
             self.socket.readable().await?;

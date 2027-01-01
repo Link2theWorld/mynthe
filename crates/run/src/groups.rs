@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use model::{GroupId, GroupSpec, How, Picked, Probe, Spread, To, Way, Why};
+use model::{GroupId, GroupSpec, How, LineId, Picked, Probe, Spread, To, Way, Why};
 use tokio::time::Instant;
 
 use crate::health::{Health, State};
@@ -338,6 +338,26 @@ impl Groups {
             }
         }
         Vec::new()
+    }
+
+    /// 从 `to` 可能落到哪些线路上。手选的组只算选中的，自动挑的每个成员都算。
+    pub fn lines(&self, to: To) -> Vec<LineId> {
+        let (mut todo, mut done, mut out) = (vec![to], HashSet::new(), Vec::new());
+        while let Some(to) = todo.pop() {
+            match to {
+                To::Direct | To::Refuse => {}
+                To::Line(id) => out.push(id),
+                To::Group(id) => {
+                    let Some(g) = self.get(id).filter(|_| done.insert(id)) else { continue };
+                    match (g.spec.how, *lock(&g.picked)) {
+                        (How::Pick, Picked::One(next)) => todo.push(next),
+                        (How::Pick, _) => {}
+                        _ => todo.extend(&g.spec.members),
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// 一条连接走着 `way`，新的规则说去 `to`：还算不算数。

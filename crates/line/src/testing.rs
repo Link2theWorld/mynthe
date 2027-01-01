@@ -14,7 +14,7 @@ use model::{Dest, Host};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
-use crate::{BoxFuture, BuildError, Dial, Line, Parts, Stream};
+use crate::{BoxFuture, BuildError, Dial, Line, Parts, Stream, Through, UdpWire, Wire};
 
 /// 测试证书上写的域名。
 pub const NAME: &str = "test.example";
@@ -74,6 +74,57 @@ pub fn parts(kind: &str, port: u16, settings: &str) -> Parts {
         settings: toml::from_str(settings).unwrap(),
         dial: Arc::new(Plain),
         hello: Arc::new(hello::Hello::load(Some(root)).unwrap()),
+    }
+}
+
+/// 一条先走 `front` 再去自己服务器的线路。
+pub fn line_over(front: &Arc<dyn Line>, kind: &str, port: u16, settings: &str) -> Arc<dyn Line> {
+    let dial = Arc::new(Over(front.clone()));
+    crate::build(Parts { dial, ..parts(kind, port, settings) }).unwrap()
+}
+
+/// 当前一段用的线路：官方服务端开的 SOCKS5，数据报也能传。
+pub async fn front() -> (Server, Arc<dyn Line>) {
+    let port = free_port();
+    let config = format!(
+        r#"{{"log":{{"loglevel":"warning"}},
+        "inbounds":[{{"listen":"127.0.0.1","port":{port},"protocol":"socks",
+          "settings":{{"auth":"noauth","udp":true,"ip":"127.0.0.1"}}}}],
+        "outbounds":[{{"sendThrough":"127.0.0.1","protocol":"freedom","settings":{{"finalRules":[{{"action":"allow"}}]}}}}]}}"#
+    );
+    let server = Server::start("xray", &config, "json", &["run", "-c", "{}"]);
+    wait_tcp(port).await;
+    (server, line("socks5", port, ""))
+}
+
+/// 只许从另一条线路里穿过去的拨号口，自己一步也不许出去。
+struct Over(Arc<dyn Line>);
+
+impl Dial for Over {
+    fn wire<'a>(&'a self, server: &'a Dest) -> BoxFuture<'a, io::Result<Wire>> {
+        Box::pin(async move { Ok(Wire::Over(self.0.open(server).await?)) })
+    }
+
+    fn locate<'a>(&'a self, server: &'a Dest) -> BoxFuture<'a, io::Result<Dest>> {
+        Box::pin(async move { Ok(server.clone()) })
+    }
+
+    fn udp_wire(&self, server: &Dest) -> io::Result<UdpWire> {
+        let (front, server) = (self.0.clone(), server.clone());
+        let open = async move { Ok((front.datagrams().await?, server)) };
+        Ok(UdpWire::Over(Through::new(Box::pin(open))))
+    }
+
+    fn tcp<'a>(&'a self, _: &'a Dest) -> BoxFuture<'a, io::Result<TcpStream>> {
+        panic!("自己直接连出去了")
+    }
+
+    fn resolve<'a>(&'a self, _: &'a Host) -> BoxFuture<'a, io::Result<IpAddr>> {
+        panic!("自己查了服务器的地址")
+    }
+
+    fn udp(&self, _: SocketAddr) -> io::Result<UdpSocket> {
+        panic!("自己直接发出去了")
     }
 }
 

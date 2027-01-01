@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroize;
 
+use super::Aim;
 use crate::{Dest, Host, LineId};
 
 /// 写在文件里的样子。
@@ -14,6 +15,9 @@ pub struct LineDraft {
     pub kind: Box<str>,
     pub server: Box<str>,
     pub port: u16,
+    /// 先走另一条线路（或者一个组里现在用的那条），再从那里去这条的服务器。不写就是自己直接去。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Aim>,
     /// 这条线路不能传数据报时，改由哪一条传。写线路的名字。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub udp_via: Option<Box<str>>,
@@ -30,6 +34,8 @@ pub struct LineSpec {
     pub name: Box<str>,
     pub kind: Box<str>,
     pub server: Dest,
+    /// 用名字记着：换了计划，组的编号会变，线路却可能接着用。
+    pub via: Option<Aim>,
     pub udp_via: Option<LineId>,
     pub no_udp: bool,
     pub settings: toml::Table,
@@ -52,11 +58,16 @@ impl LineDraft {
     /// 去掉名字以后算出编号。
     pub fn id(&self) -> Option<LineId> {
         let server = Dest::new(Host::parse(&self.server).ok()?, self.port);
-        Some(line_id(&self.kind, &server, &self.settings))
+        Some(line_id(&self.kind, &server, self.via.as_ref(), &self.settings))
     }
 }
 
-pub(super) fn line_id(kind: &str, server: &Dest, settings: &toml::Table) -> LineId {
+pub(super) fn line_id(
+    kind: &str,
+    server: &Dest,
+    via: Option<&Aim>,
+    settings: &toml::Table,
+) -> LineId {
     let mut hash = Sha256::new();
     hash.update(kind.as_bytes());
     hash.update([0]);
@@ -66,6 +77,18 @@ pub(super) fn line_id(kind: &str, server: &Dest, settings: &toml::Table) -> Line
     let mut text = settings.to_string();
     hash.update(text.as_bytes());
     text.zeroize();
+    if let Some(via) = via {
+        let (what, name) = match via {
+            Aim::Direct => ("direct", ""),
+            Aim::Refuse => ("refuse", ""),
+            Aim::Line(name) => ("line", &**name),
+            Aim::Group(name) => ("group", &**name),
+        };
+        [what, name].iter().for_each(|part| {
+            hash.update([0]);
+            hash.update(part.as_bytes());
+        });
+    }
     let mut id = [0; 16];
     id.iter_mut().zip(hash.finalize()).for_each(|(to, from)| *to = from);
     LineId(id)

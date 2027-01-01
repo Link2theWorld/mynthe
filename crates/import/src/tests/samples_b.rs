@@ -188,12 +188,12 @@ fn sample_20_lenient_bom_and_anchors() {
 #[test]
 fn sample_21_mixed_bad_and_unsupported() {
     let imp = import_ok(include_bytes!("../samples/21_mixed_bad_and_unsupported.yaml"));
-    assert_eq!(imp.draft.line.len(), 1);
+    assert_eq!(imp.draft.line.len(), 2);
     assert_eq!(&*imp.draft.line[0].name, "正常节点");
+    assert_eq!(imp.draft.line[1].via, Some(Aim::Line("正常节点".into())));
     assert!(has_note(&imp.notes, Level::Dropped, "ssr"));
     assert!(has_note(&imp.notes, Level::Dropped, "tuic"));
     assert!(has_note(&imp.notes, Level::Dropped, "snell"));
-    assert!(has_note(&imp.notes, Level::Dropped, "dialer-proxy"));
     assert!(has_note(&imp.notes, Level::Dropped, "加密方式"));
     assert_no_secrets_in_notes(
         &imp.notes,

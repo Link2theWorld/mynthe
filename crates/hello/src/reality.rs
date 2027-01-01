@@ -14,7 +14,7 @@ use boring::hkdf::HkdfSuite;
 use boring::pkey::Id;
 use boring::sign::Verifier;
 use boring::x509::X509;
-use tokio::net::TcpStream;
+use pool::Wire;
 use zeroize::Zeroizing;
 
 use crate::compose::{self, Fresh, SESSION_ID_AT, SESSION_ID_LEN};
@@ -36,7 +36,7 @@ pub struct Reality {
 }
 
 impl Reality {
-    pub async fn connect(&self, io: TcpStream, shape: &Shape) -> Result<TlsStream, HelloError> {
+    pub async fn connect(&self, io: Wire, shape: &Shape) -> Result<TlsStream, HelloError> {
         let (offer, key) = self.offer(shape)?;
         handshake(io, offer, |proof| check(proof, &key)).await
     }

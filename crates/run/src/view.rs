@@ -108,7 +108,7 @@ impl Setup {
         groups.chain([last]).map(|t| self.aim(t)).collect()
     }
 
-    fn find(&self, aim: &Aim) -> Option<To> {
+    pub(crate) fn find(&self, aim: &Aim) -> Option<To> {
         match aim {
             Aim::Direct => Some(To::Direct),
             Aim::Refuse => Some(To::Refuse),

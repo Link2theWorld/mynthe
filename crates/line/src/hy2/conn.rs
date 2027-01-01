@@ -1,6 +1,5 @@
 //! 底下那条 QUIC 连接：连上、登录、收数据报、没人用了就关。
 
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -79,8 +78,7 @@ pub async fn connect(setup: &Setup) -> Result<Arc<Conn>, LineError> {
 }
 
 async fn dial(setup: &Setup) -> Result<Arc<Conn>, LineError> {
-    let ip = setup.dial.resolve(&setup.server.host).await.map_err(LineError::dial)?;
-    let server = SocketAddr::new(ip, setup.server.port);
+    let server = setup.dial.locate(&setup.server).await.map_err(LineError::dial)?;
     let gate = Gate::new(setup.dial.clone(), server, setup.cover.clone(), setup.hop.clone());
     let gate = Arc::new(gate.map_err(LineError::dial)?);
 
@@ -96,7 +94,7 @@ async fn dial(setup: &Setup) -> Result<Arc<Conn>, LineError> {
     let endpoint =
         Endpoint::new_with_abstract_socket(EndpointConfig::default(), None, gate.clone(), runtime);
     let endpoint = endpoint.map_err(LineError::dial)?;
-    let connecting = endpoint.connect_with(config, server, &setup.sni).map_err(wrong)?;
+    let connecting = endpoint.connect_with(config, gate.at, &setup.sni).map_err(wrong)?;
     let quic = connecting.await.map_err(|e| reason(&e, &refusal))?;
 
     let (answer, control) = login(&quic, &setup.password, setup.down).await?;

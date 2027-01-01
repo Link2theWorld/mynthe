@@ -113,14 +113,17 @@ async fn setup_xray(seed_base: u8) -> WgServer {
 }
 
 impl WgServer {
-    fn line_to(&self, port: u16) -> Arc<dyn Line> {
-        let toml = format!(
+    fn settings(&self) -> String {
+        format!(
             "private_key = \"{}\"\naddresses = [\"10.0.0.2/32\"]\n\
              [[peers]]\npublic_key = \"{}\"\nshared_key = \"{}\"\n\
              allowed = [\"0.0.0.0/0\"]\n",
             self.client_priv, self.server_pub, self.psk
-        );
-        Arc::new(ViaVirtual(testing::line("wireguard", port, &toml)))
+        )
+    }
+
+    fn line_to(&self, port: u16) -> Arc<dyn Line> {
+        Arc::new(ViaVirtual(testing::line("wireguard", port, &self.settings())))
     }
 }
 
@@ -312,4 +315,16 @@ async fn closes_at_once() {
     assert!(within(c.read_u8()).await.is_err());
     assert!(matches!(within(d.recv()).await, Err(LineError::Closed)));
     assert!(matches!(line.open(&dest).await, Err(LineError::Closed)));
+}
+
+/// 先走另一条线路再到服务器。
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn works_through_another_line() {
+    let (_server, front) = testing::front().await;
+    let s = setup_xray(90).await;
+    let line = ViaVirtual(testing::line_over(&front, "wireguard", s.port, &s.settings()));
+    exercise(&line).await;
+    line.0.moved();
+    echo_once(&line, &target().await).await.unwrap();
+    line.close();
 }

@@ -271,7 +271,7 @@ pub(crate) fn build_line_faces(book: &LineBook) -> Vec<LineFace> {
         };
         out.push(LineFace {
             name: entry.raw_name.clone(),
-            aim: Aim::Line(entry.canonical.clone()),
+            aim: entry.aim(),
             source: entry.provider.clone(),
             raw,
         });
@@ -361,11 +361,8 @@ pub(crate) fn resolve_own_pick(
     {
         return Some(aim.clone());
     }
-    if let Some(line) = book.resolve(pick_raw) {
-        let aim = Aim::Line(line.into());
-        if group.members.contains(&aim) {
-            return Some(aim);
-        }
+    if let Some(aim) = book.resolve(pick_raw).filter(|aim| group.members.contains(aim)) {
+        return Some(aim);
     }
     let resolved_group =
         group_names.get(pick_raw).or_else(|| group_names.get(clean_name(pick_raw).as_str()));

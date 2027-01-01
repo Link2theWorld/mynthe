@@ -95,9 +95,9 @@ async fn dial_h2(
         return Err(LineError::Closed);
     }
     let one = || async {
-        let tcp = cfg.dial.tcp(&cfg.server).await.map_err(LineError::dial)?;
+        let wire = cfg.dial.wire(&cfg.server).await.map_err(LineError::dial)?;
         let pulse = Arc::new(Pulse::new());
-        let below = Below::watched(tcp, pulse.clone(), &*cfg.dial);
+        let below = Below::watched(wire, pulse.clone(), &*cfg.dial);
         let tls = cfg.hello.browser()?.connect(&cfg.name, below).await?;
         if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
             return Err(LineError::Protocol("服务器不支持 HTTP/2"));

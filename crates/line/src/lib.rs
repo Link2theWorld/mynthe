@@ -12,12 +12,14 @@ mod error;
 mod h2pool;
 mod hy2;
 mod naive;
+mod proxy;
 mod pulse;
 mod shell;
 mod single;
 mod ss;
 #[cfg(test)]
 mod testing;
+mod through;
 mod traits;
 mod trojan;
 mod two_simple;
@@ -29,7 +31,8 @@ pub use hello::Fuzz;
 
 pub use carry::{Carry, FUZZ as CARRY_FUZZ};
 pub use error::{BuildError, LineError};
-pub use pool::{BoxFuture, Duplex, Stream};
+pub use pool::{BoxFuture, Duplex, Stream, Wire};
+pub use through::{Front, Through, UdpWire};
 /// 这条连接哪个方向只剩套接字里的原样字节。不是这里的连接就是空的。
 pub fn bare(conn: &dyn std::any::Any) -> Option<pool::Bare<'_>> {
     Some(conn.downcast_ref::<vless::VlessStream>()?.bare())
@@ -70,6 +73,8 @@ pub struct Kind {
 pub const KINDS: &[Kind] = &[
     hy2::KIND,
     naive::KIND,
+    proxy::HTTP,
+    proxy::SOCKS5,
     ss::KIND,
     trojan::KIND,
     two_simple::KIND,

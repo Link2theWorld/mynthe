@@ -61,9 +61,9 @@ fn make(parts: Parts, timing: Timing) -> Result<Naive, BuildError> {
     let connector: Connector = Arc::new(move || {
         let (server, sni, dial, hello) = (server.clone(), sni.clone(), dial.clone(), hello.clone());
         Box::pin(async move {
-            let tcp = dial.tcp(&server).await.map_err(LineError::dial)?;
+            let wire = dial.wire(&server).await.map_err(LineError::dial)?;
             let pulse = Arc::new(Pulse::new());
-            let below = Below::watched(tcp, pulse.clone(), &*dial);
+            let below = Below::watched(wire, pulse.clone(), &*dial);
             let want = Want { name: &sni, alpn: Alpn::Chrome, pin: pin.as_ref() };
             let tls = hello.browser()?.connect_as(&want, below).await?;
             if tls.ssl().selected_alpn_protocol() != Some(b"h2") {

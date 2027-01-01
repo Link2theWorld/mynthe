@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{sleep, timeout};
 
 use crate::testing::{
-    NAME, Server, cert, exercise, free_port, line, open, target, wait_tcp, within,
+    NAME, Server, cert, exercise, free_port, front, line, line_over, open, target, wait_tcp, within,
 };
 use crate::{Line, LineError};
 
@@ -158,4 +158,15 @@ async fn dead_server_is_noticed_and_a_new_one_is_used() {
     server.kill();
     let _server = caddy(port, "good", true).await;
     echo(&*line, &dest, "again").await;
+}
+
+/// 先走另一条线路再到服务器，很多条一起也行。
+#[tokio::test]
+async fn works_through_another_line() {
+    let (_server, front) = front().await;
+    let port = free_port();
+    let _server = caddy(port, "good", true).await;
+    let line = line_over(&front, "naive", port, &settings("pass"));
+    exercise(&*line).await;
+    line.close();
 }

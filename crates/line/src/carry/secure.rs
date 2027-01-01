@@ -12,17 +12,16 @@ use hello::template::hex;
 use hello::tls13::TlsStream;
 use model::{Dest, Host};
 use serde::Deserialize;
-use tokio::net::TcpStream;
 
 use crate::h2pool::Connector;
 use crate::pulse::Pulse;
-use crate::shell::{Below, Tracked};
-use crate::{BuildError, Dial, LineError, Stream};
+use crate::shell::{Below, Tracked, watch};
+use crate::{BuildError, Dial, LineError, Stream, Wire};
 
 /// 原始的外层加密连接，专供 `vless` 的 `xtls-rprx-vision` 脱壳用。
 pub enum RawTls {
     Reality(Box<TlsStream>),
-    Tls(SslStream<TcpStream>),
+    Tls(SslStream<Wire>),
 }
 
 #[derive(Deserialize)]
@@ -94,23 +93,23 @@ impl Secure {
         }
     }
 
-    /// 建一条普通字节流：TCP 之上按设置套 TLS（带读缓冲壳）或 REALITY。
+    /// 建一条普通字节流：底下的连接上按设置套 TLS（带读缓冲壳）或 REALITY。
     pub async fn connect(
         &self,
         dial: &dyn Dial,
         hello: &hello::Hello,
         server: &Dest,
     ) -> Result<Stream, LineError> {
-        let tcp = dial.tcp(server).await.map_err(LineError::dial)?;
+        let wire = dial.wire(server).await.map_err(LineError::dial)?;
         match self {
-            Self::None => Ok(Box::new(tcp) as Stream),
+            Self::None => Ok(wire.into_stream()),
             Self::Tls(t) => {
-                let below = Below::new(tcp, None);
+                let below = Below::new(wire, None);
                 let tls = connect_tls(hello, t, below).await?;
                 Ok(Box::new(tls) as Stream)
             }
             Self::Reality(r) => {
-                let tls = r.connect(tcp, &hello.shape).await?;
+                let tls = r.connect(wire, &hello.shape).await?;
                 Ok(Box::new(tls) as Stream)
             }
         }
@@ -123,10 +122,10 @@ impl Secure {
         hello: &hello::Hello,
         server: &Dest,
     ) -> Result<RawTls, LineError> {
-        let tcp = dial.tcp(server).await.map_err(LineError::dial)?;
+        let wire = dial.wire(server).await.map_err(LineError::dial)?;
         match self {
-            Self::Reality(r) => Ok(RawTls::Reality(Box::new(r.connect(tcp, &hello.shape).await?))),
-            Self::Tls(t) => Ok(RawTls::Tls(connect_tls(hello, t, tcp).await?)),
+            Self::Reality(r) => Ok(RawTls::Reality(Box::new(r.connect(wire, &hello.shape).await?))),
+            Self::Tls(t) => Ok(RawTls::Tls(connect_tls(hello, t, wire).await?)),
             Self::None => Err(LineError::Protocol("flow 需要外层加密")),
         }
     }
@@ -143,14 +142,14 @@ impl Secure {
             let (secure, dial, hello, server) =
                 (secure.clone(), dial.clone(), hello.clone(), server.clone());
             Box::pin(async move {
-                let tcp = dial.tcp(&server).await.map_err(LineError::dial)?;
+                let wire = dial.wire(&server).await.map_err(LineError::dial)?;
                 let pulse = Arc::new(Pulse::new());
                 match &*secure {
                     Self::None => {
-                        Ok((Box::new(Below::watched(tcp, pulse.clone(), &*dial)) as Stream, pulse))
+                        Ok((Box::new(Below::watched(wire, pulse.clone(), &*dial)) as Stream, pulse))
                     }
                     Self::Tls(t) => {
-                        let below = Below::watched(tcp, pulse.clone(), &*dial);
+                        let below = Below::watched(wire, pulse.clone(), &*dial);
                         let tls = connect_tls(&hello, t, below).await?;
                         if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
                             return Err(LineError::Protocol("服务器不支持 HTTP/2"));
@@ -158,8 +157,8 @@ impl Secure {
                         Ok((Box::new(tls) as Stream, pulse))
                     }
                     Self::Reality(r) => {
-                        pulse.follow(dial.backlog(&tcp));
-                        let tls = r.connect(tcp, &hello.shape).await?;
+                        watch(&pulse, &wire, &*dial);
+                        let tls = r.connect(wire, &hello.shape).await?;
                         Ok((Box::new(Tracked::new(tls, pulse.clone())) as Stream, pulse))
                     }
                 }

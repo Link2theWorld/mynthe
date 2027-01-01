@@ -1,6 +1,6 @@
 //! 加密层上下两端的壳：把读写凑成整块，少叫几次系统；顺便记下连接的脉搏。
 //!
-//! 管：`Below`（加密层下面，直接碰 TCP）、`Above`（加密层上面）、`Tracked`（只记脉搏）。
+//! 管：`Below`（加密层下面，直接碰底下的连接）、`Above`（加密层上面）、`Tracked`（只记脉搏）。
 //! 不管：脉搏说明什么、要不要换连接（在 `pulse` 和 `h2pool`）。
 
 use std::io::{self, IoSlice, Write};
@@ -8,9 +8,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
-use pool::{Buf, Held};
+use pool::{Buf, Held, Wire};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::TcpStream;
 
 use crate::Dial;
 use crate::pulse::Pulse;
@@ -20,22 +19,27 @@ const RECORD: usize = 16 * 1024;
 
 /// 加密层下面一层：一次多收一些，不然每条 TLS 记录都要向系统要两次（先要五字节的头）。
 pub struct Below {
-    tcp: TcpStream,
+    wire: Wire,
     /// 收到了，加密层还没取走的。空了就不占缓冲。
     held: Held,
     pulse: Option<Arc<Pulse>>,
 }
 
 impl Below {
-    pub fn new(tcp: TcpStream, pulse: Option<Arc<Pulse>>) -> Self {
-        Self { tcp, held: Held::default(), pulse }
+    pub fn new(wire: Wire, pulse: Option<Arc<Pulse>>) -> Self {
+        Self { wire, held: Held::default(), pulse }
     }
 
     /// 加上脉搏，还盯着发出去的有没有确认。
-    pub fn watched(tcp: TcpStream, pulse: Arc<Pulse>, dial: &dyn Dial) -> Self {
-        pulse.follow(dial.backlog(&tcp));
-        Self::new(tcp, Some(pulse))
+    pub fn watched(wire: Wire, pulse: Arc<Pulse>, dial: &dyn Dial) -> Self {
+        watch(&pulse, &wire, dial);
+        Self::new(wire, Some(pulse))
     }
+}
+
+/// 盯着这条连接发出去的有没有确认。穿过别的线路的问不到，就不盯。
+pub fn watch(pulse: &Pulse, wire: &Wire, dial: &dyn Dial) {
+    pulse.follow(wire.tcp().and_then(|tcp| dial.backlog(tcp)));
 }
 
 impl Drop for Below {
@@ -56,7 +60,7 @@ impl AsyncRead for Below {
         let me = &mut *self;
         if me.held.is_empty() {
             let mut room = ReadBuf::new(me.held.room());
-            let polled = Pin::new(&mut me.tcp).poll_read(cx, &mut room);
+            let polled = Pin::new(&mut me.wire).poll_read(cx, &mut room);
             let n = room.filled().len();
             me.held.fill(n);
             me.held.release_if_empty();
@@ -81,7 +85,7 @@ impl AsyncWrite for Below {
         if let Some(pulse) = &self.pulse {
             pulse.writing();
         }
-        let n = ready!(Pin::new(&mut self.tcp).poll_write(cx, data))?;
+        let n = ready!(Pin::new(&mut self.wire).poll_write(cx, data))?;
         if let Some(pulse) = &self.pulse {
             pulse.wrote(n);
         }
@@ -89,11 +93,11 @@ impl AsyncWrite for Below {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.tcp).poll_flush(cx)
+        Pin::new(&mut self.wire).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.tcp).poll_shutdown(cx)
+        Pin::new(&mut self.wire).poll_shutdown(cx)
     }
 }
 
