@@ -1450,5 +1450,172 @@
     }
    }
   ]
+ },
+ "broken_road": {
+  "title": {
+   "en": "The road dies silently: seconds until a new page opens",
+   "zh": "线路忽然断了又没人通知：多久能打开新网页"
+  },
+  "unit": "s",
+  "lower_is_better": true,
+  "rounds": 3,
+  "setup": {
+   "en": "Linux container; the firewall drops every packet of the connections that already exist, new ones work. At most one minute. Same versions as above.",
+   "zh": "Linux 容器里，防火墙把已有连接的包全部丢掉，新开的正常。最多等一分钟。版本同上。"
+  },
+  "note": {
+   "en": "60 means it did not recover within the minute. Concord is the version shipped in Myntra 5.2.0. With VLESS each page opens its own connection, so nothing has to be noticed. Run with a build from the same morning; nothing related changed afterwards.",
+   "zh": "60 的意思是一分钟内没好。Concord 是 Myntra 5.2.0 里带的那版。VLESS 每个网页各开一条连接，不用发现断没断。用当天早上的版本量的，之后没改过相关的地方。"
+  },
+  "missing": {
+   "naive/mihomo": {
+    "en": "mihomo's Naive client only trusts publicly issued certificates and cannot reach the test server",
+    "zh": "mihomo 的 Naive 只认公开签发的证书，连不上测试用的服务端"
+   }
+  },
+  "rows": [
+   {
+    "protocol": "hy2",
+    "item": "one page waiting",
+    "title": {
+     "en": "One page was waiting and is reopened only after it fails",
+     "zh": "只有一个网页在等，报错了才重开"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 5.7,
+      "min": 5.7,
+      "max": 5.7
+     },
+     "Concord": {
+      "median": 30.2,
+      "min": 30.2,
+      "max": 30.2
+     },
+     "mihomo": {
+      "median": 30.2,
+      "min": 30.2,
+      "max": 30.2
+     }
+    }
+   },
+   {
+    "protocol": "hy2",
+    "item": "new page every second",
+    "title": {
+     "en": "A new page is opened every second",
+     "zh": "每秒新开一个网页"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 2.5,
+      "min": 2.5,
+      "max": 2.5
+     },
+     "Concord": {
+      "median": 30.0,
+      "min": 30.0,
+      "max": 30.0
+     },
+     "mihomo": {
+      "median": 30.0,
+      "min": 30.0,
+      "max": 30.0
+     }
+    }
+   },
+   {
+    "protocol": "naive",
+    "item": "one page waiting",
+    "title": {
+     "en": "One page was waiting and is reopened only after it fails",
+     "zh": "只有一个网页在等，报错了才重开"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 4.2,
+      "min": 4.2,
+      "max": 4.2
+     },
+     "Concord": {
+      "median": 60.0,
+      "min": 60.0,
+      "max": 60.0
+     },
+     "mihomo": null
+    }
+   },
+   {
+    "protocol": "naive",
+    "item": "new page every second",
+    "title": {
+     "en": "A new page is opened every second",
+     "zh": "每秒新开一个网页"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 2.0,
+      "min": 2.0,
+      "max": 2.0
+     },
+     "Concord": {
+      "median": 20.0,
+      "min": 20.0,
+      "max": 20.0
+     },
+     "mihomo": null
+    }
+   },
+   {
+    "protocol": "vless",
+    "item": "one page waiting",
+    "title": {
+     "en": "One page was waiting and is reopened only after it fails",
+     "zh": "只有一个网页在等，报错了才重开"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "Concord": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "mihomo": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     }
+    }
+   },
+   {
+    "protocol": "vless",
+    "item": "new page every second",
+    "title": {
+     "en": "A new page is opened every second",
+     "zh": "每秒新开一个网页"
+    },
+    "values": {
+     "Mynthe": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "Concord": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "mihomo": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     }
+    }
+   }
+  ]
  }
 }
