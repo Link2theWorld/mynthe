@@ -237,7 +237,7 @@ pub(super) async fn script_engine(extra: &str) -> Engine {
     let plan = model::Plan::parse(&format!("{base}{extra}")).unwrap();
     let dial = Arc::new(Counting::default());
     let hello = Arc::new(Hello::load(None).unwrap());
-    Engine::with(plan, hello, |_| dial, build_script).await.unwrap()
+    Engine::with(plan, hello, None, |_| dial, build_script).await.unwrap()
 }
 
 /// 等下一条符合条件的事件，不靠瞎等碰运气。

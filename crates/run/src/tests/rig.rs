@@ -28,7 +28,7 @@ pub struct Counting(pub AtomicUsize);
 
 /// 计划里没写解析服务器时，拨号口不需要知道计划。
 pub fn outlet() -> Dialer {
-    Dialer::new(Arc::default(), Arc::new(Exit::new()))
+    Dialer::new(Arc::default(), Arc::new(Exit::new(None)))
 }
 
 impl Dial for Counting {
@@ -335,7 +335,7 @@ pub async fn engine(send: &str) -> (Engine, Arc<Counting>) {
     let dial = Arc::new(Counting::default());
     let hello = Arc::new(Hello::load(None).unwrap());
     let given = dial.clone();
-    (Engine::with(plan(send), hello, |_| given, build).await.unwrap(), dial)
+    (Engine::with(plan(send), hello, None, |_| given, build).await.unwrap(), dial)
 }
 
 /// 唯一的那个本机口子。

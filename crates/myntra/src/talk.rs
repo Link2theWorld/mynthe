@@ -2,27 +2,32 @@
 //!
 //! Myntra 先开好口子再启动核心：这样别的程序没法抢先冒充核心。
 //! 通道断了核心就退出，不会留下一个没人管的核心。
+//!
+//! 手机上核心就在界面的进程里，没有通道：一条消息就是一次调用，也就不用核对口令。
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use control::Desk;
+use futures_util::FutureExt;
 use model::Secret;
 use serde::Deserialize;
 use serde_json::json;
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadHalf};
 use tokio::sync::{Semaphore, mpsc};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
 use crate::calls;
 use crate::feed::{Credit, Feed, Gone};
 use crate::host::Host;
-use crate::rpc::{Bad, Request, read, reply};
+use crate::rpc::{Bad, Request, garbled, read, reply};
 use crate::watches;
 use crate::wire::{self, MOST_IN, WireError};
 
@@ -77,18 +82,64 @@ pub(crate) async fn talk(
     token: &Secret,
 ) -> Result<(), TalkError> {
     timeout(GREETING, wire::prove(&mut io, token)).await.map_err(|_| TalkError::Silent)??;
-    let (mut from, mut to) = tokio::io::split(io);
+    let (from, mut to) = tokio::io::split(io);
     let (out, mut said) = mpsc::channel::<Vec<u8>>(WAITING);
-    let mut works = JoinSet::new();
-    let host = Arc::new(Host::new(desk));
-    works.spawn(calls::lists::keep_fresh(host.clone()));
-    works.spawn(host.clone().follow());
-    let mut writer = tokio::spawn(async move {
+    let writer = tokio::spawn(async move {
         while let Some(text) = said.recv().await {
             wire::write(&mut to, &text).await?;
         }
         Ok::<_, io::Error>(())
     });
+    serve(desk, from, out, writer).await
+}
+
+/// 在同一个进程里说话。`from` 断了就收拾好回来。`writer` 把 `out` 里的送给界面。
+pub async fn inside(
+    desk: Arc<Desk>,
+    from: mpsc::Receiver<Vec<u8>>,
+    out: mpsc::Sender<Vec<u8>>,
+    writer: JoinHandle<io::Result<()>>,
+) -> Result<(), TalkError> {
+    serve(desk, from, out, writer).await
+}
+
+/// 一条一条听。
+trait Hear: Send {
+    /// 听不懂的就断开。进程内的没有“断开”这回事，回一句出错，接着听。
+    const STRICT: bool;
+
+    fn next(&mut self) -> impl Future<Output = Result<Option<Text>, WireError>> + Send;
+}
+
+type Text = Zeroizing<Vec<u8>>;
+
+impl<T: AsyncRead + Send> Hear for ReadHalf<T> {
+    const STRICT: bool = true;
+
+    async fn next(&mut self) -> Result<Option<Text>, WireError> {
+        wire::read(self, MOST_IN).await
+    }
+}
+
+impl Hear for mpsc::Receiver<Vec<u8>> {
+    const STRICT: bool = false;
+
+    async fn next(&mut self) -> Result<Option<Text>, WireError> {
+        Ok(self.recv().await.map(Zeroizing::new))
+    }
+}
+
+async fn serve(
+    desk: Arc<Desk>,
+    mut from: impl Hear,
+    out: mpsc::Sender<Vec<u8>>,
+    mut writer: JoinHandle<io::Result<()>>,
+) -> Result<(), TalkError> {
+    let mut works = JoinSet::new();
+    let host = Arc::new(Host::new(desk));
+    works.spawn(calls::lists::keep_fresh(host.clone()));
+    works.spawn(host.clone().follow());
+    works.spawn(host.clone().mind_card());
     let (orders, order) = mpsc::unbounded_channel();
     works.spawn(in_order(host.clone(), order, out.clone()));
     let mut talk = Talk {
@@ -131,7 +182,13 @@ async fn in_order(
     }
 }
 
+/// 办一件事时出了意外，只算这一件没办成，别的照常。
 async fn answer(host: &Arc<Host>, id: u64, text: &[u8]) -> Vec<u8> {
+    let work = AssertUnwindSafe(try_answer(host, id, text)).catch_unwind();
+    work.await.unwrap_or_else(|_| reply(id, &Err(Bad::failed("核心里出了意外"))))
+}
+
+async fn try_answer(host: &Arc<Host>, id: u64, text: &[u8]) -> Vec<u8> {
     let Ok(Request { method, params, .. }) = serde_json::from_slice(text) else {
         return reply(id, &Err(Bad::failed("听不懂")));
     };
@@ -173,12 +230,17 @@ struct More {
 }
 
 impl Talk {
-    async fn listen(&mut self, from: &mut (impl AsyncRead + Unpin)) -> Result<(), WireError> {
-        while let Some(text) = wire::read(from, MOST_IN).await? {
+    async fn listen<H: Hear>(&mut self, from: &mut H) -> Result<(), WireError> {
+        while let Some(text) = from.next().await? {
             // 办完的顺手收走，不然会越攒越多。
             while self.works.try_join_next().is_some() {}
-            let said: Request<'_> =
-                serde_json::from_slice(&text).map_err(|_| WireError::Garbled)?;
+            let Ok(said) = serde_json::from_slice::<Request<'_>>(&text) else {
+                if H::STRICT {
+                    return Err(WireError::Garbled);
+                }
+                self.say(garbled()).await;
+                continue;
+            };
             let Some(id) = said.id else {
                 self.notice(&said);
                 continue;

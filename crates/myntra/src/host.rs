@@ -24,6 +24,7 @@ use crate::faces::Faces;
 use crate::geo::Wanted;
 use crate::ledger::Ledger;
 use crate::patch::{Look, Patch};
+use crate::phone::{Given, Pace};
 use crate::prepare::{Packed, Ready, Text, prepare, read_config};
 use crate::rpc::Bad;
 use crate::tally::Zero;
@@ -47,6 +48,8 @@ pub enum Stage {
     Initialized,
     Configured,
     Running,
+    /// 手机上网卡没了，或者核心里出了意外。什么都不放行，等界面来收。
+    Failed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -80,11 +83,14 @@ pub struct Host {
     news: broadcast::Sender<Value>,
     seq: AtomicU64,
     zero: Mutex<Zero>,
+    /// 手机上，界面交来的网卡是什么样。
+    pub(crate) card: Mutex<Option<Given>>,
+    pub(crate) pace: Mutex<Option<Pace>>,
     /// 换配置、开、关、选线路一次只能一个来。
-    turn: Turn<()>,
+    pub(crate) turn: Turn<()>,
 }
 
-fn free<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn free<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -101,6 +107,8 @@ impl Host {
             news: broadcast::channel(1024).0,
             seq: AtomicU64::new(0),
             zero: Mutex::default(),
+            card: Mutex::default(),
+            pace: Mutex::default(),
             turn: Turn::default(),
         }
     }
@@ -186,7 +194,10 @@ impl Host {
                 // 装不上，原来的接着用，盖在它上面的那几项也留着。
                 *free(&self.patch) = before;
                 return Err(match e {
-                    Bad::Rejected(issues) if self.now().is_none() => Bad::Nothing(issues),
+                    Bad::Rejected(issues) if self.now().is_none() => {
+                        self.nothing_on(&issues);
+                        Bad::Nothing(issues)
+                    }
                     other => other,
                 });
             }
@@ -241,8 +252,8 @@ impl Host {
         if self.now().is_some() {
             self.again(on).await?;
         } else {
-            // 没有配置也能“开”：什么口子都没有，谁来都拒绝。
-            self.settle(on, Vec::new(), false);
+            // 没有配置也能“开”：什么口子都没有，谁来都拒绝。为什么没有配置，接着写在状态里。
+            self.settle(on, self.state().faults, false);
         }
         Ok(())
     }
@@ -273,6 +284,10 @@ impl Host {
         let Ready { mut draft, faces, warnings, digest, text, wanted, log } = ready;
         free(&self.patch).put(&mut draft);
         let look = Look::new(&draft);
+        if self.desk.engine().phone().is_some() {
+            // 手机上网卡由界面开，配置里写的不算。
+            draft.tun = free(&self.card).as_ref().map(|c| c.spec.clone());
+        }
         if !on {
             rest(&mut draft);
         }
@@ -284,13 +299,21 @@ impl Host {
         Ok(loaded)
     }
 
-    fn settle(&self, on: bool, faults: Vec<Fault>, configured: bool) {
+    pub(crate) fn settle(&self, on: bool, faults: Vec<Fault>, configured: bool) {
         let stage = match (on, configured) {
             (true, _) => Stage::Running,
             (false, true) => Stage::Configured,
             (false, false) => Stage::Initialized,
         };
-        let next = State { state: stage, faults };
+        self.show(State { state: stage, faults });
+    }
+
+    /// 出了自己收拾不了的事。网卡不还。
+    pub(crate) fn fail(&self, fault: Fault) {
+        self.show(State { state: Stage::Failed, faults: vec![fault] });
+    }
+
+    fn show(&self, next: State) {
         self.state.send_if_modified(|s| {
             let changed = *s != next;
             *s = next;
@@ -388,7 +411,7 @@ fn rest(draft: &mut Draft) {
 }
 
 impl Fault {
-    fn new(service: &'static str, address: String, why: &io::Error) -> Self {
+    pub(crate) fn new(service: &'static str, address: String, why: &io::Error) -> Self {
         let reason = match why.kind() {
             io::ErrorKind::AddrInUse => "address_in_use",
             io::ErrorKind::PermissionDenied => "permission_denied",

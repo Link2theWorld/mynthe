@@ -48,6 +48,9 @@ pub trait Packets: Send + Sync {
 
     /// 发出去，发完清空 `from`。发不出去就丢，和网卡一样。
     fn send<'a>(&'a self, from: &'a mut Vec<BytesMut>) -> BoxFuture<'a, io::Result<()>>;
+
+    /// 不再收发，正在等的 `recv` 马上出错回来。丢掉就行的不用写。
+    fn close(&self) {}
 }
 
 #[derive(Debug, Clone)]

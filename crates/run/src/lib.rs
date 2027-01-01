@@ -11,6 +11,7 @@ mod dial;
 mod engine;
 mod exit;
 mod fence;
+mod files;
 mod finder;
 mod fits;
 mod flows;
@@ -21,6 +22,7 @@ mod hub;
 mod moves;
 mod outside;
 mod overhear;
+mod phone;
 mod ping;
 mod ports;
 #[cfg(target_os = "linux")]
@@ -39,6 +41,7 @@ mod whole;
 
 pub use decide::{Door, Say, Seen};
 pub use engine::{Engine, StartError};
+pub use files::more_files;
 pub use fits::{Fits, fits};
 pub use flows::{Change, End, EndHook, Failure, Flow, How, Meter, Moved, Timing};
 pub use health::Sample;
@@ -46,7 +49,10 @@ pub use home::PeerView;
 pub use hub::Trouble;
 pub use moves::Ways;
 pub use names::{Asked, Who};
+pub use phone::{Guard, Keeper, Net, Phone};
 pub use setup::SetupError;
+#[cfg(unix)]
+pub use system::card;
 pub use system::{as_user, frugal, give_up, is_admin, memory, speaks_chinese, tidy};
 pub use update::{FetchError, Question, Told, save};
 pub use view::{GroupView, LineView, MemberView, PickError, SetView, UpdateError, Verdict};

@@ -151,6 +151,7 @@ impl Guard {
             port: dest.port(),
             called: None,
             from: Some(from),
+            at: None,
             came_by: how,
             door: Arc::new(door),
             user: who.into(),

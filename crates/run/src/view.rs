@@ -5,8 +5,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, SystemTime};
 
-use model::{Aim, Dest, Host, How, Picked, Probe, Send, SetKind, SetSpec, To, Transport, Way, Why};
+use model::{
+    Aim, Dest, Host, How, Picked, Probe, Send, SetKind, SetSpec, To, Transport, TunSpec, Way, Why,
+};
 use names::{Asked, Whose};
+use system::tun::TunError;
 use tokio::sync::{broadcast, watch};
 
 use crate::decide::Seen;
@@ -15,6 +18,7 @@ use crate::flows::{Change, EndHook, Flow, Moved};
 use crate::health::Sample;
 use crate::home;
 use crate::moves::{WATCH_DEDUP, Ways};
+use crate::phone::{Net, Phone};
 use crate::probe::Which;
 use crate::setup::Setup;
 use crate::update::{FetchError, Question, Told};
@@ -308,6 +312,41 @@ impl Engine {
         self.hub.exit.mark_external();
         self.whole.request_renew();
         self.hub.network_changed();
+    }
+
+    /// 手机上才有。
+    pub fn phone(&self) -> Option<&Arc<Phone>> {
+        self.hub.exit.phone.as_ref()
+    }
+
+    /// 手机上，界面把网卡交来了（先放进 `Phone`）：从它上面收，回来时已经能转发。
+    pub async fn take_card(&self, spec: &TunSpec) -> Result<(), TunError> {
+        let taken = self.whole.open(spec).await?;
+        if taken && self.phone().is_some_and(|p| p.take_loose()) {
+            self.hub.moved(true);
+        }
+        Ok(())
+    }
+
+    /// 手机上，界面说网络现在是这样。网络没换、只是解析服务器变了的，不断任何连接。
+    pub fn network_told(&self, net: Net) {
+        let Some(phone) = &self.hub.exit.phone else { return self.network_changed() };
+        let down = net.down;
+        if !phone.set_net(net) {
+            return self.clear_names();
+        }
+        // 没有网的时候什么都不用试，等它回来。
+        if !down {
+            self.hub.network_changed();
+        }
+    }
+
+    /// 手机上，网卡放手。回来时描述符已经关了。
+    pub async fn drop_card(&self) {
+        if let Some(phone) = &self.hub.exit.phone {
+            self.whole.close().await;
+            phone.drop_card().await;
+        }
     }
 
     /// 用户点击“重置连接”：全部连接断开，所有线路底层重建，清域名缓存。

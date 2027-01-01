@@ -105,6 +105,12 @@ pub fn reply(id: u64, answer: &Answer) -> Vec<u8> {
     }
 }
 
+/// 连编号都读不出来时的回答。
+pub fn garbled() -> Vec<u8> {
+    let error = json!({ "code": -32700, "message": "听不懂", "data": { "kind": "failed" } });
+    json!({ "jsonrpc": "2.0", "id": null, "error": error }).to_string().into_bytes()
+}
+
 /// 办成了的回答，直接写成文字。几十万条的名单先搭成一棵树要几百兆内存。
 pub fn done(id: u64, result: &impl Serialize) -> Vec<u8> {
     #[derive(Serialize)]

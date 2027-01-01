@@ -18,6 +18,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use crate::caller::Caller;
 use crate::decide::{Door, Say, Seen};
+use crate::finder::Ends;
 use crate::hub::Hub;
 use crate::udp::{Back, Session, TIDY};
 
@@ -80,6 +81,7 @@ impl Catch {
             port: to.port(),
             called: None,
             from: Some(from),
+            at: Some(to),
             came_by: how,
             door: self.door.clone(),
             user: Box::default(),
@@ -87,7 +89,9 @@ impl Catch {
             asked_at: None,
             program: None,
             // ping 没有端口，查不出是谁。
-            naming: (from.port() != 0).then(|| self.hub.name(how, from)).flatten(),
+            naming: (from.port() != 0)
+                .then(|| self.hub.name(how, Ends { from, to: Some(to) }))
+                .flatten(),
             say: Say::Rules,
         }
     }

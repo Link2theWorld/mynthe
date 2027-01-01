@@ -11,6 +11,7 @@ mod geo;
 mod host;
 pub mod ledger;
 mod patch;
+mod phone;
 mod prepare;
 mod rpc;
 pub mod services;
@@ -21,7 +22,7 @@ mod tests;
 mod watches;
 mod wire;
 
-pub use talk::{TalkError, attach};
+pub use talk::{TalkError, attach, inside};
 
 /// 乱数据测试的入口。
 pub const FUZZ: &[hello::Fuzz] = &[("services", services::fuzz)];

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, LazyLock};
 
-use control::{Desk, Tap};
+use control::{Desk, Tap, ours};
 use hello::Hello;
 use model::{Draft, Secret};
 use tracing::Level;
@@ -147,7 +147,7 @@ fn start() -> Result<(), Failed> {
     }
     let tap = Tap::default();
     watch_logs(&tap, args.verbose);
-    more_files();
+    run::more_files();
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let result = runtime.block_on(async {
         let desk = Arc::new(Desk::open(hello, tap, args.memory).await?);
@@ -182,15 +182,6 @@ async fn attach(desk: &Arc<Desk>, at: &Path) -> Result<(), Failed> {
 
 fn watch_logs(tap: &Tap, verbose: bool) {
     use tracing_subscriber::prelude::*;
-    // 只收自己的日志：零件的日志里可能有域名和地址。
-    let ours = |most: Level| {
-        tracing_subscriber::filter::FilterFn::new(move |m| {
-            let ours = ["run", "control", "myntra", "mynthe", "mesh"]
-                .iter()
-                .any(|t| m.target().starts_with(t));
-            ours && *m.level() <= most
-        })
-    };
     let most = if verbose { Level::DEBUG } else { Level::INFO };
     let print = tracing_subscriber::fmt::layer().with_target(false).with_writer(std::io::stderr);
     tracing_subscriber::registry()
@@ -220,19 +211,3 @@ async fn stopped() {
     }
     let _ = tokio::signal::ctrl_c().await;
 }
-
-/// 每条连接要占一到两个文件描述符，系统默认只给 256 个，不够用。
-#[cfg(unix)]
-fn more_files() {
-    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-    // macOS 上再大就会被拒绝。
-    const ENOUGH: u64 = 10240;
-    let now = getrlimit(Resource::Nofile);
-    let want = now.maximum.map_or(ENOUGH, |max| max.min(ENOUGH.max(now.current.unwrap_or(0))));
-    if now.current.is_some_and(|c| c < want) {
-        let _ = setrlimit(Resource::Nofile, Rlimit { current: Some(want), maximum: now.maximum });
-    }
-}
-
-#[cfg(not(unix))]
-fn more_files() {}

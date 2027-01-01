@@ -2,13 +2,14 @@
 //!
 //! 接管全机时，没有绑网卡的连接会被系统送进我们自己的虚拟网卡，一圈一圈绕下去。
 //! 所以那时每个往外的套接字都绑在真正的网卡上；没有网卡可绑就当场出错，绝不试试看。
+//! 手机上不看也不绑网卡，改请界面保护（`Phone`）。
 
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 #[cfg(feature = "server")]
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use model::{Net, TunSpec};
@@ -17,10 +18,13 @@ use system::net::{Near, Outlet, Outlets};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::phone::Phone;
+
 /// 系统原来问谁，隔这么久再看一次：路由器可能只换了这个，别的都没变。
 const ASK_AGAIN: Duration = Duration::from_secs(5);
 
 pub(crate) struct Exit {
+    pub phone: Option<Arc<Phone>>,
     state: RwLock<State>,
     /// 网络换一次就响一次。
     moved: watch::Sender<()>,
@@ -79,16 +83,11 @@ impl Around {
 }
 
 impl Exit {
-    pub fn new() -> Self {
+    pub fn new(phone: Option<Arc<Phone>>) -> Self {
         // 先记下现在的样子，以后才知道有没有变。
-        let state = State {
-            tun: None,
-            net: Around::look(None),
-            last_watched: None,
-            last_external: None,
-            asked: None,
-        };
-        Self { state: RwLock::new(state), moved: watch::Sender::new(()) }
+        let net = if phone.is_some() { Around::default() } else { Around::look(None) };
+        let state = State { tun: None, net, last_watched: None, last_external: None, asked: None };
+        Self { phone, state: RwLock::new(state), moved: watch::Sender::new(()) }
     }
 
     fn write(&self, change: impl FnOnce(&mut State)) {
@@ -99,10 +98,14 @@ impl Exit {
         look(&self.state.read().unwrap_or_else(PoisonError::into_inner))
     }
 
+    fn look(&self, except: Option<&str>) -> Around {
+        if self.phone.is_some() { Around::default() } else { Around::look(except) }
+    }
+
     /// 虚拟网卡开好了。从这里开始，往外的连接都绑网卡。
     pub fn take_over(&self, name: &str, spec: &TunSpec) {
         let nets = spec.address.iter().filter_map(model::Own::net).collect();
-        let net = Around::look(Some(name));
+        let net = self.look(Some(name));
         self.write(|s| {
             s.tun = Some(Own { name: name.into(), nets });
             s.net = net;
@@ -118,7 +121,7 @@ impl Exit {
     /// 重新看一眼网络。返回真表示正在用的网卡或者它的地址换了，老连接已经不通。
     pub fn refresh(&self) -> bool {
         let except = self.read(|s| s.tun.as_ref().map(|t| t.name.clone()));
-        let net = Around::look(except.as_deref());
+        let net = self.look(except.as_deref());
         let changed = self.read(|s| s.net.used() != net.used());
         self.write(|s| {
             s.net = net;
@@ -168,7 +171,11 @@ impl Exit {
     pub fn outlet(&self, to: IpAddr) -> io::Result<Option<Outlet>> {
         self.read(|s| {
             // 本机自己的地址不经过任何网卡，也不会进虚拟网卡。
-            if s.tun.is_none() || to.is_loopback() || s.net.near.iter().any(|n| n.ip == to) {
+            if self.phone.is_some()
+                || s.tun.is_none()
+                || to.is_loopback()
+                || s.net.near.iter().any(|n| n.ip == to)
+            {
                 return Ok(None);
             }
             let outlet = s.net.outlet(to).ok_or(io::ErrorKind::NetworkUnreachable)?;
@@ -176,8 +183,11 @@ impl Exit {
         })
     }
 
-    /// 接管全机时，把一个还没连出去的套接字绑在去 `to` 该走的网卡上。
+    /// 接管全机时，把一个还没连出去的套接字绑在去 `to` 该走的网卡上。手机上是请界面保护。
     pub fn bind(&self, socket: &Socket, to: IpAddr) -> io::Result<()> {
+        if let Some(phone) = &self.phone {
+            return phone.guard(socket);
+        }
         match self.outlet(to)? {
             Some(outlet) => system::net::bind(socket, &outlet, to.is_ipv6()),
             None => Ok(()),
@@ -187,6 +197,9 @@ impl Exit {
     /// 接管全机时，把一个去哪里都用它的套接字绑在默认的网卡上。`both` 是两种地址都能发的。
     #[cfg(feature = "server")]
     pub fn bind_any(&self, socket: &Socket, both: bool) -> io::Result<()> {
+        if let Some(phone) = &self.phone {
+            return phone.guard(socket);
+        }
         self.read(|s| {
             if s.tun.is_none() {
                 return Ok(());
@@ -231,6 +244,9 @@ impl Exit {
 
     /// 系统正在用的解析服务器，不算我们自己截下来的那些：问它们会绕回自己。
     pub fn resolvers(&self) -> Vec<SocketAddr> {
+        if let Some(phone) = &self.phone {
+            return phone.resolvers();
+        }
         let (own, known) = self.read(|s| {
             let fresh = s.asked.as_ref().filter(|(at, _)| at.elapsed() < ASK_AGAIN);
             (s.tun.as_ref().map(|t| t.name.clone()), fresh.map(|(_, found)| found.clone()))

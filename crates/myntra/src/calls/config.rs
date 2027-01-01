@@ -68,10 +68,6 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
         }
         "engine.start" => host.start().await.map(|()| Value::Null),
         "engine.stop" => host.stop().await.map(|()| Value::Null),
-        "network.update" => {
-            engine.network_changed();
-            Ok(Value::Null)
-        }
         "network.reset" => {
             engine.reset_network();
             Ok(Value::Null)

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::host::{Host, Stage};
 use crate::rpc::{Answer, Bad, read, show};
-use crate::{feed, wire};
+use crate::{feed, phone, wire};
 
 /// 说的是哪一版格式。
 const PROTOCOL: u32 = 1;
@@ -56,6 +56,9 @@ const METHODS: &[&str] = &[
     "usage.ack",
     "usage.stop",
     "network.update",
+    "card.attach",
+    "card.detach",
+    "traffic.now",
     "network.reset",
     "dns.clearCache",
     "dns.watch",
@@ -84,6 +87,8 @@ pub fn in_turn(method: &str) -> bool {
             | "engine.start"
             | "engine.stop"
             | "proxy.select"
+            | "card.attach"
+            | "card.detach"
     )
 }
 
@@ -121,6 +126,9 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
         "core.releaseMemory" => {
             control::tidy_soon();
             Ok(Value::Null)
+        }
+        "card.attach" | "card.detach" | "network.update" | "traffic.now" => {
+            phone::call(host, method, params).await
         }
         "profile.clearEffect" => Ok(Value::Null),
         "core.lastWarnings" => {

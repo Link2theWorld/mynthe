@@ -18,12 +18,13 @@ use tokio::time::{sleep, timeout};
 use crate::decide::{Door, Say, Seen};
 use crate::dial::{Dialer, tune};
 use crate::exit::Exit;
-use crate::finder::keep_naming;
+use crate::finder::{Ends, keep_naming};
 use crate::flows::Stopwatch;
 use crate::health::Health;
 use crate::home::{Home, PeerView};
 use crate::hub::{Hub, Trouble};
 use crate::outside::Outside;
+use crate::phone::Phone;
 use crate::ports::plain;
 use crate::probe::keep_testing;
 use crate::road::Paths;
@@ -85,18 +86,28 @@ struct Gate {
 
 impl Engine {
     pub async fn start(plan: Plan, hello: Arc<Hello>) -> Result<Self, StartError> {
-        Self::with(plan, hello, |dialer| Arc::new(dialer), line::build).await
+        Self::with(plan, hello, None, |dialer| Arc::new(dialer), line::build).await
+    }
+
+    /// 手机上的：系统那边的事都交给 `phone`。
+    pub async fn on_phone(
+        plan: Plan,
+        hello: Arc<Hello>,
+        phone: Arc<Phone>,
+    ) -> Result<Self, StartError> {
+        Self::with(plan, hello, Some(phone), |dialer| Arc::new(dialer), line::build).await
     }
 
     pub(crate) async fn with(
         plan: Plan,
         hello: Arc<Hello>,
+        phone: Option<Arc<Phone>>,
         dial: impl FnOnce(Dialer) -> Arc<dyn Dial>,
         build: fn(Parts) -> Result<Arc<dyn Line>, BuildError>,
     ) -> Result<Self, StartError> {
         let now = Arc::new(Now::default());
         let paths = Arc::new(Paths::default());
-        let exit = Arc::new(Exit::new());
+        let exit = Arc::new(Exit::new(phone));
         let dial = dial(Dialer::new(now.clone(), exit.clone()));
         let (road, health) = (paths.clone(), Arc::new(Health::new()));
         let gateway = Arc::default();
@@ -147,7 +158,9 @@ impl Engine {
         };
         // 从这里开始不会再失败。
         self.hub.now.set(Some(next.clone()));
-        if taken {
+        // 手机上已经保护好的不用重来，只换掉没有 VPN 的时候开的。
+        let phone = self.hub.exit.phone.as_ref();
+        if taken && phone.is_none_or(|p| p.take_loose()) {
             // 换上新计划以后才说，新计划里的线路和组网也要听到：它们的口子可能开在接管之前。
             self.hub.moved_without_bump(true);
         }
@@ -332,6 +345,7 @@ async fn handle(
 ) -> Result<(), Trouble> {
     let watch = Stopwatch::new();
     tune(&conn).map_err(intake::BadAsk::Gone)?;
+    let at = conn.local_addr().ok();
     let (ask, who) = intake::greet(conn, &listen.users).await?;
     let door = Door { name: listen.name.clone(), kind: who.kind.into(), port };
     let (transport, dest) = match &ask {
@@ -344,13 +358,14 @@ async fn handle(
         port: dest.port,
         called: None,
         from: Some(from),
+        at,
         came_by: Transport::Tcp,
         door: Arc::new(door),
         user: who.user,
         addresses: None,
         asked_at: None,
         program: None,
-        naming: hub.name(Transport::Tcp, from),
+        naming: hub.name(Transport::Tcp, Ends { from, to: at }),
         say: Say::Rules,
     };
     match ask {

@@ -251,7 +251,7 @@ async fn probe_engine(extra: &str, trust_root: bool) -> Engine {
     let pem = trust_root.then(|| std::fs::read(cert_path("root.pem")).unwrap());
     let hello = Arc::new(Hello::load(pem).unwrap());
     let dial = Arc::new(Counting::default());
-    Engine::with(probe_plan(extra), hello, |_| dial, build_probe).await.unwrap()
+    Engine::with(probe_plan(extra), hello, None, |_| dial, build_probe).await.unwrap()
 }
 
 #[tokio::test]

@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
@@ -19,7 +19,7 @@ use tokio::time::{sleep, timeout};
 use crate::caller::{Accepted, Caller};
 use crate::decide::{Said, Say, Seen};
 use crate::exit::Exit;
-use crate::finder::{self, Finder, Naming, Queue, Waiting};
+use crate::finder::{self, Ends, Finder, Naming, Queue, Waiting};
 use crate::flows::{FailedNote, Failure, Flow, Flows, Guest, How, Seat, Stopwatch, Timing};
 use crate::moves::{Ways, failure_kind};
 use crate::overhear;
@@ -90,7 +90,8 @@ struct FailedReach {
 
 impl Hub {
     pub fn new(now: Arc<Now>, tools: Tools, exit: Arc<Exit>) -> (Self, Waiting) {
-        let (flows, planned, who) = (Arc::default(), Arc::default(), Finder::default());
+        let (flows, planned) = (Arc::default(), Arc::default());
+        let who = Finder::new(exit.phone.clone());
         let (ways, _) = watch::channel(Ways { epoch: 1, version: 1 });
         let (stop, _) = watch::channel(false);
         let (naming, waiting) = mpsc::unbounded_channel();
@@ -280,8 +281,8 @@ impl Hub {
     }
 
     /// 有界面在看的话，现在就去查是哪个程序。
-    pub(crate) fn name(&self, how: Transport, from: SocketAddr) -> Option<Naming> {
-        self.shown.load(Relaxed).then(|| finder::ask(&self.naming, how, from)).flatten()
+    pub(crate) fn name(&self, how: Transport, ends: Ends) -> Option<Naming> {
+        self.shown.load(Relaxed).then(|| finder::ask(&self.naming, how, ends)).flatten()
     }
 
     /// 报一次没连上：没人订阅时立刻返回，不查程序、不分配内存。

@@ -1,8 +1,8 @@
-# 一个工作区，编出一个程序（app）和一个检查工具（tools/hello-check）。
+# 一个工作区，编出一个程序（app）、手机上用的库（lib）和一个检查工具（tools/hello-check）。
 # 分块只能往下用，谁能用谁见 scripts/rules.py 里的 LAYERS，自动检查会拦。
 [workspace]
 resolver = "3"
-members = ["crates/*", "app", "tools/*"]
+members = ["crates/*", "app", "lib", "tools/*"]
 exclude = ["fuzz"]
 
 [workspace.package]

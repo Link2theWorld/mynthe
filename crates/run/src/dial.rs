@@ -69,6 +69,10 @@ impl Dial for Dialer {
                 let found = resolver.find(name, Whose::Line).await.map_err(io::Error::other)?;
                 return found.first().copied().ok_or_else(|| io::ErrorKind::NotFound.into());
             }
+            // 手机上系统的解析函数会绕回隧道，或者把域名漏给运营商。
+            if self.exit.phone.is_some() {
+                return Err(io::ErrorKind::NotFound.into());
+            }
             let found: Vec<IpAddr> =
                 tokio::net::lookup_host((&**name, 0)).await?.map(|a| a.ip()).collect();
             // IPv6 默认不用：很多网络的 IPv6 是坏的，等它超时要很久。只有它时才用。

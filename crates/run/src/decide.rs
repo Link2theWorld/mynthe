@@ -14,7 +14,7 @@ use route::{Entry, Facts, Next};
 use tokio::time::timeout;
 
 use crate::fence;
-use crate::finder::Naming;
+use crate::finder::{Ends, Naming};
 use crate::groups::{Keys, Look};
 use crate::home;
 use crate::hub::{Hub, OPEN};
@@ -33,6 +33,8 @@ pub struct Seen {
     /// 程序直接写着地址来的，从它说的话里听来的域名。只拿来挑规则。
     pub called: Option<Host>,
     pub from: Option<SocketAddr>,
+    /// 程序以为自己连的是哪里：假地址，或者我们的口子。手机上查程序要用。
+    pub at: Option<SocketAddr>,
     /// 程序用哪种连接来找的我们。SOCKS5 的数据报也是先用 TCP 来要的，查程序要照这个查。
     pub came_by: Transport,
     pub door: Arc<Door>,
@@ -91,6 +93,7 @@ impl Seen {
             port: to.port,
             called: None,
             from: None,
+            at: None,
             came_by: transport,
             door: Arc::default(),
             user: Box::default(),
@@ -201,7 +204,10 @@ impl Hub {
                     let found = seen.naming.as_ref().and_then(Naming::now).flatten();
                     seen.program = Some(match found {
                         Some(found) => Some(found),
-                        None => self.who.find(seen.came_by, seen.from).await,
+                        None => {
+                            let ends = seen.from.map(|from| Ends { from, to: seen.at });
+                            self.who.find(seen.came_by, ends).await
+                        }
                     });
                     from = at;
                 }

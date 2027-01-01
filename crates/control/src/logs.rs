@@ -9,8 +9,9 @@ use std::time::SystemTime;
 
 use tokio::sync::broadcast;
 use tracing::field::{Field, Visit};
-use tracing::{Event, Level, Subscriber};
+use tracing::{Event, Level, Metadata, Subscriber};
 use tracing_subscriber::Layer;
+use tracing_subscriber::filter::FilterFn;
 use tracing_subscriber::layer::Context;
 
 /// 界面来不及收时最多攒几条，再多丢掉旧的。
@@ -83,6 +84,14 @@ impl<S: Subscriber> Layer<S> for Tap {
         event.record(&mut text);
         let _ = self.lines.send(Line { when: SystemTime::now(), level, text: text.0.into() });
     }
+}
+
+/// 只收自己的日志，最细到 `most`：零件的日志里可能有域名和地址。
+pub fn ours(most: Level) -> FilterFn<impl Fn(&Metadata<'_>) -> bool + Clone> {
+    FilterFn::new(move |m: &Metadata<'_>| {
+        let ours = ["run", "control", "myntra", "mynthe", "mesh"];
+        ours.iter().any(|t| m.target().starts_with(t)) && *m.level() <= most
+    })
 }
 
 struct Message(String);

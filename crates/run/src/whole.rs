@@ -2,6 +2,8 @@
 //!
 //! 网卡设置没变就不重开。网卡被别的程序关掉了，要自己再开起来：断网保护看到网卡没了，
 //! 会以为核心已经退出。
+//!
+//! 手机上网卡是界面交来的，自己开不了：没了就告诉界面，等它再交一张。
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Weak};
@@ -41,8 +43,14 @@ struct State {
 }
 
 struct Taken {
-    tun: Tun,
+    card: Card,
     task: AbortHandle,
+}
+
+/// 网卡是自己开的，还是界面交来的。
+enum Card {
+    Opened(Box<Tun>),
+    Given(Arc<dyn Packets>),
 }
 
 impl Drop for Taken {
@@ -53,18 +61,37 @@ impl Drop for Taken {
 
 impl Taken {
     fn open(spec: &TunSpec, hub: &Arc<Hub>, lost: &Arc<Notify>) -> Result<Self, TunError> {
-        let tun = Tun::open(spec)?;
-        hub.exit.take_over(tun.name(), spec);
-        let (stack, arrivals) = stack(tun.packets(), spec, hub);
+        let card = match &hub.exit.phone {
+            Some(phone) => Card::Given(phone.card().ok_or(TunError::Missing(NO_CARD))?),
+            None => Card::Opened(Box::new(Tun::open(spec)?)),
+        };
+        let (name, packets) = match &card {
+            Card::Opened(tun) => (tun.name(), tun.packets()),
+            Card::Given(packets) => ("", packets.clone()),
+        };
+        hub.exit.take_over(name, spec);
+        let (stack, arrivals) = stack(packets, spec, hub);
         let (catch, lost) = (Catch::new(hub.clone(), KIND, "", spec.take_names), lost.clone());
         let task = tokio::spawn(async move {
+            let _tell = Tell(lost);
             take_in(stack, arrivals, catch).await;
-            lost.notify_one();
         });
-        Ok(Self { tun, task: task.abort_handle() })
+        Ok(Self { card, task: task.abort_handle() })
+    }
+
+    /// 还是不是现在该用的那张。
+    fn is_current(&self, hub: &Hub) -> bool {
+        let given = hub.exit.phone.as_ref().and_then(|p| p.card());
+        match &self.card {
+            Card::Opened(_) => true,
+            Card::Given(ours) => {
+                given.is_some_and(|card| Arc::ptr_eq(&card, ours)) && !self.task.is_finished()
+            }
+        }
     }
 }
 
+const NO_CARD: &str = "界面还没有把网卡交过来";
 /// 规则里用它认是从虚拟网卡进来的。
 const KIND: &str = "tun";
 
@@ -73,6 +100,15 @@ pub(crate) fn stack(packets: Arc<dyn Packets>, spec: &TunSpec, hub: &Hub) -> (St
         hub.now.get().map_or(model::Limits::default().connections, |s| s.limits.connections);
     let own = spec.address.iter().map(|a| a.ip).collect();
     Stack::start(Shape { own, mtu: spec.mtu, accept: true, connections }, packets)
+}
+
+/// 收包的停了就说一声，是出了意外才停的也一样。
+struct Tell(Arc<Notify>);
+
+impl Drop for Tell {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
 }
 
 /// 一直收，直到网卡没了。
@@ -129,7 +165,8 @@ impl Whole {
     /// 会被送进虚拟网卡，要叫 `Hub::moved` 让它们全部重来。
     pub async fn open(&self, want: &TunSpec) -> Result<bool, TunError> {
         let mut now = self.now.lock().await;
-        if now.want.as_ref() == Some(want) && now.taken.is_some() {
+        let same = now.taken.as_ref().is_some_and(|t| t.is_current(&self.hub));
+        if now.want.as_ref() == Some(want) && same {
             return Ok(false);
         }
         // 新旧常常同名，旧的不关，新的开不了。
@@ -153,8 +190,8 @@ impl Whole {
 
     /// 网络变过以后，被系统或者别的程序删掉的路由补回来。
     async fn renew(&self) {
-        if let Some(taken) = &self.now.lock().await.taken
-            && let Err(e) = taken.tun.renew()
+        if let Some(Taken { card: Card::Opened(tun), .. }) = &self.now.lock().await.taken
+            && let Err(e) = tun.renew()
         {
             tracing::warn!("虚拟网卡的路由补不回来：{e}");
         }
@@ -162,6 +199,17 @@ impl Whole {
 
     /// 网卡没了：再开起来，一直试到开成，或者计划说不要了。
     async fn reopen(&self) {
+        if let Some(phone) = &self.hub.exit.phone {
+            let now = self.now.lock().await;
+            // 换成新网卡时旧的那张也会停，那不算。
+            let ours = now.taken.as_ref().filter(|t| t.task.is_finished()).map(|t| &t.card);
+            if let (Some(Card::Given(ours)), Some(card)) = (ours, phone.card())
+                && Arc::ptr_eq(ours, &card)
+            {
+                phone.card_lost();
+            }
+            return;
+        }
         loop {
             {
                 let mut now = self.now.lock().await;
@@ -201,7 +249,10 @@ pub(crate) async fn keep_watching(whole: Weak<Whole>) {
     else {
         return;
     };
-    let mut watch = Watch::start().inspect_err(|e| tracing::warn!("看不了网络变化：{e}")).ok();
+    // 手机上网络变了界面会说，自己看不了。
+    let phone = whole.upgrade().is_none_or(|w| w.hub.exit.phone.is_some());
+    let start = || Watch::start().inspect_err(|e| tracing::warn!("看不了网络变化：{e}")).ok();
+    let mut watch = if phone { None } else { start() };
     loop {
         let change = async {
             match &mut watch {

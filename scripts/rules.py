@@ -24,6 +24,7 @@ LAYERS = {
     "control": {"run", "import", "hello", "model"},
     "myntra": {"control", "run", "route", "import", "web", "hello", "model"},
     "app": {"myntra", "control", "run", "import", "hello", "model"},
+    "lib": {"myntra", "control", "run", "hello", "model"},
     "tools/hello-check": {"hello"},
 }
 # 只有拨号口能往外建连接。
@@ -37,6 +38,7 @@ ALLOWED = {
     "crates/line/src/hy2/tls.rs": {"deprecated"},
     "crates/system/src/net/linux.rs": {"unsafe_code"},
     "crates/system/src/net/mac.rs": {"unsafe_code"},
+    "lib/src/ffi.rs": {"unsafe_code"},
     "crates/system/src/net/unix.rs": {"unsafe_code"},
     "crates/system/src/net/windows.rs": {"unsafe_code"},
     "crates/system/src/mac_store.rs": {"unsafe_code"},
@@ -64,7 +66,7 @@ for data in (ROOT / "hello").glob("*.toml"):
     versions.add(re.search(r"-(\d+)$", data.stem).group(1))
 number = re.compile(r"\b(" + "|".join(versions) + r")\b|Chrome/\d")
 
-sources = [p for top in ("crates", "app", "tools") for p in (ROOT / top).rglob("*.rs")]
+sources = [p for top in ("crates", "app", "lib", "tools") for p in (ROOT / top).rglob("*.rs")]
 for path in sources:
     name, text = str(path.relative_to(ROOT)), path.read_text()
     lines = text.count("\n")

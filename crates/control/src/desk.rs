@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use hello::Hello;
 use model::{Aim, Draft, FORMAT, How, PlanError, WebSpec};
-use run::{Engine, StartError};
+use run::{Engine, Phone, StartError};
 use tokio::sync::{Mutex as Turn, broadcast};
 
 use crate::logs::Tap;
@@ -120,9 +120,31 @@ impl Desk {
         logs: Tap,
         memory: Option<PathBuf>,
     ) -> Result<Self, DeskError> {
+        Self::with(hello, logs, memory, None).await
+    }
+
+    /// 手机上的：系统那边的事都交给 `phone`。
+    pub async fn on_phone(
+        hello: Arc<Hello>,
+        logs: Tap,
+        phone: Arc<Phone>,
+    ) -> Result<Self, DeskError> {
+        Self::with(hello, logs, None, Some(phone)).await
+    }
+
+    async fn with(
+        hello: Arc<Hello>,
+        logs: Tap,
+        memory: Option<PathBuf>,
+        phone: Option<Arc<Phone>>,
+    ) -> Result<Self, DeskError> {
         let empty = Draft { format: FORMAT, ..Draft::default() };
         let fits = run::fits(&hello);
-        let engine = Engine::start(empty.check()?, hello).await?;
+        let empty = empty.check()?;
+        let engine = match phone {
+            Some(phone) => Engine::on_phone(empty, hello, phone).await?,
+            None => Engine::start(empty, hello).await?,
+        };
         let read = memory.as_ref().and_then(|path| std::fs::read(path).ok());
         // 读不懂就当没选过：没选就是拒绝，不会走错。
         let picks = read.and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default();

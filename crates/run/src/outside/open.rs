@@ -171,6 +171,7 @@ impl Visitors {
             port: to.port,
             called: None,
             from: Some(from),
+            at: None,
             came_by: transport,
             door: self.door.clone(),
             user: seat.name().into(),
