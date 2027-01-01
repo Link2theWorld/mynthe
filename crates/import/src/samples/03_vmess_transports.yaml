@@ -1,0 +1,67 @@
+# VMess：AEAD、padding、authenticated-length、多种 carry，以及 alterId != 0 丢弃
+proxies:
+  - name: VMess-WS-Early
+    type: vmess
+    server: vm1.example
+    port: 443
+    uuid: 22222222-3333-4444-5555-666666666661
+    alterId: 0
+    cipher: auto
+    global-padding: true
+    authenticated-length: true
+    tls: true
+    servername: vm1.example
+    network: ws
+    ws-opts:
+      path: /vm
+      max-early-data: 1024
+      early-data-header-name: Sec-WebSocket-Protocol
+      headers:
+        Host: cdn.vm1.example
+  - name: VMess-HTTP
+    type: vmess
+    server: vm2.example
+    port: 80
+    uuid: 22222222-3333-4444-5555-666666666662
+    alterId: 0
+    cipher: aes-128-gcm
+    network: http
+    http-opts:
+      method: GET
+      path:
+        - /
+        - /video
+      headers:
+        Host:
+          - a.vm2.example
+          - b.vm2.example
+        User-Agent:
+          - CustomAgent
+  - name: VMess-H2
+    type: vmess
+    server: vm3.example
+    port: 443
+    uuid: 22222222-3333-4444-5555-666666666663
+    alterId: 0
+    cipher: chacha20-poly1305
+    tls: true
+    network: h2
+    h2-opts:
+      path: /h2path
+      host:
+        - h2.vm3.example
+  - name: VMess-旧不安全
+    type: vmess
+    server: old.example
+    port: 10086
+    uuid: 22222222-3333-4444-5555-666666666664
+    alterId: 64
+    cipher: auto
+
+proxy-groups:
+  - name: VMess组
+    type: select
+    include-all: true
+
+rules:
+  - MATCH,VMess组

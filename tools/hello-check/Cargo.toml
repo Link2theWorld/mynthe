@@ -1,0 +1,12 @@
+[package]
+name = "hello-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[dependencies]
+boring.workspace = true
+hello.workspace = true
+tokio = { workspace = true, features = ["full"] }

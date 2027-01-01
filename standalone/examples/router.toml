@@ -1,0 +1,55 @@
+# 家里的软路由：手机、电视不用装东西，连上网就走线路。
+# 一般不用自己写：拿订阅转一份（见使用说明），再把最前面这两段 [[take]] 加进去。
+format = 2
+
+[[take]]
+name = "家里"
+kind = "tproxy"
+address = "127.0.0.1:7895"
+[[take]]                       # 家里有 IPv6 时才要
+name = "家里六"
+kind = "tproxy"
+address = "[::1]:7895"
+
+# 网页面板。从家里别的电脑打开要写路由器的地址，口令一定要改。
+[web]
+address = "192.168.1.1:9090"
+token = "换成你自己的口令"
+open = true
+
+# 家里设备问的域名都由核心回答，先给一个假地址，真地址由线路那头去查。
+[names]
+ask = ["境外"]
+for_lines = ["近处"]           # 查线路服务器自己的地址问这台
+[names.fake]
+v4 = "198.18.0.0/16"
+[[names.server]]
+name = "境外"
+address = "https://1.1.1.1/dns-query"
+via = { group = "出口" }
+[[names.server]]
+name = "近处"
+address = "udp://192.168.1.254:53"
+via = "direct"
+
+[[group]]
+name = "出口"
+how = "pick"
+members = [{ line = "线路一" }]
+picked = { line = "线路一" }
+
+[[rule]]
+when = { address = ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"] }
+to = "direct"
+[[rule]]
+when = "always"
+to = { group = "出口" }
+
+[[line]]
+name = "线路一"
+kind = "hy2"
+server = "vpn.example.com"
+port = 443
+[line.settings]
+password = "l6uDkY2to77cCbjJtcJaKFPz"
+sni = "vpn.example.com"

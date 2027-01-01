@@ -1,0 +1,20 @@
+[package]
+name = "stack"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytes.workspace = true
+model.workspace = true
+pool.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "time", "rt", "sync", "macros"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }

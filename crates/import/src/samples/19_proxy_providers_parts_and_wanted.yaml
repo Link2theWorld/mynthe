@@ -1,0 +1,47 @@
+# proxy-providers：http 远程（缺内容进 wanted、传入 parts 后展开并覆写）+ inline + file
+proxies:
+  - name: 本地节点
+    type: ss
+    server: local.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-providers:
+  remote-sub:
+    type: http
+    url: https://sub.example/nodes.yaml
+    interval: 3600
+    filter: "香港|日本"
+    override:
+      additional-prefix: "[远端]"
+      udp: false
+      proxy-name:
+        - pattern: "IPLC-(\\d+)"
+          target: "专线$1"
+  inline-sub:
+    type: inline
+    payload:
+      - name: 内联节点
+        type: trojan
+        server: inline.example
+        port: 443
+        password: "inline-pass"
+  local-file-sub:
+    type: file
+    path: ./nodes.yaml
+
+proxy-groups:
+  - name: 全部
+    type: select
+    proxies: [本地节点]
+    use: [remote-sub, inline-sub, local-file-sub]
+  - name: 仅提供者
+    type: url-test
+    include-all-providers: true
+  - name: 仅内置
+    type: fallback
+    include-all-proxies: true
+
+rules:
+  - MATCH,全部

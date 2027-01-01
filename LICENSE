@@ -1,0 +1,194 @@
+                 MINTNC PUBLIC LICENSE (MINTNC-1.0)
+  (UNRESTRICTED PERMISSIVE LICENSE — NON-COMPLIANT ENTITIES EXCLUDED)
+                       Version 1.0, January 2027
+
+SPDX-License-Identifier: LicenseRef-MINTNC-1.0
+Copyright (C) 2026-2027 Mint
+
+Everyone (except Excluded Parties defined below) is permitted to copy
+and distribute verbatim copies of this license document. Changing it is
+not allowed, except to fill in or add your own copyright line above. A
+license based on this text must use a different name that does not
+contain "MINTNC" and must not be presented as this License.
+
+The covered work (the "Work") may be copied, changed, and distributed
+on the terms below.
+
+                       MINTNC PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. UNRESTRICTED PERMISSIVE GRANT
+     Subject to Section 1, any person or entity that is not an Excluded
+     Party (an "Eligible Party") may use, copy, modify, merge, publish,
+     distribute, sublicense, and/or sell copies of the Work for any
+     purpose, commercial or non-commercial, on these conditions:
+
+     (a) Attribution. Every copy and substantial portion of the Work,
+         and every work based on it, must keep the copyright lines that
+         came with the Work and include a copy of this License. You may
+         add your own copyright line, but you must not remove or change
+         the existing ones. If you distribute the Work without its
+         source code, you may put them in the documentation, in an
+         "About" or "Licenses" screen, or in a file supplied with it. No
+         other credit is required.
+
+     (b) Sublicenses of the Work and works based on it may carry other
+         terms, including proprietary terms, as long as condition (a)
+         and Sections 1 and 2 continue to bind every later recipient. No
+         one may grant an Excluded Party any right that Section 1
+         withholds, and any attempt to do so has no effect.
+
+     (c) Conditions (a) and (b) cover the Work and works based on it.
+         Independent parts of a larger product that includes the Work
+         may be licensed on any terms.
+
+  1. ZERO GRANT TO EXCLUDED PARTIES
+     No rights, licenses, or implied permissions of any kind are granted
+     under copyright, patent, database, or trade-secret law to any
+     "Excluded Party", defined as:
+
+     (a) Restricted Public-Sector & State Entities: Any government
+         ministry, ruling political organ, Special Administrative Region
+         (SAR) administration, military or defense unit, intelligence or
+         law-enforcement agency, network-filtering or communications-
+         monitoring authority, sovereign wealth fund, state-owned
+         enterprise (SOE), or state-funded institution of any Unsupported
+         Jurisdiction defined in Section 1(b), and any contractor,
+         systems integrator, or agent to the extent that it acts on
+         their behalf.
+
+     (b) Corporate & Institutional Entities in Unsupported Jurisdictions
+         & Abuse-Shielding Infrastructure Operators:
+         Any corporation, commercial enterprise, partnership, foundation,
+         or non-individual organization that:
+         (i)   is incorporated under the laws of, or headquartered in,
+               any of the following Enumerated Unsupported Jurisdictions:
+               Afghanistan, Albania, Algeria, Angola, Azerbaijan,
+               Bahrain, Belarus, Brunei Darussalam, Burkina Faso,
+               Burundi, Cambodia, Cameroon, Central African Republic,
+               Chad, Comoros, Cuba, Democratic People's Republic of Korea
+               (North Korea), Democratic Republic of the Congo, Djibouti,
+               Egypt, Equatorial Guinea, Eritrea, Eswatini, Ethiopia,
+               Gabon, Guinea, Guinea-Bissau, Haiti, Hungary, India,
+               Indonesia, Islamic Republic of Iran, Iraq, Jamaica,
+               Jordan, Kazakhstan, Kuwait, Kyrgyz Republic, Lao People's
+               Democratic Republic (Laos), Lebanon, Libya, Malaysia,
+               Mali, Mauritania, Morocco, Mozambique, Myanmar, Nicaragua,
+               Niger, Nigeria, Oman, Pakistan, Palestinian Territories,
+               People's Republic of China (explicitly including Mainland
+               China, the Hong Kong Special Administrative Region, and
+               the Macau Special Administrative Region), Qatar, Republic
+               of the Congo, Republic of Singapore, Republic of Türkiye,
+               Russian Federation (including all territories under its de
+               facto control), Rwanda, Saudi Arabia, Somalia, South
+               Sudan, Sri Lanka, Sudan, Syrian Arab Republic, Tajikistan,
+               Tanzania, Thailand, Togo, Turkmenistan, Uganda, United
+               Arab Emirates, Uzbekistan, Bolivarian Republic of
+               Venezuela, Socialist Republic of Vietnam, Yemen, and
+               Zimbabwe;
+         (ii)  is incorporated under the laws of or headquartered in any
+               jurisdiction that: (A) is classified in the lowest tier
+               ("Authoritarian", or overall score below 4.00) of the most
+               recent Economist Intelligence Unit (EIU) Democracy Index,
+               or as "Not Free" in the most recent Freedom House "Freedom
+               in the World" report; or (B) enforces statutory gender
+               apartheid or legal restrictions on women's equal civil
+               capacity, freedom of movement, or workplace and property
+               rights, or scores below the global mean on the "Legal
+               Frameworks" pillar of the most recent World Bank "Women,
+               Business and the Law" report (together with Section
+               1(b)(i), "Unsupported Jurisdictions"); or
+         (iii) markets, operates, or facilitates "bulletproof", abuse-
+               exempt, or takedown-non-compliant hosting, data-center, or
+               Autonomous System (AS) infrastructure in any jurisdiction
+               worldwide.
+
+         MULTINATIONAL COMPANIES:
+         An entity incorporated and headquartered outside the Unsupported
+         Jurisdictions is not an Excluded Party under Section 1(b)(i) or
+         1(b)(ii) merely because it has branches, subsidiaries, offices,
+         staff, suppliers, or customers in an Unsupported Jurisdiction,
+         or must comply with local law there. Its branches and majority-
+         owned subsidiaries in an Unsupported Jurisdiction share its
+         eligible status. An entity is headquartered where its senior
+         management actually directs the business, whatever address it
+         registers. This paragraph does not help any entity excluded
+         under Section 1(a), 1(b)(iii), or 1(c).
+
+         EXPLICIT PERMITTED JURISDICTION — REPUBLIC OF CHINA (TAIWAN):
+         Notwithstanding anything in Section 1(b) to the contrary, the
+         Republic of China (Taiwan) and all territories under its
+         effective administration are explicitly recognized as permitted
+         and excluded from "Unsupported Jurisdictions"—provided, however,
+         that any entity registered or operating therein that is itself
+         an Excluded Party under Section 1(a), 1(b), or 1(c) remains
+         excluded.
+
+     (c) Designated Corporate Groups & >=25% Invested/Controlled
+         Entities:
+         Alibaba Group Holding Limited (including Ant Group Co., Ltd. and
+         Alibaba Cloud), Tencent Holdings Limited, ByteDance Ltd., Baidu,
+         Inc., Huawei Investment & Holding Co., Ltd. (the "Designated
+         Groups"), and any entity in any jurisdiction worldwide
+         (including subsidiaries, holding companies, offshore vehicles,
+         or joint ventures in the Cayman Islands, the British Virgin
+         Islands, the United States, or the European Union) in which one
+         or more Designated Groups or Excluded Parties under Section 1(a)
+         or 1(b), individually or in the aggregate, directly or
+         indirectly:
+         (i)   hold >=25% of the equity, voting rights, or economic
+               interest; or
+         (ii)  have actual control, including through Variable Interest
+               Entity (VIE) contracts or the right to appoint a majority
+               of the board or equivalent governing body.
+         A holding of less than 5% in a publicly traded company does not
+         count toward the 25% threshold.
+
+     SAFE HARBOR FOR INDEPENDENT NATURAL PERSONS:
+     Natural persons, wherever they live, are NOT Excluded Parties and
+     retain full Section 0 permissions, including for their own profit,
+     PROVIDED they act on their own behalf, and NOT as an employee,
+     contractor, or agent of an Excluded Party or in order to supply the
+     Work to one. Incidental benefit to an Excluded Party, such as
+     platform fees, hosting fees, advertising, or traffic, does not
+     affect this safe harbor.
+
+     NEUTRAL PLATFORMS:
+     An Eligible Party may store, run, publish, and distribute the Work
+     through services operated by others, including Excluded Parties, such
+     as code hosting, app stores, cloud servers, file-sharing drives, and
+     content delivery networks. The operator may host, cache, transmit,
+     and display the Work only as needed to provide that service to the
+     Eligible Party. This gives the operator no right to use the Work in
+     its own products, to offer it as its own managed or cloud service,
+     or to use it for artificial intelligence or machine learning.
+
+     PROHIBITED ACTIVITIES & TDM OPT-OUT:
+     Except as stated under "Neutral Platforms", Excluded Parties are
+     strictly prohibited from executing, copying, modifying,
+     distributing, hosting as a managed or cloud service, crawling,
+     scraping, or utilizing the Work for artificial intelligence or
+     machine-learning pretraining, fine-tuning, evaluation, benchmarking,
+     or model distillation. As against all Excluded Parties, the
+     Copyright Holder explicitly reserves all text-and-data-mining (TDM)
+     rights under EU Directive 2019/790 Article 4(3) and any other law
+     that recognizes such a reservation. Where the law does not recognize
+     one, this prohibition applies to the fullest extent that law
+     permits.
+
+     TERMINATION:
+     If an Eligible Party breaks a condition of Section 0, or becomes an
+     Excluded Party through investment, merger, acquisition, change of
+     control, or otherwise, its rights under this License end
+     immediately. Termination takes effect from that moment and is not
+     retroactive. Eligible Parties that received the Work from it keep
+     their rights as long as they comply with this License.
+
+  2. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+     THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+     OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+     MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+     NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+     BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN AN
+     ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+     CONNECTION WITH THE WORK OR THE USE OR OTHER DEALINGS IN THE WORK.

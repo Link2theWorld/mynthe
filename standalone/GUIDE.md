@@ -1,0 +1,116 @@
+# Setup guide
+
+**English** | [普通话](GUIDE_zh.md)
+
+One program does three jobs: it accepts connections from your own devices on a server, works as a router at home, and joins several devices into one private network. All three are written in the same plan file. Use one of them or all of them.
+
+The files in `examples/` are tested automatically. Copy one, then replace the keys and addresses.
+
+**Remember one thing:** Mynthe refuses every destination your plan does not mention. It never changes to a direct connection by itself. When something does not connect, first check whether the plan covers it.
+
+## Install
+
+You need 64-bit Debian 13. Run these in the unpacked folder:
+
+```bash
+install -m 755 mynthe /usr/local/bin/mynthe
+mkdir -p /etc/mynthe
+install -m 644 mynthe.service /etc/systemd/system/
+```
+
+Mynthe does not run as root. Create a user for it, and let only that user read `/etc/mynthe/`, because the plan and certificates there contain passwords and private keys:
+
+```bash
+useradd --system --no-create-home --shell /usr/sbin/nologin mynthe
+chown -R root:mynthe /etc/mynthe && chmod -R u=rwX,g=rX,o= /etc/mynthe
+```
+
+Save your plan as `/etc/mynthe/plan.toml`, then start it:
+
+```bash
+systemctl daemon-reload
+systemctl enable --now mynthe
+```
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `mynthe check plan.toml` | Checks the plan without starting |
+| `mynthe run plan.toml` | Runs it |
+| `mynthe keys` | Prints new keys of every kind and does not save them |
+| `mynthe convert config.yaml folder` | Turns a Clash configuration into a plan |
+| `journalctl -u mynthe -n 50` | Shows recent log lines, which never contain sites or addresses |
+
+After you change the plan, run `systemctl restart mynthe`. It takes about a second. The plan is checked first. If it has a mistake, Mynthe does not start and the log says where the mistake is.
+
+## As a server
+
+Start from `examples/server.toml`. It has four entries. Delete the ones you do not need.
+
+| Protocol | When to use it | What you need |
+|---|---|---|
+| VLESS with REALITY | Everyday use | A website with TLS 1.3 to stand in front. No domain or certificate |
+| Hysteria 2 | Lines that lose packets | A domain, a certificate, and an open UDP port |
+| NaiveProxy | Standard HTTP/2 | A domain and a certificate |
+| Shadowsocks 2022 | Between two servers | Nothing |
+
+- Anyone who has not signed in sees the website you wrote in `cover`.
+- VLESS or NaiveProxy can share a port number with Hysteria 2, because one uses TCP and the other UDP.
+- Renewed certificates are picked up within a minute, without a restart. If the new one cannot be read, the old one stays in use.
+- Give each person their own line in `users`. Delete the line to remove them. Each person can have 1,024 connections at a time; change that with `connections`.
+- Visitors cannot reach the server itself or its local network. Write `allow_private = true` to allow it.
+- `[send] all = "direct"` lets visitors go out from this machine. To split traffic, leave it out and write `[[rule]]` instead. Rules can match the person (`entry_user`) and the entry they used (`entry`).
+
+Open the ports in your firewall, UDP for Hysteria 2.
+
+## As a router
+
+Phones and TVs at home need no software. **If Mynthe stops or crashes, they lose the connection. They do not go direct.**
+
+1. Turn your configuration into a plan: `mynthe convert config.yaml /etc/mynthe`
+2. Copy the two `[[take]]` sections from the top of `examples/router.toml` into it. Add `[web]` if you want a dashboard.
+3. Install the firewall rules:
+
+   ```bash
+   install -D -m 755 router.sh /usr/local/lib/mynthe/router.sh
+   install -m 644 mynthe-router.service /etc/systemd/system/
+   ```
+
+   In `mynthe-router.service`, replace `LAN=lan0` with the network card your home devices use. Separate several with spaces.
+
+4. Start both services: `systemctl enable --now mynthe-router mynthe`
+
+The rules live in a table of their own and change nothing else in your firewall. `router.sh show` prints the counters and `router.sh off` removes everything. Programs on the router itself, such as system updates, do not go through Mynthe. `ping` from home devices does not work, because Mynthe does not carry it.
+
+## Mesh
+
+Your devices reach each other as if they were on one local network. They connect directly when they can. Otherwise a meeting point relays the traffic, and **the meeting point cannot read it**.
+
+1. Run `mynthe keys` on each device. Keep the private key there and give the public key to the others.
+2. On the device with a fixed public address, start from `examples/mesh-hub.toml` and open its UDP port. You can have up to two of these.
+3. On the other devices, start from `examples/mesh-home.toml`. In the section for the meeting point, write its `endpoint` and `host = true`.
+
+- Each device lists the devices it knows. Others cannot connect, and the meeting point cannot add new ones.
+- Other devices cannot connect to this one until `open` says which port and for whom.
+- `share` lets the others reach the local network behind this device, for example a camera at home.
+
+## Dashboard
+
+```toml
+[web]
+address = "127.0.0.1:9090"
+token = "choose-your-own"
+```
+
+This turns on the web interface. Dashboards made for Clash, such as yacd and zashboard, use this address and token to show connections, switch lines, test speed and show the log. The token is required. To open it from another computer, write this machine's address instead and add `open = true`. If the dashboard page is on another site, add that site to `pages = ["https://…"]`.
+
+`/mesh` shows which mesh devices can be reached now.
+
+## When something is wrong
+
+- **It does not start.** Run `mynthe check`. If a port cannot be opened, another program is using it, or the port is below 1024 and Mynthe has no permission for it. The included service file grants that permission.
+- **It connects, but nothing opens.** The plan does not say where connections may go. On a server, write `[send] all = "direct"`.
+- **Only Hysteria 2 fails.** The firewall is probably blocking UDP.
+- **REALITY fails.** The clocks on both sides must agree within a minute, and `names`, `ids` and the public key must match the client.
+- **Mesh devices stopped connecting directly after a clock change.** If a clock was set back, they use the meeting point until it catches up.

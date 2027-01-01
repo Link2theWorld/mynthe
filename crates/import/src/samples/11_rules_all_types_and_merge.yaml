@@ -1,0 +1,51 @@
+# 全种类 Clash 规则 + 相邻合并 + no-resolve 区分不合并
+proxies:
+  - name: 主线
+    type: ss
+    server: main.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 代理
+    type: select
+    proxies: [主线, DIRECT]
+
+rules:
+  - DOMAIN,a.example,代理
+  - DOMAIN,b.example,代理
+  - DOMAIN-SUFFIX,s1.example,DIRECT
+  - DOMAIN-SUFFIX,.s2.example,DIRECT
+  - DOMAIN-KEYWORD,kw1,代理
+  - DOMAIN-KEYWORD,kw2,代理
+  - DOMAIN-WILDCARD,*.wild.example,代理
+  - DOMAIN-REGEX,^api\..*\.example$,代理
+  - GEOSITE,cn,DIRECT
+  - GEOSITE,private,DIRECT
+  - IP-CIDR,192.0.2.0/24,DIRECT
+  - IP-CIDR,198.51.100.0/24,DIRECT
+  - IP-CIDR,203.0.113.0/24,DIRECT,no-resolve
+  - IP-CIDR6,2001:db8::/32,DIRECT,no-resolve
+  - IP-SUFFIX,0.0.0.8/8,代理,no-resolve
+  - GEOIP,CN,DIRECT
+  - GEOIP,LAN,DIRECT,no-resolve
+  - IP-ASN,64512,代理
+  - SRC-IP-CIDR,10.0.0.0/8,DIRECT
+  - SRC-IP-SUFFIX,0.0.0.5/8,DIRECT
+  - SRC-GEOIP,CN,DIRECT
+  - SRC-IP-ASN,64513,DIRECT
+  - SRC-PORT,1000-2000/3000,DIRECT
+  - DST-PORT,80/443/8000-8080,代理
+  - IN-PORT,7890,代理
+  - IN-NAME,mixed-in,代理
+  - IN-USER,alice/bob,代理
+  - IN-TYPE,SOCKS5/HTTP/TUN,代理
+  - PROCESS-NAME,curl,DIRECT
+  - PROCESS-PATH,/usr/bin/curl,DIRECT
+  - PROCESS-NAME-REGEX,(?i)demo,代理
+  - PROCESS-PATH-REGEX,^/opt/.*,代理
+  - UID,1000,DIRECT
+  - NETWORK,UDP,REJECT
+  - IP-CIDR,10.1.0.0/16,DIRECT,src
+  - MATCH,代理

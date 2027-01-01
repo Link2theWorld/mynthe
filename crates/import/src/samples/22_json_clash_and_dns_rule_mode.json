@@ -1,0 +1,33 @@
+{
+  "mode": "rule",
+  "proxies": [
+    {
+      "name": "JSON-SS",
+      "type": "ss",
+      "server": "json.example",
+      "port": "8388",
+      "cipher": "2022-blake3-chacha20-poly1305",
+      "password": "dGVzdGtleTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDEyMzQ=",
+      "udp": false
+    }
+  ],
+  "proxy-groups": [
+    {
+      "name": "主选",
+      "type": "select",
+      "proxies": ["JSON-SS", "DIRECT"]
+    }
+  ],
+  "dns": {
+    "enable": true,
+    "enhanced-mode": "fake-ip",
+    "fake-ip-filter-mode": "rule",
+    "fake-ip-filter": [
+      "DOMAIN-SUFFIX,lan.example,real-ip",
+      "GEOSITE,cn,real-ip",
+      "MATCH,fake-ip"
+    ],
+    "nameserver": ["223.5.5.5"]
+  },
+  "rules": ["MATCH,主选"]
+}

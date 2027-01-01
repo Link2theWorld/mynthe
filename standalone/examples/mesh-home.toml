@@ -1,0 +1,25 @@
+# 组网里在家的那一台：把家里的局域网也给自己别的设备用。
+format = 2
+
+[mesh]
+name = "组网"
+key = "ICs1mKNNyAZ3H0Zdl5t1GEKrp1VxqCVrAdNDC2VbzGc="
+address = ["10.66.0.2"]
+share = ["192.168.1.0/24"]
+open = [{ ports = 22, only = ["笔记本"] }]              # 只许笔记本登录这台
+
+[[mesh.peer]]
+name = "会合点"
+public = "eKRzsd3IkuKQqPRcNSYMz1kCsnTbBfRTx21NVKRZSBI="
+address = ["10.66.0.1/32"]
+endpoint = "vpn.example.com:51820"
+host = true
+[[mesh.peer]]
+name = "笔记本"
+public = "fRtl+bIPSDVDa5mnI4NGbzu29M5yr2WCcgmmTvLqgjs="
+address = ["10.66.0.3/32"]
+
+# 这台机器上的程序从这个口子去组网里的地址；别的地方照常，没写到的拒绝。
+[[listen]]
+name = "本机"
+address = "127.0.0.1:7890"

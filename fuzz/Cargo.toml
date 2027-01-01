@@ -1,0 +1,41 @@
+# 乱数据测试，单独一个工作区，不影响主程序的零件名单。用法见 scripts/fuzz.sh。
+[package]
+name = "mynthe-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+line = { path = "../crates/line" }
+hello = { path = "../crates/hello" }
+intake = { path = "../crates/intake" }
+model = { path = "../crates/model" }
+names = { path = "../crates/names" }
+route = { path = "../crates/route" }
+web = { path = "../crates/web" }
+system = { path = "../crates/system" }
+stack = { path = "../crates/stack" }
+import = { path = "../crates/import" }
+control = { path = "../crates/control" }
+myntra = { path = "../crates/myntra" }
+peek = { path = "../crates/peek" }
+serve = { path = "../crates/serve" }
+mesh = { path = "../crates/mesh" }
+
+[[bin]]
+name = "any"
+path = "fuzz_targets/any.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true

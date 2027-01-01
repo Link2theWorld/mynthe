@@ -1,0 +1,47 @@
+# Trojan 与证书核对策略：指纹优先、无指纹有域名严格核对并提示、裸 IP 无指纹丢弃
+proxies:
+  - name: Trojan-指纹固定
+    type: trojan
+    server: 198.51.100.10
+    port: 443
+    password: "pass-pin"
+    skip-cert-verify: true
+    fingerprint: "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+  - name: Trojan-不核对改严格
+    type: trojan
+    server: tr1.example
+    port: 443
+    password: "pass-strict"
+    sni: sni.tr1.example
+    skip-cert-verify: true
+    alpn:
+      - h2
+      - http/1.1
+    network: ws
+    ws-opts:
+      path: /trojan-ws
+      headers:
+        Host: ws.tr1.example
+  - name: Trojan-IP无域名无指纹丢弃
+    type: trojan
+    server: 198.51.100.11
+    port: 443
+    password: "pass-drop"
+    skip-cert-verify: true
+  - name: Trojan-Go内层SS丢弃
+    type: trojan
+    server: tr2.example
+    port: 443
+    password: "pass-ss"
+    ss-opts:
+      enabled: true
+      method: aes-128-gcm
+      password: "inner"
+
+proxy-groups:
+  - name: Trojan组
+    type: select
+    include-all: true
+
+rules:
+  - MATCH,Trojan组

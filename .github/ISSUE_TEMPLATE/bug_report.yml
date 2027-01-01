@@ -1,0 +1,58 @@
+name: Bug report / 问题反馈
+description: Mynthe fails, crashes or does not connect / Mynthe 出错、闪退或连不上
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Chinese are both fine. 中文、英文都行。
+
+        This page is public: leave out subscription links, server addresses, passwords and keys.
+        这个页面是公开的，不要贴订阅链接、服务器地址、密码和密钥。
+  - type: input
+    id: version
+    attributes:
+      label: Version / 版本
+      description: The version in the name of the file you downloaded, or the commit you built. / 下载的文件名里的版本号，自己编译的写提交号。
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: System / 系统
+      options: [Linux, macOS, Windows, Other / 其他]
+    validations:
+      required: true
+  - type: dropdown
+    id: role
+    attributes:
+      label: How you use it / 用来做什么
+      options:
+        - Connecting out / 连出去
+        - As a server / 当服务器
+        - As a router / 当软路由
+        - Mesh / 组网
+        - Inside Myntra / 在 Myntra 里用
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / 发生了什么
+      description: What you did, what you saw and what you expected. Paste error messages word for word. / 你做了什么，看到了什么，本来应该怎样。有报错就贴原文。
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: The part of the plan that matters / 有关的那一段计划
+      description: Optional. Replace addresses, names and passwords with made-up ones. / 可选。地址、名字、密码先换成假的。
+      render: toml
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Check / 确认
+      options:
+        - label: I left out subscription links, server addresses, passwords and keys. / 我没有贴订阅链接、服务器地址、密码和密钥。
+          required: true

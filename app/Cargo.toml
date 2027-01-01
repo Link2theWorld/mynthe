@@ -1,0 +1,34 @@
+[package]
+name = "mynthe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# 独立版：能当服务器用。Myntra 里带的桌面版不开。
+standalone = ["control/server"]
+
+[dependencies]
+run.workspace = true
+control.workspace = true
+myntra.workspace = true
+hello.workspace = true
+import.workspace = true
+model.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "signal", "macros"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zeroize.workspace = true
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+
+[dev-dependencies]
+spare.workspace = true

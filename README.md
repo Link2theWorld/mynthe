@@ -1,0 +1,112 @@
+# Mynthe
+
+**English** | [普通话](README_zh.md)
+
+[![Check](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml/badge.svg)](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml) [![Release](https://img.shields.io/github/v/release/Link2theWorld/mynthe)](https://github.com/Link2theWorld/mynthe/releases) [![License: MINTNC-1.0](https://img.shields.io/badge/License-MINTNC--1.0-10b981.svg)](./LICENSE)
+
+Mynthe is a network proxy core written in Rust. It sends each connection where your rules say, and refuses whatever no rule covers. One program works as a client, a server, a home router and a WireGuard mesh, and it can start from the Clash configuration you already have.
+
+[Website](https://link2theworld.github.io/mynthe/) | [Download](https://github.com/Link2theWorld/mynthe/releases) | [Discussions](https://github.com/Link2theWorld/mynthe/discussions)
+
+## Quick start
+
+1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it.
+2. Turn a Clash configuration into a Mynthe plan. The rule sets it needs are saved next to it.
+
+   ```bash
+   ./mynthe convert config.yaml plan
+   ```
+
+3. Run it.
+
+   ```bash
+   ./mynthe run plan/plan.toml
+   ```
+
+Lines and rules that Mynthe does not support are skipped, and `convert` names each one.
+
+A plan is a short TOML file. This one sends one site through your server, your home network directly, and refuses everything else:
+
+```toml
+format = 2
+
+[[listen]]
+name = "local"
+address = "127.0.0.1:7890"
+
+[[rule]]
+when = { address = ["192.168.0.0/16"] }
+to = "direct"
+
+[[rule]]
+when = { suffix = ["example.com"] }
+to = { line = "server" }
+
+[[line]]
+name = "server"
+kind = "hy2"
+server = "vpn.example.com"
+port = 443
+[line.settings]
+password = "your-password"
+sni = "vpn.example.com"
+```
+
+## What it speaks
+
+| Protocol | Connects out | Accepts users |
+|---|---|---|
+| VLESS with REALITY | Yes | Yes |
+| Hysteria 2 | Yes | Yes |
+| NaiveProxy | Yes | Yes |
+| Shadowsocks 2022 | Yes | Yes |
+| Shadowsocks with older ciphers | Yes | No |
+| VMess, Trojan, WireGuard, [2Simple](https://github.com/Link2theWorld/2simple) | Yes | No |
+
+Programs reach it through HTTP, SOCKS5, a virtual network card or, on Linux, transparent proxy. Rules can match domains, addresses, countries, programs, ports and rule sets. Dashboards made for Clash, such as yacd and zashboard, can connect to it.
+
+## More
+
+<details>
+<summary><b>Run it as a server, a router or a mesh</b></summary>
+
+The Linux download contains working examples for each: `server.toml`, `router.toml`, `mesh-hub.toml` and `mesh-home.toml`. The [setup guide](standalone/GUIDE.md) explains them, and Debian 13 is the tested system.
+
+- **Server.** Visitors cannot reach the server itself or its local network unless you allow it.
+- **Router.** Phones and TVs need no software. If Mynthe stops, they lose the connection instead of going direct.
+- **Mesh.** Devices connect to each other directly when they can. Otherwise your own server relays the traffic and cannot read it.
+
+</details>
+
+<details>
+<summary><b>Build it yourself</b></summary>
+
+You need Rust 1.99, CMake and libclang, and on Windows also NASM.
+
+```bash
+cargo build --release --locked -p mynthe --features standalone
+```
+
+Leave out `--features standalone` for a smaller program without the server and mesh parts.
+
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
+
+- This is the first public release. Nobody outside the project has audited it.
+- Taking over all traffic with the virtual network card is tested on Linux. On Windows and macOS it has not been tested on real machines yet.
+- Router mode does not carry `ping`.
+- TUIC, AnyTLS, SSR, Snell, the shadow-tls plugin and HTTPS interception are not supported.
+
+</details>
+
+## Help and bugs
+
+Ask questions and suggest features in [Discussions](https://github.com/Link2theWorld/mynthe/discussions). Report errors with the [bug form](https://github.com/Link2theWorld/mynthe/issues/new?template=bug_report.yml) and vulnerabilities [in private](https://github.com/Link2theWorld/mynthe/security/advisories/new).
+
+## License
+
+Mynthe is released under [MINTNC-1.0](LICENSE). The source is public, but this is not an open source license: people and eligible companies may use, change and sell it, and the state bodies and companies listed in the license may not. [About the license](https://link2theworld.github.io/mintnc/)
+
+The parts it is built from keep their own licenses, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

@@ -1,0 +1,35 @@
+# DNS respect-rules 跟随 MATCH + quic/dhcp/h3 剔除与清空提示 + 仅一处 ipv6 为真不启用 ipv6
+ipv6: true
+proxies:
+  - name: 节点
+    type: ss
+    server: r-dns.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 出口组
+    type: select
+    proxies: [节点]
+
+dns:
+  enable: true
+  ipv6: false
+  respect-rules: true
+  prefer-h3: true
+  default-nameserver:
+    - 223.5.5.5
+    - https://not-an-ip.example/dns-query
+  nameserver:
+    - https://ok.dns.example/dns-query
+    - quic://q.dns.example:853
+    - https://h3.dns.example/dns-query#h3=true
+  direct-nameserver:
+    - dhcp://en0
+  fallback:
+    - quic://only-quic.example
+    - https://bad-h3.example/dns-query#出口组&h3=true
+
+rules:
+  - MATCH,出口组

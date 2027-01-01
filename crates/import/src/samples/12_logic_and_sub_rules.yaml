@@ -1,0 +1,32 @@
+# 逻辑组合规则（AND / OR / NOT）与 SUB-RULE 展开
+proxies:
+  - name: 节点
+    type: ss
+    server: node.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 代理
+    type: select
+    proxies: [节点, DIRECT]
+
+sub-rules:
+  tcp-branch:
+    - DOMAIN-SUFFIX,work.example,代理
+    - IP-CIDR,198.51.100.0/24,DIRECT
+    - MATCH,DIRECT
+  loop-a:
+    - SUB-RULE,(NETWORK,tcp),loop-b
+  loop-b:
+    - SUB-RULE,(NETWORK,tcp),loop-a
+
+rules:
+  - AND,((DOMAIN-SUFFIX,video.example),(DST-PORT,443),(NETWORK,UDP)),REJECT
+  - OR,((GEOIP,CN),(IP-CIDR,10.0.0.0/8,no-resolve)),DIRECT
+  - NOT,((DOMAIN,local.example)),代理
+  - SUB-RULE,(NETWORK,tcp),tcp-branch
+  - SUB-RULE,(NETWORK,udp),missing-sub
+  - SUB-RULE,(NETWORK,tcp),loop-a
+  - MATCH,代理

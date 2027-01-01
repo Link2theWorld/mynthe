@@ -1,0 +1,119 @@
+//! 换计划、选线路：该断的断，不该断的一条都不断。
+
+use std::time::Duration;
+
+use model::Aim;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+use super::rig::*;
+use crate::view::PickError;
+
+const FAR: &str = "192.0.2.1:1";
+
+fn by(line: &str) -> String {
+    format!("[send]\nall = {{line=\"{line}\"}}")
+}
+
+fn line(name: &str) -> Aim {
+    Aim::Line(name.into())
+}
+
+async fn works(conn: &mut TcpStream) -> bool {
+    conn.write_all(b"ping").await.is_ok() && conn.read_exact(&mut [0; 4]).await.is_ok()
+}
+
+async fn is_cut(conn: &mut TcpStream) -> bool {
+    let read = timeout(Duration::from_secs(2), conn.read(&mut [0; 1])).await;
+    matches!(read, Ok(Ok(0) | Err(_)))
+}
+
+#[tokio::test]
+async fn only_what_changed_is_cut() {
+    let (engine, _) = engine(&by("通")).await;
+    let address = gate(&engine);
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    // 去向没变：接着用。口子也还是那一个。
+    engine.apply(plan(&by("通"))).await.unwrap();
+    assert!(works(&mut conn).await);
+    assert_eq!(gate(&engine), address);
+    // 换了一条线路：断开，再连就走新的。
+    engine.apply(plan(&by("二"))).await.unwrap();
+    assert!(is_cut(&mut conn).await);
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    assert!(works(&mut conn).await);
+    // 改成什么都没写：一律拒绝，旧的也断开。
+    engine.apply(plan("")).await.unwrap();
+    assert!(is_cut(&mut conn).await);
+    assert_ne!(ask(&engine, 1, FAR.parse().unwrap()).await.1[1], 0);
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn a_bad_plan_changes_nothing() {
+    let (engine, _) = engine(&by("通")).await;
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    let bad_line = "\n[[line]]\nname=\"坏\"\nkind=\"没有这种\"\nserver=\"a\"\nport=1";
+    // 本机没有这个地址，口子开不了。
+    let bad_gate = "\n[[listen]]\naddress=\"192.0.2.9:1\"\nopen=true";
+    for bad in [bad_line, bad_gate] {
+        assert!(engine.apply(plan(&(by("二") + bad))).await.is_err());
+        assert!(works(&mut conn).await);
+        let (mut again, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+        assert!(works(&mut again).await);
+        assert_eq!(engine.flows()[0].way, engine.flows()[1].way);
+    }
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn picking_another_line_moves_everything() {
+    let group = "[send]\nall = {group=\"组\"}\n[[group]]\nname=\"组\"\nhow=\"pick\"\n\
+                 picked={line=\"通\"}\nmembers=[{line=\"通\"}, {line=\"二\"}]";
+    let (engine, _) = engine(group).await;
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    assert_eq!(engine.groups()[0].now, Some(line("通")));
+    // 选同一条不断开，选别的才断开。
+    engine.pick("组", &line("通")).await.unwrap();
+    assert!(works(&mut conn).await);
+    engine.pick("组", &line("二")).await.unwrap();
+    assert!(is_cut(&mut conn).await);
+    assert_eq!(engine.groups()[0].now, Some(line("二")));
+    // 不在组里的、没有的，都不能选。
+    assert_eq!(engine.pick("组", &line("断")).await, Err(PickError::NoMember));
+    assert_eq!(engine.pick("组", &Aim::Direct).await, Err(PickError::NoMember));
+    assert_eq!(engine.pick("别的", &line("二")).await, Err(PickError::NoGroup));
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn switching_between_rules_and_one_place() {
+    use model::Send;
+    let (engine, _) = engine("[[rule]]\nwhen=\"always\"\nto={line=\"通\"}").await;
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    assert!(works(&mut conn).await);
+    // 换了分法，但还是这条线路：不断开。
+    engine.set_send(&Send::All(line("通"))).await.unwrap();
+    assert!(works(&mut conn).await);
+    engine.set_send(&Send::All(line("二"))).await.unwrap();
+    assert!(is_cut(&mut conn).await);
+    assert_eq!(engine.send(), Send::All(line("二")));
+    assert_eq!(engine.set_send(&Send::All(line("没有"))).await, Err(PickError::NoGroup));
+    engine.set_send(&Send::Rules).await.unwrap();
+    let flow = ask(&engine, 1, FAR.parse().unwrap()).await;
+    assert_eq!((flow.1[1], engine.flows()[0].rule), (0, Some(0)));
+    engine.stop().await;
+}
+
+#[tokio::test]
+async fn one_connection_can_be_closed() {
+    let (engine, _) = engine(&by("通")).await;
+    let (mut a, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    let (mut b, _) = ask(&engine, 1, "192.0.2.1:2".parse().unwrap()).await;
+    let first = engine.flows().into_iter().find(|f| f.seen().port == 1).unwrap();
+    assert!(engine.close_flow(first.id));
+    assert!(is_cut(&mut a).await && works(&mut b).await);
+    drop(b);
+    engine.stop().await;
+}

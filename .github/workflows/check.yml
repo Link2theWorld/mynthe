@@ -1,0 +1,73 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: 1.99.0
+jobs:
+  rules:
+    name: Format, licenses and lints
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal -c clippy -c rustfmt && rustup default $RUST_TOOLCHAIN
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libclang-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - run: cargo fmt --all --check
+      - run: python3 scripts/rules.py
+      - run: python3 scripts/licenses.py --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked --features mynthe/standalone -- -D warnings
+
+  test:
+    name: Test on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, xray: linux-64.zip, hysteria: linux-amd64 }
+          - { name: macOS, os: macos-latest, xray: macos-arm64-v8a.zip, hysteria: darwin-arm64 }
+          - { name: Windows, os: windows-2025, xray: windows-64.zip, hysteria: windows-amd64.exe, exe: .exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal && rustup default $RUST_TOOLCHAIN
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libclang-dev
+      - if: runner.os == 'Windows'
+        run: choco install nasm -y --no-progress && echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --workspace --tests --locked --features mynthe/standalone
+      - name: Get the official programs the tests run against
+        env:
+          GH_TOKEN: ${{ github.token }}
+          XRAY: v26.12.31
+          HYSTERIA: app/v2.14.1
+          EXE: ${{ matrix.exe }}
+        run: |
+          mkdir -p .tools/bin .tools/get && cd .tools/get
+          gh release download "$XRAY" -R XTLS/Xray-core -p 'Xray-${{ matrix.xray }}' -p 'Xray-${{ matrix.xray }}.dgst'
+          want=$(sed -n 's/^SHA2-256= *//p' *.dgst); got=$(openssl dgst -sha256 -r Xray-*.zip | cut -d' ' -f1); test "$want" = "$got"
+          unzip -q -o Xray-*.zip "xray$EXE" -d ../bin
+          gh release download "$HYSTERIA" -R apernet/hysteria -p 'hysteria-${{ matrix.hysteria }}' -p hashes.txt
+          want=$(grep "hysteria-${{ matrix.hysteria }}$" hashes.txt | cut -d' ' -f1); got=$(openssl dgst -sha256 -r 'hysteria-${{ matrix.hysteria }}' | cut -d' ' -f1); test "$want" = "$got"
+          cp 'hysteria-${{ matrix.hysteria }}' "../bin/hysteria$EXE"
+          go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.6 build v2.11.9 --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@naive --output "../bin/caddy$EXE"
+          git clone -q --depth 1 https://github.com/Link2theWorld/2simple.git && (cd 2simple && go build -o "../../bin/2simple$EXE" ./cmd/2simple)
+          chmod +x ../bin/*
+      - if: runner.os == 'macOS'
+        run: brew install openssl@3
+      - run: bash e2e/make_certs.sh
+      - run: cargo test --workspace --locked --features mynthe/standalone
+      - run: cargo run --locked -p hello-check -- self

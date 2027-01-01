@@ -1,0 +1,50 @@
+//! 把计划跑起来：收下连接，决定去向，经线路转发。
+//!
+//! 管：启动停止、拨号口、转发、连接数和内存的上限。
+//! 不管：每种协议怎么说话（`line`），本机程序怎么说话（`intake`）。
+
+mod caller;
+mod catch;
+mod decide;
+mod dial;
+mod engine;
+mod exit;
+mod fence;
+mod finder;
+mod fits;
+mod flows;
+mod groups;
+mod health;
+mod home;
+mod hub;
+mod moves;
+mod outside;
+mod overhear;
+mod ports;
+#[cfg(target_os = "linux")]
+mod pour;
+mod probe;
+mod relay;
+mod road;
+mod setup;
+mod take;
+#[cfg(test)]
+mod tests;
+mod udp;
+mod update;
+mod view;
+mod whole;
+
+pub use decide::{Door, Say, Seen};
+pub use engine::{Engine, StartError};
+pub use fits::{Fits, fits};
+pub use flows::{Change, End, EndHook, Failure, Flow, How, Meter, Moved, Timing};
+pub use health::Sample;
+pub use home::PeerView;
+pub use hub::Trouble;
+pub use moves::Ways;
+pub use names::{Asked, Who};
+pub use setup::SetupError;
+pub use system::{as_user, frugal, give_up, is_admin, memory, speaks_chinese, tidy};
+pub use update::{FetchError, Question, Told, save};
+pub use view::{GroupView, LineView, MemberView, PickError, SetView, UpdateError, Verdict};

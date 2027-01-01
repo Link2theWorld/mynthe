@@ -1,0 +1,71 @@
+# 基础 Clash 订阅：SS 2022、旧 AEAD、obfs、v2ray-plugin 与常用线路组
+mode: rule
+proxies:
+  - name: 香港-SS2022
+    type: ss
+    server: hk1.example
+    port: 8388
+    cipher: 2022-blake3-aes-128-gcm
+    password: "YWJjZGVmZ2hpamtsbW5vcA==:MTIzNDU2Nzg5MGFiY2RlZg=="
+    udp: true
+  - name: 日本-AEAD
+    type: ss
+    server: jp1.example
+    port: 8389
+    cipher: chacha20-ietf-poly1305
+    password: "demo-password-1"
+    udp: false
+  - name: 新加坡-OBFS
+    type: ss
+    server: sg1.example
+    port: 80
+    cipher: aes-128-gcm
+    password: "demo-password-2"
+    plugin: obfs
+    plugin-opts:
+      mode: http
+      host: cdn.sg1.example
+  - name: 美国-V2RayPlugin
+    type: ss
+    server: us1.example
+    port: 443
+    cipher: aes-256-gcm
+    password: "demo-password-3"
+    plugin: v2ray-plugin
+    plugin-opts:
+      mode: websocket
+      tls: true
+      host: ws.us1.example
+      path: /ss-ws
+      mux: false
+
+proxy-groups:
+  - name: 节点选择
+    type: select
+    proxies:
+      - 自动测速
+      - 故障转移
+      - 香港-SS2022
+      - DIRECT
+  - name: 自动测速
+    type: url-test
+    proxies:
+      - 香港-SS2022
+      - 日本-AEAD
+      - 新加坡-OBFS
+      - 美国-V2RayPlugin
+    url: https://test.example/generate_204
+    interval: 300
+    tolerance: 50
+  - name: 故障转移
+    type: fallback
+    proxies:
+      - 香港-SS2022
+      - 美国-V2RayPlugin
+    url: https://test.example/generate_204
+    interval: 600
+
+rules:
+  - DOMAIN-SUFFIX,direct.example,DIRECT
+  - DOMAIN-SUFFIX,ads.example,REJECT
+  - MATCH,节点选择

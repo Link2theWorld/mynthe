@@ -1,0 +1,73 @@
+# 完整 DNS 配置：双 ipv6 为真、fake-ip whitelist、nameserver-policy、fallback-filter、hosts、#组名
+ipv6: true
+proxies:
+  - name: 节点
+    type: ss
+    server: dns-node.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 代理
+    type: select
+    proxies: [节点]
+
+rule-providers:
+  cn-domains:
+    type: inline
+    behavior: domain
+    payload:
+      - "+.cn.example"
+
+hosts:
+  "*.local.example": 127.0.0.1
+  "multi.example":
+    - 198.51.100.1
+    - 198.51.100.2
+  "alias.example": target.example
+
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-range6: fdfe:dcba:9876::1/64
+  fake-ip-filter-mode: whitelist
+  fake-ip-filter:
+    - "*.proxy.example"
+    - "+.stream.example"
+    - "geosite:gfw"
+    - "rule-set:cn-domains"
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29:53
+  nameserver:
+    - https://doh.cn.example/dns-query#DIRECT
+    - tls://dot.global.example:853#代理
+  proxy-server-nameserver:
+    - 114.114.114.114
+  direct-nameserver:
+    - system
+  nameserver-policy:
+    "geosite:cn,private":
+      - 223.5.5.5
+    "rule-set:cn-domains,+.home.example": "114.114.114.114"
+    "*.corp.example":
+      - tcp://10.0.0.53
+  fallback:
+    - https://dns.overseas.example/dns-query#代理
+  fallback-filter:
+    geoip: true
+    geoip-code: CN
+    ipcidr:
+      - 240.0.0.0/4
+      - 0.0.0.0/32
+    geosite:
+      - gfw
+    domain:
+      - "+.blocked.example"
+      - "exact.blocked.example"
+
+rules:
+  - MATCH,代理

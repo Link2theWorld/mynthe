@@ -1,0 +1,201 @@
+//! 线路总登记簿：负责去重、重名编号、别名解析与 Naive 借用 HY2 传数据报。
+//!
+//! 管：内容完全相同的线路只留一条但保留全部名字映射、重名加 ` 2`/` 3`、
+//! 以及同一服务器上有 `hy2` 时给 `naive` 接上 `udp_via`。
+//! 不管：单条线路的解析（见 `line.rs`、`line_other.rs`、`uri.rs`）。
+
+use std::collections::{HashMap, HashSet};
+
+use model::{Host, LineDraft, LineId};
+use serde_json::{Map, Value};
+
+use crate::text::clean_name;
+use crate::{Fits, Level, Note, Place};
+
+/// 登记簿里的条目，保留“原显示名、配置原名、提供者来源与原始定义”，方便筛选器和界面展示。
+pub(crate) struct LineEntry {
+    pub raw_name: Box<str>,
+    pub display_name: Box<str>,
+    pub canonical: Box<str>,
+    pub kind: Box<str>,
+    pub provider: Option<Box<str>>,
+    pub raw: Option<Box<Map<String, Value>>>,
+}
+
+/// 线路总登记簿。
+#[derive(Default)]
+pub(crate) struct LineBook {
+    pub lines: Vec<LineDraft>,
+    pub entries: Vec<LineEntry>,
+    /// 仅整份配置模式打开，给 `LineFace` 保留原始定义和未清洗原名，读订阅时零开销。
+    pub keep_raw: bool,
+    pub line_raws: Vec<Option<Map<String, Value>>>,
+    pub line_raw_names: Vec<Box<str>>,
+    by_content: HashMap<(LineId, bool), Box<str>>,
+    alias_to_canonical: HashMap<Box<str>, Box<str>>,
+    used_names: HashSet<Box<str>>,
+}
+
+impl LineBook {
+    /// 创建一个保留原始定义与未清洗原名的登记簿，供整份配置使用。
+    pub(crate) fn with_raw() -> Self {
+        Self { keep_raw: true, ..Self::default() }
+    }
+
+    /// 登记一条已经校验过的线路。`raw_name` 保留未清洗前的名字映射，防止组里按原名引用找不到。
+    pub(crate) fn add(
+        &mut self,
+        raw_name: &str,
+        line: LineDraft,
+        provider: Option<&str>,
+    ) -> Box<str> {
+        self.add_with_raw(raw_name, line, provider, None)
+    }
+
+    /// 登记一条线路，同时附带它在配置里的原始定义（整份配置模式用）。
+    pub(crate) fn add_with_raw(
+        &mut self,
+        raw_name: &str,
+        mut line: LineDraft,
+        provider: Option<&str>,
+        raw: Option<Map<String, Value>>,
+    ) -> Box<str> {
+        let cleaned = {
+            let c = clean_name(&line.name);
+            if c.is_empty() { "未命名".to_string() } else { c }
+        };
+        let face_raw_name: Box<str> = raw_name.into();
+        let entry_raw = if self.keep_raw { raw.clone().map(Box::new) } else { None };
+        let key = line.id().map(|id| (id, line.no_udp));
+        if let Some(k) = key
+            && let Some(existing) = self.by_content.get(&k).cloned()
+        {
+            // 内容完全一样：不重复放进 draft.line，但把新名字记成别名，组里两个名字都能找到。
+            self.alias_to_canonical
+                .entry(cleaned.clone().into())
+                .or_insert_with(|| existing.clone());
+            if !raw_name.is_empty() {
+                self.alias_to_canonical.entry(raw_name.into()).or_insert_with(|| existing.clone());
+            }
+            self.entries.push(LineEntry {
+                raw_name: face_raw_name,
+                display_name: cleaned.into(),
+                canonical: existing.clone(),
+                kind: line.kind,
+                provider: provider.map(Into::into),
+                raw: entry_raw,
+            });
+            return existing;
+        }
+
+        let canonical = self.alloc_name(&cleaned);
+        line.name = canonical.clone();
+        let kind = line.kind.clone();
+        if let Some(k) = key {
+            self.by_content.insert(k, canonical.clone());
+        }
+        self.alias_to_canonical.entry(canonical.clone()).or_insert_with(|| canonical.clone());
+        if !raw_name.is_empty() {
+            self.alias_to_canonical.entry(raw_name.into()).or_insert_with(|| canonical.clone());
+        }
+        self.entries.push(LineEntry {
+            raw_name: face_raw_name.clone(),
+            display_name: canonical.clone(),
+            canonical: canonical.clone(),
+            kind,
+            provider: provider.map(Into::into),
+            raw: entry_raw,
+        });
+        if self.keep_raw {
+            self.line_raws.push(raw);
+            self.line_raw_names.push(face_raw_name);
+        }
+        self.lines.push(line);
+        canonical
+    }
+
+    fn alloc_name(&mut self, base: &str) -> Box<str> {
+        if self.used_names.insert(base.into()) {
+            return base.into();
+        }
+        let mut n = 2usize;
+        loop {
+            let candidate: Box<str> = format!("{base} {n}").into();
+            if self.used_names.insert(candidate.clone()) {
+                return candidate;
+            }
+            n += 1;
+        }
+    }
+
+    /// 查任意线路名（包括去重前的名字、清洗前的名字）对应的规范线路名。
+    pub(crate) fn resolve(&self, name: &str) -> Option<&str> {
+        if let Some(c) = self.alias_to_canonical.get(name) {
+            return Some(c);
+        }
+        let cleaned = clean_name(name);
+        self.alias_to_canonical.get(cleaned.as_str()).map(Box::as_ref)
+    }
+
+    /// 去掉不能用的线路。要在读组和规则之前做，组里引用到的才会跟着去掉。
+    pub(crate) fn sift(&mut self, fits: Option<&Fits>, notes: &mut Vec<Note>) {
+        let Some(fits) = fits else { return };
+        let mut bad = HashSet::new();
+        for line in &self.lines {
+            if let Err(why) = fits(line) {
+                let why = format!("写得不对，已跳过：{why}").into();
+                let name = line.name.clone();
+                notes.push(Note { place: Place::Line, name, level: Level::Dropped, why });
+                bad.insert(line.name.clone());
+            }
+        }
+        if bad.is_empty() {
+            return;
+        }
+        let good: Vec<bool> = self.lines.iter().map(|l| !bad.contains(&l.name)).collect();
+        keep(&mut self.lines, &good);
+        keep(&mut self.line_raws, &good);
+        keep(&mut self.line_raw_names, &good);
+        self.entries.retain(|e| !bad.contains(&e.canonical));
+        self.alias_to_canonical.retain(|_, to| !bad.contains(to));
+    }
+
+    /// 给同一台服务器上有 Hysteria2 的 Naive 线路自动接上 `udp_via`。
+    pub(crate) fn link_naive_udp(&mut self, notes: &mut Vec<Note>) {
+        let mut hy2_by_host: HashMap<Host, Box<str>> = HashMap::new();
+        for line in &self.lines {
+            if &*line.kind == "hy2"
+                && !line.no_udp
+                && let Ok(host) = Host::parse(&line.server)
+            {
+                hy2_by_host.entry(host).or_insert_with(|| line.name.clone());
+            }
+        }
+        if hy2_by_host.is_empty() {
+            return;
+        }
+        for line in &mut self.lines {
+            if &*line.kind == "naive"
+                && !line.no_udp
+                && line.udp_via.is_none()
+                && let Ok(host) = Host::parse(&line.server)
+                && let Some(hy2_name) = hy2_by_host.get(&host)
+            {
+                line.udp_via = Some(hy2_name.clone());
+                notes.push(Note {
+                    place: Place::Line,
+                    name: line.name.clone(),
+                    level: Level::Changed,
+                    why: "Naive 线路不能传数据报，已自动改用同服务器的 Hysteria2 线路传数据报"
+                        .into(),
+                });
+            }
+        }
+    }
+}
+
+/// 只留下 `good` 里写着真的那几个。
+fn keep<T>(items: &mut Vec<T>, good: &[bool]) {
+    let mut good = good.iter();
+    items.retain(|_| good.next().copied().unwrap_or(true));
+}

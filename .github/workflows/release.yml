@@ -1,0 +1,71 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RUST_TOOLCHAIN: 1.99.0
+jobs:
+  build:
+    name: Build for ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, container: 'rust:1.99-bookworm' }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: 'rust:1.99-bookworm' }
+          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-2025, exe: .exe }
+    container: ${{ matrix.container }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: runner.os == 'Linux'
+        run: apt-get update && apt-get install -y --no-install-recommends cmake libclang-dev
+      - if: runner.os != 'Linux'
+        run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal && rustup default $RUST_TOOLCHAIN
+      - if: runner.os == 'Windows'
+        run: choco install nasm -y --no-progress && echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        run: echo 'RUSTFLAGS=-C target-feature=+crt-static' >> "$GITHUB_ENV"
+      - run: cargo build --release --locked -p mynthe --features standalone
+      - name: Pack
+        run: |
+          name="mynthe-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-${{ matrix.name }}"
+          mkdir -p "out/$name"
+          cp 'target/release/mynthe${{ matrix.exe }}' LICENSE THIRD-PARTY-LICENSES.txt "out/$name/"
+          if [ "$RUNNER_OS" = Linux ]; then cp -r standalone/. "out/$name/"; fi
+          "out/$name/mynthe${{ matrix.exe }}" check standalone/examples/router.toml
+          if [ "$RUNNER_OS" = Windows ]; then (cd out && 7z a -bso0 "$name.zip" "$name"); else tar -C out -czf "out/$name.tar.gz" "$name"; fi
+          rm -r "out/$name"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          subject-path: out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/* --draft --title "Mynthe ${GITHUB_REF_NAME#v}" --notes-file docs/release-notes.md

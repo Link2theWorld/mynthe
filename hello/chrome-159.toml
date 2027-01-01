@@ -1,0 +1,85 @@
+# Chrome 159.0.8154.113 的握手，由 hello-check update 从真 Chrome 录出来，不要手改。
+# 十六进制是固定内容；花括号里是每次都变的：随机编号、公钥、域名、随机字节。
+browser = "Chrome"
+version = "159.0.8154.113"
+recorded = "2026-12-31"
+# 扩展的顺序每次随机打乱，头尾两个随机编号的位置不变
+shuffle = true
+
+ciphers = "{cipher} 1301 1302 1303 c02b c02f c02c c030 cca9 cca8 c013 c014 009c 009d 002f 0035"
+
+[[extension]]
+name = "grease-first"
+body = ""
+
+[[extension]]
+name = "server_name" # 0x0000
+body = "{names}"
+
+[[extension]]
+name = "status_request" # 0x0005
+body = "0100 0000 00"
+
+[[extension]]
+name = "supported_groups" # 0x000a
+body = "000a {group} 11ec 001d 0017 0018"
+
+[[extension]]
+name = "ec_point_formats" # 0x000b
+body = "0100"
+
+[[extension]]
+name = "signature_algorithms" # 0x000d
+body = "0018 {signature} 0904 0905 0906 0403 0804 0401 0503 0805 0501 0806 0601"
+
+[[extension]]
+name = "application_layer_protocol_negotiation" # 0x0010
+body = "000c 0268 3208 6874 7470 2f31 2e31"
+
+[[extension]]
+name = "signed_certificate_timestamp" # 0x0012
+body = ""
+
+[[extension]]
+name = "extended_master_secret" # 0x0017
+body = ""
+
+[[extension]]
+name = "compress_certificate" # 0x001b
+body = "0200 02"
+
+[[extension]]
+name = "session_ticket" # 0x0023
+body = ""
+
+[[extension]]
+name = "supported_versions" # 0x002b
+body = "06 {version} 0304 0303"
+
+[[extension]]
+name = "psk_key_exchange_modes" # 0x002d
+body = "0101"
+
+[[extension]]
+name = "key_share" # 0x0033
+body = "04ed {group} 0001 0011 ec04 c0 {share:11ec} 001d 0020 {share:001d}"
+
+[[extension]]
+name = "application_settings" # 0x44cd
+body = "0003 0268 32"
+
+[[extension]]
+name = "trust_anchors" # 0xca34
+body = "00b8 0582 df13 0201 0582 df13 0206 0582 df13 020d 0582 df13 020e 0582 df13 020f 0582 df13 0212 0582 df13 0213 0582 df13 0214 0883 9a64 8c9b 2d01 0708 839a 648c 9b2d 0108 0883 9a64 8c9b 2d01 0908 839a 648c 9b2d 010a 0883 9a64 8c9b 2d01 0b08 839a 648c 9b2d 010c 0883 9a64 8c9b 2d01 0d08 839a 648c 9b2d 0112 0883 9a64 8c9b 2d01 1304 d679 0901 04d6 7909 0404 d679 0905 04d6 7909 0604 d679 0907 04d6 7909 0804 d679 090a 04d6 7909 0b04 d679 090c 04d6 7909 0d04 d679 090f"
+
+[[extension]]
+name = "encrypted_client_hello" # 0xfe0d
+body = "0000 0100 01 {random:1} 0020 {random:32} {ech-payload:144,176,208,240}"
+
+[[extension]]
+name = "renegotiation_info" # 0xff01
+body = "00"
+
+[[extension]]
+name = "grease-last"
+body = "00"

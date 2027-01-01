@@ -1,0 +1,6007 @@
+{
+ "decodeLinks": [
+  {
+   "链接": "https://sub.example/nodes.yaml",
+   "结果": []
+  },
+  {
+   "链接": "hy2://pw@a.example:443/?obfs=salamander&obfs-password=o#c",
+   "结果": [
+    {
+     "name": "c",
+     "type": "hysteria2",
+     "server": "a.example",
+     "port": "443",
+     "obfs": "salamander",
+     "obfs-password": "o",
+     "sni": "",
+     "skip-cert-verify": false,
+     "fingerprint": "",
+     "down": "",
+     "up": "",
+     "password": "pw"
+    }
+   ]
+  },
+  {
+   "链接": "hy2://secret1@hy1.example:443/?sni=hy1.example#HY2-1",
+   "结果": [
+    {
+     "name": "HY2-1",
+     "type": "hysteria2",
+     "server": "hy1.example",
+     "port": "443",
+     "obfs": "",
+     "obfs-password": "",
+     "sni": "hy1.example",
+     "skip-cert-verify": false,
+     "fingerprint": "",
+     "down": "",
+     "up": "",
+     "password": "secret1"
+    }
+   ]
+  },
+  {
+   "链接": "hy2://secret3@hy3.example/?mport=10000-10010&up=100Mbps&down=500Mbps&hop-interval=20#HY2-Mport",
+   "结果": [
+    {
+     "name": "HY2-Mport",
+     "type": "hysteria2",
+     "server": "hy3.example",
+     "port": "443",
+     "obfs": "",
+     "obfs-password": "",
+     "sni": "",
+     "skip-cert-verify": false,
+     "fingerprint": "",
+     "down": "500Mbps",
+     "up": "100Mbps",
+     "password": "secret3"
+    }
+   ]
+  },
+  {
+   "链接": "hy2://secret5@[2001:db8::9]:8443/?sni=v6.hy.example&insecure=1#HY2-V6",
+   "结果": [
+    {
+     "name": "HY2-V6",
+     "type": "hysteria2",
+     "server": "2001:db8::9",
+     "port": "8443",
+     "obfs": "",
+     "obfs-password": "",
+     "sni": "v6.hy.example",
+     "skip-cert-verify": true,
+     "fingerprint": "",
+     "down": "",
+     "up": "",
+     "password": "secret5"
+    }
+   ]
+  },
+  {
+   "链接": "hysteria2://user:pass@hy2.example:20000-20100,30000/?obfs=salamander&obfs-password=obfs1&sni=hy2.example#HY2-Hop",
+   "结果": [
+    {
+     "name": "HY2-Hop",
+     "type": "hysteria2",
+     "server": "hy2.example",
+     "port": "20000",
+     "ports": "20000-20100,30000",
+     "obfs": "salamander",
+     "obfs-password": "obfs1",
+     "sni": "hy2.example",
+     "skip-cert-verify": false,
+     "fingerprint": "",
+     "down": "",
+     "up": "",
+     "password": "user:pass"
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://u:p@a.example:443#d",
+   "结果": [
+    {
+     "name": "d",
+     "type": "naive",
+     "server": "a.example",
+     "port": "443",
+     "username": "u",
+     "password": "p",
+     "quic": false
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://user1:pass1@nv1.example:443#Naive-1",
+   "结果": [
+    {
+     "name": "Naive-1",
+     "type": "naive",
+     "server": "nv1.example",
+     "port": "443",
+     "username": "user1",
+     "password": "pass1",
+     "quic": false
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://user2:p%40ss2@nv2.example?padding=true#Naive-2",
+   "结果": [
+    {
+     "name": "Naive-2",
+     "type": "naive",
+     "server": "nv2.example",
+     "port": "443",
+     "username": "user2",
+     "password": "p@ss2",
+     "quic": false
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://user3:pass3@198.51.100.40:8443?sni=nv3.example#Naive-IP",
+   "结果": [
+    {
+     "name": "Naive-IP",
+     "type": "naive",
+     "server": "198.51.100.40",
+     "port": "8443",
+     "username": "user3",
+     "password": "pass3",
+     "quic": false,
+     "sni": "nv3.example"
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://user4:pass4@nv4.example:443?insecure=1#Naive-Strict",
+   "结果": [
+    {
+     "name": "Naive-Strict",
+     "type": "naive",
+     "server": "nv4.example",
+     "port": "443",
+     "username": "user4",
+     "password": "pass4",
+     "quic": false
+    }
+   ]
+  },
+  {
+   "链接": "naive+https://user5:pass5@[2001:db8::5]:443?servername=nv5.example#Naive-V6",
+   "结果": [
+    {
+     "name": "Naive-V6",
+     "type": "naive",
+     "server": "2001:db8::5",
+     "port": "443",
+     "username": "user5",
+     "password": "pass5",
+     "quic": false
+    }
+   ]
+  },
+  {
+   "链接": "ss://2022-blake3-aes-128-gcm:YWJjZGVmZ2hpamtsbW5vcA%3D%3D@ss3.example:8388#SS-2022",
+   "结果": [
+    {
+     "name": "SS-2022",
+     "type": "ss",
+     "server": "ss3.example",
+     "port": "8388",
+     "cipher": "2022-blake3-aes-128-gcm",
+     "password": "YWJjZGVmZ2hpamtsbW5vcA==",
+     "udp": true
+    }
+   ]
+  },
+  {
+   "链接": "ss://Y2hhY2hhMjAtaWV0Zi1wb2x5MTMwNTpwYXNz@ss2.example:443/?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dcdn.example#SS-Obfs",
+   "结果": [
+    {
+     "name": "SS-Obfs",
+     "type": "ss",
+     "server": "ss2.example",
+     "port": "443",
+     "cipher": "chacha20-ietf-poly1305",
+     "password": "pass",
+     "udp": true,
+     "plugin": "obfs",
+     "plugin-opts": {
+      "mode": "tls",
+      "host": "cdn.example"
+     }
+    }
+   ]
+  },
+  {
+   "链接": "ss://YWVzLTEyOC1nY206cGFzc3dvcmQ=@ss1.example:8388#SS%E9%A6%99%E6%B8%AF",
+   "结果": [
+    {
+     "name": "SS香港",
+     "type": "ss",
+     "server": "ss1.example",
+     "port": "8388",
+     "cipher": "aes-128-gcm",
+     "password": "password",
+     "udp": true
+    }
+   ]
+  },
+  {
+   "链接": "ss://YWVzLTEyOC1nY206cGFzcw==@a.example:8388#a",
+   "结果": [
+    {
+     "name": "a",
+     "type": "ss",
+     "server": "a.example",
+     "port": "8388",
+     "cipher": "aes-128-gcm",
+     "password": "pass",
+     "udp": true
+    }
+   ]
+  },
+  {
+   "链接": "ss://bm9uZTo=@ss5.example:443/?plugin=v2ray-plugin%3Btls%3Bhost%3Dws.ss5.example%3Bpath%3D%2Fws%3Bskip-cert-verify%3Dtrue#SS-V2Ray",
+   "结果": [
+    {
+     "name": "SS-V2Ray",
+     "type": "ss",
+     "server": "ss5.example",
+     "port": "443",
+     "cipher": "none",
+     "password": "",
+     "udp": true,
+     "plugin": "v2ray-plugin",
+     "plugin-opts": {
+      "mode": "",
+      "host": "ws.ss5.example",
+      "path": "/ws",
+      "tls": true
+     }
+    }
+   ]
+  },
+  {
+   "链接": "ss://cmM0LW1kNTpwYXNz@bad.example:8388#bad",
+   "结果": [
+    {
+     "name": "bad",
+     "type": "ss",
+     "server": "bad.example",
+     "port": "8388",
+     "cipher": "rc4-md5",
+     "password": "pass",
+     "udp": true
+    }
+   ]
+  },
+  {
+   "链接": "ss://{}#SS-Legacy-V6",
+   "结果": []
+  },
+  {
+   "链接": "trojan://pass%40123@tr1.example:443?sni=sni.tr1.example#Trojan-1",
+   "结果": [
+    {
+     "name": "Trojan-1",
+     "type": "trojan",
+     "server": "tr1.example",
+     "port": "443",
+     "password": "pass@123",
+     "udp": true,
+     "skip-cert-verify": false,
+     "sni": "sni.tr1.example",
+     "client-fingerprint": "chrome"
+    }
+   ]
+  },
+  {
+   "链接": "trojan://pass2@tr2.example?peer=peer.tr2.example&alpn=h2,http/1.1#Trojan-2",
+   "结果": [
+    {
+     "name": "Trojan-2",
+     "type": "trojan",
+     "server": "tr2.example",
+     "port": "",
+     "password": "pass2",
+     "udp": true,
+     "skip-cert-verify": false,
+     "alpn": [
+      "h2",
+      "http/1.1"
+     ],
+     "client-fingerprint": "chrome"
+    }
+   ]
+  },
+  {
+   "链接": "trojan://pass5@tr5.example:443?security=reality&sni=r.tr5.example&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0102#Trojan-Reality",
+   "结果": [
+    {
+     "name": "Trojan-Reality",
+     "type": "trojan",
+     "server": "tr5.example",
+     "port": "443",
+     "password": "pass5",
+     "udp": true,
+     "skip-cert-verify": false,
+     "sni": "r.tr5.example",
+     "client-fingerprint": "chrome"
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555551@vl1.example:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=sni.vl1.example&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=abcd#VL-Reality",
+   "结果": [
+    {
+     "name": "VL-Reality",
+     "type": "vless",
+     "server": "vl1.example",
+     "port": "443",
+     "uuid": "11111111-2222-3333-4444-555555555551",
+     "udp": true,
+     "tls": true,
+     "client-fingerprint": "chrome",
+     "servername": "sni.vl1.example",
+     "reality-opts": {
+      "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "short-id": "abcd"
+     },
+     "xudp": true,
+     "network": "tcp",
+     "flow": "xtls-rprx-vision",
+     "encryption": "none"
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555552@vl2.example:443?security=tls&type=ws&host=cdn.vl2.example&path=%2Fws%3Fed%3D2048&alpn=http%2F1.1#VL-WS",
+   "结果": [
+    {
+     "name": "VL-WS",
+     "type": "vless",
+     "server": "vl2.example",
+     "port": "443",
+     "uuid": "11111111-2222-3333-4444-555555555552",
+     "udp": true,
+     "tls": true,
+     "client-fingerprint": "chrome",
+     "alpn": [
+      "http/1.1"
+     ],
+     "xudp": true,
+     "network": "ws",
+     "ws-opts": {
+      "path": "/ws?ed=2048",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.162 Safari/537.36",
+       "Host": "cdn.vl2.example"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555553@vl3.example:443?security=tls&type=grpc&serviceName=svc1&fp=safari#VL-gRPC",
+   "结果": [
+    {
+     "name": "VL-gRPC",
+     "type": "vless",
+     "server": "vl3.example",
+     "port": "443",
+     "uuid": "11111111-2222-3333-4444-555555555553",
+     "udp": true,
+     "tls": true,
+     "client-fingerprint": "safari",
+     "xudp": true,
+     "network": "grpc",
+     "grpc-opts": {
+      "grpc-service-name": "svc1"
+     }
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555554@vl4.example:443?security=tls&type=xhttp&host=x.vl4.example&path=%2Fx&mode=auto&allowInsecure=1#VL-XHTTP",
+   "结果": [
+    {
+     "name": "VL-XHTTP",
+     "type": "vless",
+     "server": "vl4.example",
+     "port": "443",
+     "uuid": "11111111-2222-3333-4444-555555555554",
+     "udp": true,
+     "tls": true,
+     "client-fingerprint": "chrome",
+     "xudp": true,
+     "network": "xhttp",
+     "xhttp-opts": {
+      "path": "/x",
+      "host": "x.vl4.example",
+      "mode": "auto"
+     }
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555555@[2001:db8::2]:80?security=none&type=httpupgrade&host=hu.example&path=%2Fhu#VL-HU",
+   "结果": [
+    {
+     "name": "VL-HU",
+     "type": "vless",
+     "server": "2001:db8::2",
+     "port": "80",
+     "uuid": "11111111-2222-3333-4444-555555555555",
+     "udp": true,
+     "xudp": true,
+     "network": "ws",
+     "ws-opts": {
+      "path": "/hu",
+      "headers": {
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.162 Safari/537.36",
+       "Host": "hu.example"
+      },
+      "v2ray-http-upgrade": true
+     }
+    }
+   ]
+  },
+  {
+   "链接": "vless://11111111-2222-3333-4444-555555555555@a.example:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA#b",
+   "结果": [
+    {
+     "name": "b",
+     "type": "vless",
+     "server": "a.example",
+     "port": "443",
+     "uuid": "11111111-2222-3333-4444-555555555555",
+     "udp": true,
+     "tls": true,
+     "client-fingerprint": "chrome",
+     "reality-opts": {
+      "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "short-id": ""
+     },
+     "xudp": true,
+     "network": "tcp"
+    }
+   ]
+  },
+  {
+   "链接": "vmess://{}",
+   "结果": []
+  },
+  {
+   "链接": "wg://{pk}@wg2.example:2408?pubkey={pubk}&address=10.0.0.2,fd00::2&mtu=1280&reserved=1,2,3#WG-2",
+   "结果": []
+  },
+  {
+   "链接": "wireguard://AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=@a.example:51820?publickey=BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=&address=10.0.0.2/32#e",
+   "结果": []
+  },
+  {
+   "链接": "wireguard://wg5.example:51820?privatekey={pk}&publickey={pubk}&address=10.2.0.2/32&allowed=0.0.0.0/0#WG-5",
+   "结果": []
+  },
+  {
+   "链接": "wireguard://{pk}@wg1.example:51820?publickey={pubk}&address=10.0.0.2/32#WG-1",
+   "结果": []
+  }
+ ],
+ "encodeLinks": [
+  {
+   "线路": {
+    "name": "c",
+    "type": "hysteria2",
+    "server": "a.example",
+    "port": "443",
+    "obfs": "salamander",
+    "obfs-password": "o",
+    "sni": "",
+    "skip-cert-verify": false,
+    "fingerprint": "",
+    "down": "",
+    "up": "",
+    "password": "pw"
+   },
+   "回答": {
+    "links": [
+     "hysteria2://pw@a.example:443?obfs=salamander&obfs-password=o#c"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "HY2-1",
+    "type": "hysteria2",
+    "server": "hy1.example",
+    "port": "443",
+    "obfs": "",
+    "obfs-password": "",
+    "sni": "hy1.example",
+    "skip-cert-verify": false,
+    "fingerprint": "",
+    "down": "",
+    "up": "",
+    "password": "secret1"
+   },
+   "回答": {
+    "links": [
+     "hysteria2://secret1@hy1.example:443?sni=hy1.example#HY2-1"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "HY2-Mport",
+    "type": "hysteria2",
+    "server": "hy3.example",
+    "port": "443",
+    "obfs": "",
+    "obfs-password": "",
+    "sni": "",
+    "skip-cert-verify": false,
+    "fingerprint": "",
+    "down": "500Mbps",
+    "up": "100Mbps",
+    "password": "secret3"
+   },
+   "回答": {
+    "links": [
+     "hysteria2://secret3@hy3.example:443?down=500Mbps&up=100Mbps#HY2-Mport"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "HY2-V6",
+    "type": "hysteria2",
+    "server": "2001:db8::9",
+    "port": "8443",
+    "obfs": "",
+    "obfs-password": "",
+    "sni": "v6.hy.example",
+    "skip-cert-verify": true,
+    "fingerprint": "",
+    "down": "",
+    "up": "",
+    "password": "secret5"
+   },
+   "回答": {
+    "links": [
+     "hysteria2://secret5@[2001:db8::9]:8443?insecure=1&sni=v6.hy.example#HY2-V6"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "HY2-Hop",
+    "type": "hysteria2",
+    "server": "hy2.example",
+    "port": "20000",
+    "ports": "20000-20100,30000",
+    "obfs": "salamander",
+    "obfs-password": "obfs1",
+    "sni": "hy2.example",
+    "skip-cert-verify": false,
+    "fingerprint": "",
+    "down": "",
+    "up": "",
+    "password": "user:pass"
+   },
+   "回答": {
+    "links": [
+     "hysteria2://user%3Apass@hy2.example:20000-20100,30000?obfs=salamander&obfs-password=obfs1&sni=hy2.example#HY2-Hop"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "d",
+    "type": "naive",
+    "server": "a.example",
+    "port": "443",
+    "username": "u",
+    "password": "p",
+    "quic": false
+   },
+   "回答": {
+    "links": [
+     "naive+https://u:p@a.example:443#d"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Naive-1",
+    "type": "naive",
+    "server": "nv1.example",
+    "port": "443",
+    "username": "user1",
+    "password": "pass1",
+    "quic": false
+   },
+   "回答": {
+    "links": [
+     "naive+https://user1:pass1@nv1.example:443#Naive-1"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Naive-2",
+    "type": "naive",
+    "server": "nv2.example",
+    "port": "443",
+    "username": "user2",
+    "password": "p@ss2",
+    "quic": false
+   },
+   "回答": {
+    "links": [
+     "naive+https://user2:p%40ss2@nv2.example:443#Naive-2"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Naive-IP",
+    "type": "naive",
+    "server": "198.51.100.40",
+    "port": "8443",
+    "username": "user3",
+    "password": "pass3",
+    "quic": false,
+    "sni": "nv3.example"
+   },
+   "回答": {
+    "links": [
+     "naive+https://user3:pass3@198.51.100.40:8443?sni=nv3.example#Naive-IP"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Naive-Strict",
+    "type": "naive",
+    "server": "nv4.example",
+    "port": "443",
+    "username": "user4",
+    "password": "pass4",
+    "quic": false
+   },
+   "回答": {
+    "links": [
+     "naive+https://user4:pass4@nv4.example:443#Naive-Strict"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Naive-V6",
+    "type": "naive",
+    "server": "2001:db8::5",
+    "port": "443",
+    "username": "user5",
+    "password": "pass5",
+    "quic": false
+   },
+   "回答": {
+    "links": [
+     "naive+https://user5:pass5@[2001:db8::5]:443#Naive-V6"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "SS-2022",
+    "type": "ss",
+    "server": "ss3.example",
+    "port": "8388",
+    "cipher": "2022-blake3-aes-128-gcm",
+    "password": "YWJjZGVmZ2hpamtsbW5vcA==",
+    "udp": true
+   },
+   "回答": {
+    "links": [
+     "ss://2022-blake3-aes-128-gcm:YWJjZGVmZ2hpamtsbW5vcA==@ss3.example:8388#SS-2022"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "SS-Obfs",
+    "type": "ss",
+    "server": "ss2.example",
+    "port": "443",
+    "cipher": "chacha20-ietf-poly1305",
+    "password": "pass",
+    "udp": true,
+    "plugin": "obfs",
+    "plugin-opts": {
+     "mode": "tls",
+     "host": "cdn.example"
+    }
+   },
+   "回答": {
+    "links": [
+     "ss://chacha20-ietf-poly1305:pass@ss2.example:443?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dcdn.example#SS-Obfs"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "SS香港",
+    "type": "ss",
+    "server": "ss1.example",
+    "port": "8388",
+    "cipher": "aes-128-gcm",
+    "password": "password",
+    "udp": true
+   },
+   "回答": {
+    "links": [
+     "ss://aes-128-gcm:password@ss1.example:8388#SS%E9%A6%99%E6%B8%AF"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "a",
+    "type": "ss",
+    "server": "a.example",
+    "port": "8388",
+    "cipher": "aes-128-gcm",
+    "password": "pass",
+    "udp": true
+   },
+   "回答": {
+    "links": [
+     "ss://aes-128-gcm:pass@a.example:8388#a"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "SS-V2Ray",
+    "type": "ss",
+    "server": "ss5.example",
+    "port": "443",
+    "cipher": "none",
+    "password": "",
+    "udp": true,
+    "plugin": "v2ray-plugin",
+    "plugin-opts": {
+     "mode": "",
+     "host": "ws.ss5.example",
+     "path": "/ws",
+     "tls": true
+    }
+   },
+   "回答": {
+    "links": [
+     "ss://none:@ss5.example:443?plugin=v2ray-plugin%3Bmode%3D%3Bhost%3Dws.ss5.example%3Bpath%3D%2Fws%3Btls#SS-V2Ray"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "bad",
+    "type": "ss",
+    "server": "bad.example",
+    "port": "8388",
+    "cipher": "rc4-md5",
+    "password": "pass",
+    "udp": true
+   },
+   "回答": {
+    "links": [
+     "ss://rc4-md5:pass@bad.example:8388#bad"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Trojan-1",
+    "type": "trojan",
+    "server": "tr1.example",
+    "port": "443",
+    "password": "pass@123",
+    "udp": true,
+    "skip-cert-verify": false,
+    "sni": "sni.tr1.example",
+    "client-fingerprint": "chrome"
+   },
+   "回答": {
+    "links": [
+     "trojan://pass%40123@tr1.example:443?fp=chrome&sni=sni.tr1.example#Trojan-1"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Trojan-2",
+    "type": "trojan",
+    "server": "tr2.example",
+    "port": "",
+    "password": "pass2",
+    "udp": true,
+    "skip-cert-verify": false,
+    "alpn": [
+     "h2",
+     "http/1.1"
+    ],
+    "client-fingerprint": "chrome"
+   },
+   "回答": {
+    "links": [
+     "trojan://pass2@tr2.example:?alpn=h2%2Chttp%2F1.1&fp=chrome#Trojan-2"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "Trojan-Reality",
+    "type": "trojan",
+    "server": "tr5.example",
+    "port": "443",
+    "password": "pass5",
+    "udp": true,
+    "skip-cert-verify": false,
+    "sni": "r.tr5.example",
+    "client-fingerprint": "chrome"
+   },
+   "回答": {
+    "links": [
+     "trojan://pass5@tr5.example:443?fp=chrome&sni=r.tr5.example#Trojan-Reality"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "VL-Reality",
+    "type": "vless",
+    "server": "vl1.example",
+    "port": "443",
+    "uuid": "11111111-2222-3333-4444-555555555551",
+    "udp": true,
+    "tls": true,
+    "client-fingerprint": "chrome",
+    "servername": "sni.vl1.example",
+    "reality-opts": {
+     "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "short-id": "abcd"
+    },
+    "xudp": true,
+    "network": "tcp",
+    "flow": "xtls-rprx-vision",
+    "encryption": "none"
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555551@vl1.example:443?encryption=none&flow=xtls-rprx-vision&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&security=reality&sid=abcd&sni=sni.vl1.example#VL-Reality"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "VL-WS",
+    "type": "vless",
+    "server": "vl2.example",
+    "port": "443",
+    "uuid": "11111111-2222-3333-4444-555555555552",
+    "udp": true,
+    "tls": true,
+    "client-fingerprint": "chrome",
+    "alpn": [
+     "http/1.1"
+    ],
+    "xudp": true,
+    "network": "ws",
+    "ws-opts": {
+     "path": "/ws?ed=2048",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.162 Safari/537.36",
+      "Host": "cdn.vl2.example"
+     }
+    }
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555552@vl2.example:443?alpn=http%2F1.1&fp=chrome&host=cdn.vl2.example&path=%2Fws%3Fed%3D2048&security=tls&type=ws#VL-WS"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "VL-gRPC",
+    "type": "vless",
+    "server": "vl3.example",
+    "port": "443",
+    "uuid": "11111111-2222-3333-4444-555555555553",
+    "udp": true,
+    "tls": true,
+    "client-fingerprint": "safari",
+    "xudp": true,
+    "network": "grpc",
+    "grpc-opts": {
+     "grpc-service-name": "svc1"
+    }
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555553@vl3.example:443?fp=safari&security=tls&serviceName=svc1&type=grpc#VL-gRPC"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "VL-XHTTP",
+    "type": "vless",
+    "server": "vl4.example",
+    "port": "443",
+    "uuid": "11111111-2222-3333-4444-555555555554",
+    "udp": true,
+    "tls": true,
+    "client-fingerprint": "chrome",
+    "xudp": true,
+    "network": "xhttp",
+    "xhttp-opts": {
+     "path": "/x",
+     "host": "x.vl4.example",
+     "mode": "auto"
+    }
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555554@vl4.example:443?fp=chrome&host=x.vl4.example&mode=auto&path=%2Fx&security=tls&type=xhttp#VL-XHTTP"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "VL-HU",
+    "type": "vless",
+    "server": "2001:db8::2",
+    "port": "80",
+    "uuid": "11111111-2222-3333-4444-555555555555",
+    "udp": true,
+    "xudp": true,
+    "network": "ws",
+    "ws-opts": {
+     "path": "/hu",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.162 Safari/537.36",
+      "Host": "hu.example"
+     },
+     "v2ray-http-upgrade": true
+    }
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555555@[2001:db8::2]:80?host=hu.example&path=%2Fhu&type=httpupgrade#VL-HU"
+    ]
+   }
+  },
+  {
+   "线路": {
+    "name": "b",
+    "type": "vless",
+    "server": "a.example",
+    "port": "443",
+    "uuid": "11111111-2222-3333-4444-555555555555",
+    "udp": true,
+    "tls": true,
+    "client-fingerprint": "chrome",
+    "reality-opts": {
+     "public-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "short-id": ""
+    },
+    "xudp": true,
+    "network": "tcp"
+   },
+   "回答": {
+    "links": [
+     "vless://11111111-2222-3333-4444-555555555555@a.example:443?fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&security=reality#b"
+    ]
+   }
+  }
+ ],
+ "整份": {
+  "01_basic_ss_select.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "467d25357fa59440790900f788eed43c87e363379fa384b06a71e6860ddb8b46",
+    "matchRules": [
+     "MATCH,节点选择"
+    ],
+    "proxies": 4,
+    "proxyGroups": 3,
+    "rules": 3
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "香港-SS2022",
+      "type": "ss"
+     },
+     {
+      "name": "日本-AEAD",
+      "type": "ss"
+     },
+     {
+      "name": "新加坡-OBFS",
+      "type": "ss"
+     },
+     {
+      "name": "美国-V2RayPlugin",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "节点选择",
+      "type": "select"
+     },
+     {
+      "name": "自动测速",
+      "type": "url-test"
+     },
+     {
+      "name": "故障转移",
+      "type": "fallback"
+     }
+    ],
+    "rules": 3,
+    "matchRules": [
+     "MATCH,节点选择"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "cc7c850bda7c2bb0b348ef8de11ab86e5cc7c8b1f45994e1f251e33ad593d240"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "02_vless_reality_vision.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "proxy 0: invalid REALITY public key"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "44ce6dc3cb353dc8e5ff16ddbaca7cb2c2e78ba878e1d935f83866ce06cad4e1",
+    "matchRules": [
+     "MATCH,主选"
+    ],
+    "proxies": 7,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "VLESS-REALITY",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-UDP443",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-WS",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-HTTPUpgrade",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-gRPC",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-XHTTP",
+      "type": "vless"
+     },
+     {
+      "name": "VLESS-冲突丢弃",
+      "type": "vless"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "主选",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,主选"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "1a3e02466c64733601e5d82407650ec569851d5f98b4fee71736df57c63aafeb"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "03_vmess_transports.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "8028a5ae7603fb27b02193347358f0da6e364813398acae6dfe44ab3d47c5df5",
+    "matchRules": [
+     "MATCH,VMess组"
+    ],
+    "proxies": 4,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "VMess-WS-Early",
+      "type": "vmess"
+     },
+     {
+      "name": "VMess-HTTP",
+      "type": "vmess"
+     },
+     {
+      "name": "VMess-H2",
+      "type": "vmess"
+     },
+     {
+      "name": "VMess-旧不安全",
+      "type": "vmess"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "VMess组",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,VMess组"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "300b26c10bd34e2e5836e9adb1a5be09340334ef0cf72218c1ba28373f84417f"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "04_trojan_and_cert_policy.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "0fcd547a90bae29b2337f4d696ec7431f5356bab399e89682bf8b40212d2c79f",
+    "matchRules": [
+     "MATCH,Trojan组"
+    ],
+    "proxies": 4,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "Trojan-指纹固定",
+      "type": "trojan"
+     },
+     {
+      "name": "Trojan-不核对改严格",
+      "type": "trojan"
+     },
+     {
+      "name": "Trojan-IP无域名无指纹丢弃",
+      "type": "trojan"
+     },
+     {
+      "name": "Trojan-Go内层SS丢弃",
+      "type": "trojan"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "Trojan组",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,Trojan组"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "0c2ef3ad4151a6191cfa2cb7d8944fa3c38f900c06014399553ed512cc445267"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "05_hy2_and_naive_udp.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "fd780a96d2d8e88158151d7d6f0acaf21f5a5270e1c82aec2933a7c3f05ebd55",
+    "matchRules": [
+     "MATCH,高速组"
+    ],
+    "proxies": 4,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "HY2-主节点",
+      "type": "hysteria2"
+     },
+     {
+      "name": "Naive-同服务器",
+      "type": "naive"
+     },
+     {
+      "name": "Naive-独立服务器",
+      "type": "naive"
+     },
+     {
+      "name": "Naive-QUIC不支持",
+      "type": "naive"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "高速组",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,高速组"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "230cff661e7d4d0580c36fecf0b35709462ed1fe7bfddf4d6139d1a0a42f34d9"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "06_wireguard_multi_peer.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "48c20b242453315e461e2a2fd5a97aab7c054252ca8ceafedddef946530e3ea1",
+    "matchRules": [
+     "MATCH,隧道"
+    ],
+    "proxies": 2,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "WG-单节点",
+      "type": "wireguard"
+     },
+     {
+      "name": "WG-多对端",
+      "type": "wireguard"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "隧道",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,隧道"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "a8cb9fa7cab67aa08ad2546bd2c3b9c329a4a6df565640fa543884b465239247"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "07_load_balance_and_probes.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "proxy group[3]: unsupported strategy: magic-unknown"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "2272a8e93ca038f2f795048efd455e53a70a9120a5626e0050619b588d4e7de4",
+    "matchRules": [
+     "MATCH,均衡-按网站"
+    ],
+    "proxies": 2,
+    "proxyGroups": 5,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点1",
+      "type": "ss"
+     },
+     {
+      "name": "节点2",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "均衡-按网站",
+      "type": "load-balance"
+     },
+     {
+      "name": "均衡-轮询",
+      "type": "load-balance"
+     },
+     {
+      "name": "均衡-源加网站",
+      "type": "load-balance"
+     },
+     {
+      "name": "均衡-未知策略",
+      "type": "load-balance"
+     },
+     {
+      "name": "测速-自定义状态",
+      "type": "url-test"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,均衡-按网站"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "f7d9fca010c7d0f1a67148b10537b1396c7426d4ba355ee1e22fc6120aa624f4"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "08_filters_and_lookahead.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "a4b80f9edbdf37379022f28cca50b7d66fcf2392891657ff740506f8a5671a7b",
+    "matchRules": [
+     "MATCH,去信息节点"
+    ],
+    "proxies": 4,
+    "proxyGroups": 6,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "香港-01",
+      "type": "ss"
+     },
+     {
+      "name": "香港-倍率3x",
+      "type": "vless"
+     },
+     {
+      "name": "日本-测试",
+      "type": "hysteria2"
+     },
+     {
+      "name": "到期时间-2099",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "去信息节点",
+      "type": "url-test"
+     },
+     {
+      "name": "去测试节点",
+      "type": "fallback"
+     },
+     {
+      "name": "香港低倍率",
+      "type": "select"
+     },
+     {
+      "name": "排除SS和HY2",
+      "type": "select"
+     },
+     {
+      "name": "排除过滤",
+      "type": "select"
+     },
+     {
+      "name": "后顾环视回退",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,去信息节点"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "c884b73b4f33ee7ca081ee80f64d53222d50b154db19e7c8c1d6cbe90c528744"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "09_cycles_and_missing_members.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "proxy group[4]: unsupported type: The group [链式不支持] with relay type was removed, please using dialer-proxy instead"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "b84eb3e7daaef1261601d565ef8545501e34c075d021b4d7541b065e6d769082",
+    "matchRules": [
+     "MATCH,组甲"
+    ],
+    "proxies": 1,
+    "proxyGroups": 5,
+    "rules": 2
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点A",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "组甲",
+      "type": "select"
+     },
+     {
+      "name": "组乙",
+      "type": "select"
+     },
+     {
+      "name": "自环组",
+      "type": "fallback"
+     },
+     {
+      "name": "空组保留",
+      "type": "select"
+     },
+     {
+      "name": "链式不支持",
+      "type": "relay"
+     }
+    ],
+    "rules": 2,
+    "matchRules": [
+     "MATCH,组甲"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "cb297623a04f2f554ef138ca18c60e09ee9868446c641c2e6e53781c3817a6c9"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "10_dedup_and_info_nodes.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "proxy 香港 is the duplicate name"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "568ec1a1cbbcad7219df7b58a2340c721ee74dad37399ac80ce53a82affd68dc",
+    "matchRules": [
+     "MATCH,用甲"
+    ],
+    "proxies": 8,
+    "proxyGroups": 2,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "香港",
+      "type": "ss"
+     },
+     {
+      "name": "香港",
+      "type": "ss"
+     },
+     {
+      "name": "香港",
+      "type": "ss"
+     },
+     {
+      "name": "相同节点甲",
+      "type": "trojan"
+     },
+     {
+      "name": "相同节点乙",
+      "type": "trojan"
+     },
+     {
+      "name": "带\t控制\u0007字符",
+      "type": "ss"
+     },
+     {
+      "name": "剩余流量：100 GB",
+      "type": "ss"
+     },
+     {
+      "name": "到期时间：2099-01-01",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "用甲",
+      "type": "select"
+     },
+     {
+      "name": "用乙",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,用甲"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "ea593b16210fe6bb7b5c981032ed7f0e730955e4b0e1718a2c4181441db49b6c"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "11_rules_all_types_and_merge.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "rules[32] [UID,1000,DIRECT] error: uid rule not support this platform"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "712a997992d44f18f22a65adafd83db014c513f494cdaf8a58e029b55e27d9fd",
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 36
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "主线",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 36,
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "31f2f0a1dde16f164aabbf71c6becbe0b307b4bda22c41a2fd2b9c3231e4607f"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "12_logic_and_sub_rules.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "rules[4] [SUB-RULE,(NETWORK,udp),missing-sub] error: sub-rule [missing-sub] not found"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "37c6f0434a56eb7379ebe181c7a682585a0297e676daf412cd05f45dafaffe58",
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 7
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 7,
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "c51abf1fb75c9786939db473fefec673eae323323c46bddfe4a21d1d01f5b2bd"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "13_rule_providers_and_sets.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": {
+      "remote-names": {
+       "type": "http",
+       "behavior": "domain",
+       "format": "yaml",
+       "url": "https://rules.example/names.yaml",
+       "interval": 86400,
+       "proxy": "代理"
+      },
+      "remote-ips": {
+       "type": "http",
+       "behavior": "ipcidr",
+       "format": "text",
+       "url": "https://rules.example/ips.txt",
+       "interval": 43200
+      },
+      "local-safe": {
+       "type": "file",
+       "behavior": "classical",
+       "format": "text",
+       "path": "./sub/custom.list"
+      },
+      "local-unsafe-dotdot": {
+       "type": "file",
+       "behavior": "domain",
+       "path": "../secret.yaml"
+      },
+      "local-unsafe-abs": {
+       "type": "file",
+       "behavior": "domain",
+       "path": "/etc/hosts"
+      },
+      "inline-block": {
+       "type": "inline",
+       "behavior": "domain",
+       "payload": [
+        "+.ad.example",
+        "tracker.example"
+       ]
+      }
+     },
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "ca68003f72527599dee1724030bd2902914d35549c9da2c768a1fa58075a7084",
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 8
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 8,
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "45f4e6479529e7e9a3ebd703ffce7325b2276879cf3ed18b29cdda4dc0f43480"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "14_dns_full_fakeip_doubt.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": {
+      "cn-domains": {
+       "type": "inline",
+       "behavior": "domain",
+       "payload": [
+        "+.cn.example"
+       ]
+      }
+     },
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {
+      "*.local.example": "127.0.0.1",
+      "multi.example": [
+       "198.51.100.1",
+       "198.51.100.2"
+      ],
+      "alias.example": "target.example"
+     },
+     "dns": {
+      "enable": true,
+      "prefer-h3": false,
+      "ipv6": true,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.cn.example/dns-query#DIRECT",
+       "tls://dot.global.example:853#代理"
+      ],
+      "fallback": [
+       "https://dns.overseas.example/dns-query#代理"
+      ],
+      "fallback-filter": {
+       "geoip": true,
+       "geoip-code": "CN",
+       "ipcidr": [
+        "240.0.0.0/4",
+        "0.0.0.0/32"
+       ],
+       "domain": [
+        "+.blocked.example",
+        "exact.blocked.example"
+       ],
+       "geosite": [
+        "gfw"
+       ]
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "fake-ip",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "fdfe:dcba:9876::1/64",
+      "fake-ip-filter": [
+       "*.proxy.example",
+       "+.stream.example",
+       "geosite:gfw",
+       "rule-set:cn-domains"
+      ],
+      "fake-ip-filter-mode": "whitelist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "223.5.5.5",
+       "119.29.29.29:53"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": {
+       "geosite:cn,private": [
+        "223.5.5.5"
+       ],
+       "rule-set:cn-domains,+.home.example": "114.114.114.114",
+       "*.corp.example": [
+        "tcp://10.0.0.53"
+       ]
+      },
+      "proxy-server-nameserver": [
+       "114.114.114.114"
+      ],
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": [
+       "system"
+      ],
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "38d881d3c053662c4346a453bf4ecad42fb8731a4b14dc7525f9361e45ddaed9",
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "91f8ae55a851107c11c51d7117523c60332edaa89ef2caaf800fa7b0e1eb573a"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "15_dns_respect_rules_and_drops.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "dns: if “respect-rules” is turned on, “proxy-server-nameserver” cannot be empty"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": true,
+      "prefer-h3": true,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": true,
+      "nameserver": [
+       "https://ok.dns.example/dns-query",
+       "quic://q.dns.example:853",
+       "https://h3.dns.example/dns-query#h3=true"
+      ],
+      "fallback": [
+       "quic://only-quic.example",
+       "https://bad-h3.example/dns-query#出口组&h3=true"
+      ],
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "223.5.5.5",
+       "https://not-an-ip.example/dns-query"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": [
+       "dhcp://en0"
+      ],
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "78c42042dcc9978227fab72b7eab9fcafe698ac0acd698a8dca60413f4f6cf1e",
+    "matchRules": [
+     "MATCH,出口组"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "出口组",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,出口组"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "15778eeee7bf69cd1c44bbbd1de3c50f1ea31086fafa2260bf2419617dde281b"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "16_dns_disabled_and_ignored_general.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 7890,
+     "socks-port": 7891,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 7892,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": true,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "127.0.0.1:9090",
+     "secret": "top-secret-token",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "223.5.5.5"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": true,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true,
+      "stack": "system"
+     },
+     "sniffer": {
+      "enable": true,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     },
+     "global-client-fingerprint": "safari"
+    },
+    "digest": "27079443431f0ec9eced7b46755395e24be9debdbb70e06104e9dc86d658113b",
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,代理"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "4fbfa1abbf6ea29cdf1b73c2d411e8f11a51a3b650aa68c3c683d0ad983e8c58"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "17_mode_global.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "global",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "ca878eaef4f27a4f74c69e9da5d6f2474ea804d40374734379541db2f3c4efa3",
+    "matchRules": [],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 0
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "全球节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "GLOBAL",
+      "type": "select"
+     }
+    ],
+    "rules": 0,
+    "matchRules": [],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "f77c79fec5c5fd60026ddfc968d522ed899364bb4311d497d293fcee3cb65af7"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "18_no_match_and_dropped_rule_warning.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "rules[1] [UNKNOWN-RULE,secret.example,代理] error: unsupported rule type: UNKNOWN-RULE"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "c30529d7cbca8afc0551d2a69d3696f643980d77367dd495cdb8170074d8b719",
+    "matchRules": [],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 4
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "代理",
+      "type": "select"
+     }
+    ],
+    "rules": 4,
+    "matchRules": [],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "23f8c10cce18dbeb79e046c0443da085bfc518a4af9e116d60d5e673d19dd451"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "19_proxy_providers_parts_and_wanted.yaml": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": {
+      "remote-sub": {
+       "type": "http",
+       "url": "https://sub.example/nodes.yaml",
+       "interval": 3600,
+       "filter": "香港|日本",
+       "override": {
+        "additional-prefix": "[远端]",
+        "udp": false,
+        "proxy-name": [
+         {
+          "pattern": "IPLC-(\\d+)",
+          "target": "专线$1"
+         }
+        ]
+       }
+      },
+      "inline-sub": {
+       "type": "inline",
+       "payload": [
+        {
+         "name": "内联节点",
+         "type": "trojan",
+         "server": "inline.example",
+         "port": 443,
+         "password": "inline-pass"
+        }
+       ]
+      },
+      "local-file-sub": {
+       "type": "file",
+       "path": "./nodes.yaml"
+      }
+     },
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "fa51232c5880315d12ccf2fb6cb8d0d276881149765ab9c0eceee5be0fcdf48f",
+    "matchRules": [
+     "MATCH,全部"
+    ],
+    "proxies": 1,
+    "proxyGroups": 3,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "本地节点",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "全部",
+      "type": "select"
+     },
+     {
+      "name": "仅提供者",
+      "type": "url-test"
+     },
+     {
+      "name": "仅内置",
+      "type": "fallback"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,全部"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "799d353e0da0ece3adafb06c28df620a03a09dd4e68cb0834a4ef266276be2ea"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "20_lenient_types_bom_anchors.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "yaml: line 20: mapping key already defined"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "出错": {
+     "code": -32011,
+     "message": "yaml: line 20: mapping key already defined",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "yaml: line 20: mapping key already defined"
+       }
+      ]
+     }
+    }
+   },
+   "profile.preview": {
+    "出错": {
+     "code": -32011,
+     "message": "the source: yaml: line 20: mapping key already defined",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "line": 20,
+        "message": "the source: yaml: line 20: mapping key already defined"
+       }
+      ],
+      "reason": "compose_source"
+     }
+    }
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "21_mixed_bad_and_unsupported.yaml": {
+   "config.validate": {
+    "issues": [
+     {
+      "message": "yaml: unmarshal errors: proxies[8]: cannot unmarshal string into map[string]interface {}"
+     }
+    ]
+   },
+   "profile.inspect": {
+    "出错": {
+     "code": -32011,
+     "message": "yaml: unmarshal errors: proxies[8]: cannot unmarshal string into map[string]interface {}",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "yaml: unmarshal errors: proxies[8]: cannot unmarshal string into map[string]interface {}"
+       }
+      ]
+     }
+    }
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "正常节点",
+      "type": "ss"
+     },
+     {
+      "name": "不支持SSR",
+      "type": "ssr"
+     },
+     {
+      "name": "不支持TUIC",
+      "type": "tuic"
+     },
+     {
+      "name": "不支持Snell",
+      "type": "snell"
+     },
+     {
+      "name": "代理链丢弃",
+      "type": "vless"
+     },
+     {
+      "name": "端口是数组",
+      "type": "ss"
+     },
+     {
+      "name": "服务器坏地址",
+      "type": "ss"
+     },
+     {
+      "name": "旧流加密丢弃",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "出口",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,出口"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    }
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "22_json_clash_and_dns_rule_mode.json": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": true,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "223.5.5.5"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "fake-ip",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "DOMAIN-SUFFIX,lan.example,real-ip",
+       "GEOSITE,cn,real-ip",
+       "MATCH,fake-ip"
+      ],
+      "fake-ip-filter-mode": "rule",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     }
+    },
+    "digest": "35a86fb60de65c9af7cc05c7ae6d21bd0013b226fe5fb096ca6754c6441f0f14",
+    "matchRules": [
+     "MATCH,主选"
+    ],
+    "proxies": 1,
+    "proxyGroups": 1,
+    "rules": 1
+   },
+   "profile.preview": {
+    "proxies": [
+     {
+      "name": "JSON-SS",
+      "type": "ss"
+     }
+    ],
+    "proxyGroups": [
+     {
+      "name": "主选",
+      "type": "select"
+     }
+    ],
+    "rules": 1,
+    "matchRules": [
+     "MATCH,主选"
+    ],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "9c865609d083975a976f93a8120c7c136329f0675874524939a3a53926d48dcf"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "23_sip008.json": {
+   "config.validate": {
+    "issues": []
+   },
+   "profile.inspect": {
+    "config": {
+     "port": 0,
+     "socks-port": 0,
+     "redir-port": 0,
+     "tproxy-port": 0,
+     "mixed-port": 0,
+     "authentication": [],
+     "skip-auth-prefixes": null,
+     "allow-lan": false,
+     "bind-address": "*",
+     "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+     ],
+     "lan-disallowed-ips": null,
+     "mode": "rule",
+     "unified-delay": false,
+     "log-level": "info",
+     "ipv6": true,
+     "external-controller": "",
+     "secret": "",
+     "interface-name": "",
+     "routing-mark": 0,
+     "geo-auto-update": false,
+     "geo-update-interval": 24,
+     "tcp-concurrent": false,
+     "find-process-mode": "strict",
+     "global-ua": "clash.meta/1.10.0",
+     "etag-support": true,
+     "keep-alive-idle": 0,
+     "keep-alive-interval": 0,
+     "disable-keep-alive": false,
+     "memory-watchdog": false,
+     "memory-limit": 0,
+     "memory-safety-margin": 0,
+     "memory-report-only": false,
+     "proxy-providers": null,
+     "rule-providers": null,
+     "sub-rules": null,
+     "proxies": null,
+     "proxy-groups": null,
+     "rule": null,
+     "hosts": {},
+     "dns": {
+      "enable": false,
+      "prefer-h3": false,
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "use-hosts": true,
+      "use-system-hosts": true,
+      "respect-rules": false,
+      "nameserver": [
+       "https://doh.pub/dns-query",
+       "tls://223.5.5.5:853"
+      ],
+      "fallback": null,
+      "fallback-filter": {
+       "geoip": false,
+       "geoip-code": "",
+       "ipcidr": [],
+       "domain": null,
+       "geosite": []
+      },
+      "fallback-lazy-query": false,
+      "listen": "",
+      "listen-routing-mark": 0,
+      "enhanced-mode": "redir-host",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-filter": [
+       "dns.msftncsi.com",
+       "www.msftncsi.com",
+       "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-ttl": 1,
+      "default-nameserver": [
+       "114.114.114.114",
+       "223.5.5.5",
+       "8.8.8.8",
+       "1.0.0.1"
+      ],
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "nameserver-policy": null,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false
+     },
+     "tun": {
+      "enable": false,
+      "device": "",
+      "dns-mode": "",
+      "dns-hijack": [
+       "0.0.0.0:53"
+      ],
+      "auto-route": true,
+      "auto-detect-interface": true
+     },
+     "sniffer": {
+      "enable": false,
+      "override-destination": true,
+      "sniffing": null,
+      "force-domain": [],
+      "skip-src-address": null,
+      "skip-dst-address": null,
+      "skip-domain": [],
+      "port-whitelist": [],
+      "force-dns-mapping": true,
+      "parse-pure-ip": true,
+      "sniff": {}
+     },
+     "ntp": {
+      "enable": false,
+      "server": "time.apple.com",
+      "port": 123,
+      "interval": 30,
+      "dialer-proxy": "",
+      "write-to-system": false
+     },
+     "geox-url": {
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb",
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat"
+     },
+     "profile": {
+      "store-selected": true,
+      "store-fake-ip": false
+     },
+     "experimental": {
+      "dialer-ip4p-convert": false
+     },
+     "tls": {
+      "certificate": "",
+      "private-key": "",
+      "client-auth-type": "",
+      "client-auth-cert": "",
+      "ech-key": "",
+      "custom-certifactes": null
+     },
+     "mitm": {
+      "enable": false,
+      "hostname": null,
+      "skip-server-cert-verify": false,
+      "url-rewrite": null,
+      "header-rewrite": null,
+      "body-rewrite": null,
+      "map-local": null,
+      "script": null,
+      "h2": false,
+      "limits": {}
+     },
+     "version": 1,
+     "servers": [
+      {
+       "id": "11111111-1111-4111-8111-111111111111",
+       "remarks": "SIP008-香港",
+       "server": "hk.sip008.example",
+       "server_port": 8388,
+       "password": "sip008-password-1",
+       "method": "chacha20-ietf-poly1305"
+      },
+      {
+       "id": "22222222-2222-4222-8222-222222222222",
+       "remarks": "SIP008-带插件",
+       "server": "us.sip008.example",
+       "server_port": "443",
+       "password": "sip008-password-2",
+       "method": "aes-256-gcm",
+       "plugin": "v2ray-plugin",
+       "plugin_opts": "tls;host=cdn.sip008.example;path=/v2;mux=0"
+      },
+      {
+       "id": "33333333-3333-4333-8333-333333333333",
+       "remarks": "SIP008-淘汰加密跳过",
+       "server": "bad.sip008.example",
+       "server_port": 8388,
+       "password": "bad-password",
+       "method": "aes-256-cfb"
+      }
+     ],
+     "bytes_used": 1024,
+     "bytes_remaining": 2048
+    },
+    "digest": "3cf3f5abc84d6fbc0c393a4691a20aeb737c0a9070e11912888fea21cc22ed5f",
+    "matchRules": [],
+    "proxies": 0,
+    "proxyGroups": 0,
+    "rules": 0
+   },
+   "profile.preview": {
+    "proxies": [],
+    "proxyGroups": [],
+    "rules": 0,
+    "matchRules": [],
+    "sections": {},
+    "report": {
+     "inbounds": 0,
+     "removed": [],
+     "hostEffects": [],
+     "unresolved": []
+    },
+    "digest": "46f8ec3ae4113cc1a82dff5dead56ac1ed52801269f277d0993eb755ea2fe4c0"
+   },
+   "convert.subscription": {
+    "出错": {
+     "code": -32011,
+     "message": "convert v2ray subscribe error: format invalid",
+     "data": {
+      "kind": "rejected",
+      "issues": [
+       {
+        "message": "convert v2ray subscribe error: format invalid"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "profile.preview 带文字": {
+  "proxies": [
+   {
+    "name": "香港-SS2022",
+    "type": "ss"
+   },
+   {
+    "name": "日本-AEAD",
+    "type": "ss"
+   },
+   {
+    "name": "新加坡-OBFS",
+    "type": "ss"
+   },
+   {
+    "name": "美国-V2RayPlugin",
+    "type": "ss"
+   }
+  ],
+  "proxyGroups": [
+   {
+    "name": "节点选择",
+    "type": "select"
+   },
+   {
+    "name": "自动测速",
+    "type": "url-test"
+   },
+   {
+    "name": "故障转移",
+    "type": "fallback"
+   }
+  ],
+  "rules": 3,
+  "matchRules": [
+   "MATCH,节点选择"
+  ],
+  "sections": {},
+  "report": {
+   "inbounds": 0,
+   "removed": [],
+   "hostEffects": [],
+   "unresolved": []
+  },
+  "document": "mode: rule\nproxies:\n  - name: 香港-SS2022\n    type: ss\n    server: hk1.example\n    port: 8388\n    cipher: 2022-blake3-aes-128-gcm\n    password: YWJjZGVmZ2hpamtsbW5vcA==:MTIzNDU2Nzg5MGFiY2RlZg==\n    udp: true\n  - name: 日本-AEAD\n    type: ss\n    server: jp1.example\n    port: 8389\n    cipher: chacha20-ietf-poly1305\n    password: demo-password-1\n    udp: false\n  - name: 新加坡-OBFS\n    type: ss\n    server: sg1.example\n    port: 80\n    cipher: aes-128-gcm\n    password: demo-password-2\n    plugin: obfs\n    plugin-opts:\n      mode: http\n      host: cdn.sg1.example\n  - name: 美国-V2RayPlugin\n    type: ss\n    server: us1.example\n    port: 443\n    cipher: aes-256-gcm\n    password: demo-password-3\n    plugin: v2ray-plugin\n    plugin-opts:\n      mode: websocket\n      tls: true\n      host: ws.us1.example\n      path: /ss-ws\n      mux: false\nproxy-groups:\n  - name: 节点选择\n    type: select\n    proxies:\n      - 自动测速\n      - 故障转移\n      - 香港-SS2022\n      - DIRECT\n  - name: 自动测速\n    type: url-test\n    proxies:\n      - 香港-SS2022\n      - 日本-AEAD\n      - 新加坡-OBFS\n      - 美国-V2RayPlugin\n    url: https://test.example/generate_204\n    interval: 300\n    tolerance: 50\n  - name: 故障转移\n    type: fallback\n    proxies:\n      - 香港-SS2022\n      - 美国-V2RayPlugin\n    url: https://test.example/generate_204\n    interval: 600\nrules:\n  - DOMAIN-SUFFIX,direct.example,DIRECT\n  - DOMAIN-SUFFIX,ads.example,REJECT\n  - MATCH,节点选择\n",
+  "digest": "cc7c850bda7c2bb0b348ef8de11ab86e5cc7c8b1f45994e1f251e33ad593d240"
+ },
+ "validate.proxies": {
+  "issues": [
+   {
+    "index": 0,
+    "message": "'' has unset fields: port, server, uuid"
+   },
+   {
+    "index": 2,
+    "message": "unknown proxy type '怪'"
+   },
+   {
+    "index": 4,
+    "message": "cannot parse 'port' as int: value out of range"
+   }
+  ]
+ },
+ "validate.filters": {
+  "issues": [
+   {
+    "index": 0,
+    "message": "error parsing regexp: Parsing error at position 1: Opening parenthesis without closing parenthesis in `(`"
+   },
+   {
+    "index": 2,
+    "message": "error parsing regexp: Parsing error at position 3: Invalid character class in `[a-`"
+   }
+  ]
+ },
+ "ruleSet.dump": {
+  "出错": {
+   "code": -32011,
+   "message": "BadMagicNumber(1819894128)\nBadMagicNumber(1819894128)",
+   "data": {
+    "kind": "rejected",
+    "issues": [
+     {
+      "message": "BadMagicNumber(1819894128)\nBadMagicNumber(1819894128)"
+     }
+    ]
+   }
+  }
+ },
+ "ruleSet.inspect": {
+  "出错": {
+   "code": -32602,
+   "message": "missing field `name` at line 1 column 65",
+   "data": {
+    "kind": "invalid_params",
+    "path": "name"
+   }
+  }
+ },
+ "ruleSet.compile": {
+  "出错": {
+   "code": -32016,
+   "message": "the core is not running",
+   "data": {
+    "kind": "unavailable",
+    "target": ""
+   }
+  }
+ },
+ "config.decrypt": {
+  "text": "payload:\n  - '+.example.com'\n  - 'a.example.org'\n"
+ },
+ "没有的请求": {
+  "出错": {
+   "code": -32601,
+   "message": "unknown method: no.such",
+   "data": {
+    "kind": "unsupported",
+    "method": "no.such"
+   }
+  }
+ },
+ "参数不对": {
+  "出错": {
+   "code": -32602,
+   "message": "invalid type: integer `1`, expected a string at line 1 column 11",
+   "data": {
+    "kind": "invalid_params",
+    "path": "1"
+   }
+  }
+ }
+}

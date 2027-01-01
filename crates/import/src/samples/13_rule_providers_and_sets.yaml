@@ -1,0 +1,57 @@
+# rule-providers：http（SHA-256 16 位文件名 + proxy/默认直连）、file（安全校验）、inline（落 files）
+proxies:
+  - name: 节点
+    type: ss
+    server: set.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 代理
+    type: select
+    proxies: [节点]
+
+rule-providers:
+  remote-names:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://rules.example/names.yaml
+    interval: 86400
+    proxy: 代理
+  remote-ips:
+    type: http
+    behavior: ipcidr
+    format: text
+    url: https://rules.example/ips.txt
+    interval: 43200
+  local-safe:
+    type: file
+    behavior: classical
+    format: text
+    path: ./sub/custom.list
+  local-unsafe-dotdot:
+    type: file
+    behavior: domain
+    path: ../secret.yaml
+  local-unsafe-abs:
+    type: file
+    behavior: domain
+    path: /etc/hosts
+  inline-block:
+    type: inline
+    behavior: domain
+    payload:
+      - "+.ad.example"
+      - "tracker.example"
+
+rules:
+  - RULE-SET,remote-names,代理
+  - RULE-SET,remote-ips,DIRECT
+  - RULE-SET,remote-ips,DIRECT,no-resolve
+  - RULE-SET,remote-ips,DIRECT,src
+  - RULE-SET,local-safe,代理
+  - RULE-SET,inline-block,REJECT
+  - RULE-SET,local-unsafe-dotdot,代理
+  - MATCH,代理

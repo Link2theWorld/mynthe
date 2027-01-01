@@ -1,0 +1,29 @@
+[package]
+name = "mesh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+boring.workspace = true
+boringtun.workspace = true
+bytes.workspace = true
+hello.workspace = true
+line.workspace = true
+model.workspace = true
+pool.workspace = true
+socket2.workspace = true
+stack.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time", "sync", "rt", "macros"] }
+tracing.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+spare.workspace = true
+tokio = { workspace = true, features = ["full", "test-util"] }

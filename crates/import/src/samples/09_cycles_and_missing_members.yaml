@@ -1,0 +1,29 @@
+# 组套组环、自环、PASS/COMPATIBLE、不存在成员、relay 丢弃、保留空组
+proxies:
+  - name: 节点A
+    type: ss
+    server: a.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 组甲
+    type: select
+    proxies: [组乙, 节点A, PASS, COMPATIBLE, 不存在的节点]
+  - name: 组乙
+    type: select
+    proxies: [组甲, REJECT-DROP]
+  - name: 自环组
+    type: fallback
+    proxies: [自环组]
+  - name: 空组保留
+    type: select
+    proxies: [不存在的节点]
+  - name: 链式不支持
+    type: relay
+    proxies: [节点A]
+
+rules:
+  - DOMAIN,test.example,链式不支持
+  - MATCH,组甲

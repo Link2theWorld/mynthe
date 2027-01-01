@@ -1,0 +1,46 @@
+# 三种负载均衡策略、未知策略兜底、以及全部探针参数和 expected-status
+proxies:
+  - name: 节点1
+    type: ss
+    server: n1.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+  - name: 节点2
+    type: ss
+    server: n2.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p2"
+
+proxy-groups:
+  - name: 均衡-按网站
+    type: load-balance
+    strategy: consistent-hashing
+    proxies: [节点1, 节点2]
+    url: https://probe.example/204
+    interval: 120
+    timeout: 3000
+    lazy: false
+    expected-status: 200/204/300-302
+  - name: 均衡-轮询
+    type: load-balance
+    strategy: round-robin
+    proxies: [节点1, 节点2]
+    expected-status: "*"
+  - name: 均衡-源加网站
+    type: load-balance
+    strategy: sticky-sessions
+    proxies: [节点1, 节点2]
+  - name: 均衡-未知策略
+    type: load-balance
+    strategy: magic-unknown
+    proxies: [节点1, 节点2]
+  - name: 测速-自定义状态
+    type: url-test
+    proxies: [节点1, 节点2]
+    tolerance: 80
+    expected-status: [200, 204]
+
+rules:
+  - MATCH,均衡-按网站

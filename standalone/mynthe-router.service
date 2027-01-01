@@ -1,0 +1,16 @@
+# 软路由才要。和核心分开：核心停了、崩了，规则还在，家里设备只会断网。
+[Unit]
+Description=mynthe router firewall rules
+Before=mynthe.service
+After=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 改成家里设备接的那张网卡。
+Environment=LAN=lan0
+ExecStart=/usr/local/lib/mynthe/router.sh on
+ExecStop=/usr/local/lib/mynthe/router.sh off
+
+[Install]
+WantedBy=multi-user.target

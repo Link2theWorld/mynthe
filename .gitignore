@@ -1,0 +1,5 @@
+/target
+/.tools
+/.work
+*.local.toml
+/e2e/certs

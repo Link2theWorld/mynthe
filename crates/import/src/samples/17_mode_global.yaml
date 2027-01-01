@@ -1,0 +1,14 @@
+# mode: global 指向名叫 GLOBAL 的线路组
+mode: global
+proxies:
+  - name: 全球节点
+    type: ss
+    server: global.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: GLOBAL
+    type: select
+    proxies: [全球节点, DIRECT]

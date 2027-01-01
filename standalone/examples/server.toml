@@ -1,0 +1,55 @@
+# 当服务器用：开四个口子给自己的手机、电脑连。用不着的整段删掉。
+# 钥匙用 `mynthe keys` 生成，把下面的换掉；别直接用例子里的。
+format = 2
+
+# 连进来的人要去哪里，都从这台机器直接出去。
+# 去服务器自己和它内网的地址默认不许。
+[send]
+all = "direct"
+
+# ① VLESS 加 REALITY：不用自己的域名和证书，写一个支持 TLS 1.3 的网站当握手目标。
+[[serve]]
+name = "vless"
+kind = "vless"
+address = "0.0.0.0:443"
+users = [{ name = "手机", password = "c5c0ffdc-d0b5-411a-8eea-83e3df36e4ee" }]
+[serve.settings]
+flow = true                                    # 客户端要写 flow: xtls-rprx-vision
+[serve.settings.secure.reality]
+cover = "www.example.com:443"                  # 没登录的人看到的就是这个网站
+names = ["www.example.com"]                    # 客户端的 servername 要写这里面的
+key = "VdGGS7Idgr4sHVVOrybMtUjqmiEY1ZCENU5127aBU5g"   # 私钥；对应的公钥写到客户端
+ids = ["b6a9317a"]                             # 短编号，客户端写一样的
+
+# ② HY2：丢包多的线路最快。走 UDP，要正式证书。
+[[serve]]
+name = "hy2"
+kind = "hy2"
+address = "0.0.0.0:443"
+users = [{ name = "手机", password = "l6uDkY2to77cCbjJtcJaKFPz" }]
+[serve.settings]
+name = "vpn.example.com"
+cert = "/etc/mynthe/cert.pem"
+key = "/etc/mynthe/cert.key"
+# gate = "随便写一串"                          # 要混淆就写上，客户端的 obfs-password 写一样的
+
+# ③ Naive：走标准的 HTTP/2。要正式证书。
+[[serve]]
+name = "naive"
+kind = "naive"
+address = "0.0.0.0:8443"
+users = [{ name = "user", password = "l6uDkY2to77cCbjJtcJaKFPz" }]
+[serve.settings]
+name = "vpn.example.com"
+cert = "/etc/mynthe/cert.pem"
+key = "/etc/mynthe/cert.key"
+cover = "http://www.example.com"                 # 没登录的人看到的网站，也可以不写
+
+# ④ Shadowsocks：两台服务器之间转发用，最省处理器。
+[[serve]]
+name = "ss"
+kind = "ss"
+address = "0.0.0.0:8388"
+users = [{ name = "中转", password = "aUOPWfmj5esvtXWW02E4YQ==" }]
+[serve.settings]
+method = "2022-blake3-aes-128-gcm"

@@ -1,0 +1,248 @@
+//! 在内存里的一条管子上装成 Myntra，和核心说话。
+//! 对着真程序的整套流程在 `e2e/walkthrough.py`。
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use control::{Desk, Tap};
+use model::Secret;
+use serde_json::{Value, json};
+use tokio::io::{AsyncWriteExt, DuplexStream, duplex};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
+use crate::talk::{TalkError, talk};
+use crate::wire::{self, WireError};
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// 每个测试一个文件夹，用完就删。
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let at = std::env::temp_dir().join(format!("myntra-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&at).unwrap();
+        Self(at)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Ui {
+    io: DuplexStream,
+    next: u64,
+    /// 等回答时顺便收到的。
+    said: VecDeque<Value>,
+    core: JoinHandle<Result<(), TalkError>>,
+    home: Folder,
+}
+
+impl Ui {
+    async fn new(name: &str) -> Self {
+        let (mut near, far) = duplex(1 << 20);
+        let hello = Arc::new(hello::Hello::load(None).unwrap());
+        let desk = Arc::new(Desk::open(hello, Tap::default(), None).await.unwrap());
+        let core = tokio::spawn(async move { talk(desk, far, &Secret::new(TOKEN.into())).await });
+        assert!(wire::tests::front(&mut near, TOKEN, 2).await);
+        Self { io: near, next: 0, said: VecDeque::new(), core, home: Folder::new(name) }
+    }
+
+    async fn greet(&mut self) {
+        let range = json!({ "protocol": { "min": 1, "max": 1 } });
+        assert_eq!(self.ask("core.hello", range).await.unwrap()["protocol"], 1);
+        let home = self.home.0.clone();
+        self.ask("core.init", json!({ "home": home })).await.unwrap();
+    }
+
+    async fn write(&mut self, what: Value) {
+        wire::write(&mut self.io, what.to_string().as_bytes()).await.unwrap();
+    }
+
+    async fn read(&mut self) -> Value {
+        let got = timeout(Duration::from_secs(5), wire::read(&mut self.io, 1 << 20)).await;
+        serde_json::from_slice(&got.unwrap().unwrap().unwrap()).unwrap()
+    }
+
+    async fn send(&mut self, method: &str, params: Value) -> u64 {
+        self.next += 1;
+        let (id, jsonrpc) = (self.next, "2.0");
+        self.write(json!({ "jsonrpc": jsonrpc, "id": id, "method": method, "params": params }))
+            .await;
+        id
+    }
+
+    /// 等这一句的回答。出错时回是哪一种。
+    async fn answer(&mut self, id: u64) -> Result<Value, String> {
+        loop {
+            let got = self.read().await;
+            if got["id"] == id {
+                let kind = got["error"]["data"]["kind"].as_str();
+                return kind.map_or(Ok(got["result"].clone()), |kind| Err(kind.into()));
+            }
+            self.said.push_back(got);
+        }
+    }
+
+    async fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.send(method, params).await;
+        self.answer(id).await
+    }
+
+    /// 下一条核心主动说的。
+    async fn event(&mut self) -> Value {
+        let got = match self.said.pop_front() {
+            Some(got) => got,
+            None => self.read().await,
+        };
+        assert_eq!(got["method"], "$/event");
+        got["params"].clone()
+    }
+
+    async fn apply(&mut self, text: &str) -> Result<Value, String> {
+        let at = self.home.0.join("config.yaml");
+        std::fs::write(&at, text).unwrap();
+        let whole = json!({ "path": at, "selection": {} });
+        self.ask("config.apply", json!({ "source": { "whole": whole } })).await
+    }
+}
+
+const PLAN: &str = "
+proxy-groups:
+  - {name: 选择, type: select, proxies: [REJECT, DIRECT]}
+rules:
+  - MATCH,选择
+";
+
+#[tokio::test]
+async fn nothing_before_the_greeting() {
+    let mut ui = Ui::new("次序").await;
+    assert_eq!(ui.ask("core.init", json!({ "home": "/x" })).await, Err("conflict".into()));
+    assert_eq!(ui.ask("traffic.watch", json!({})).await, Err("conflict".into()));
+    let far = json!({ "protocol": { "min": 2, "max": 3 } });
+    assert_eq!(ui.ask("core.hello", far).await, Err("failed".into()));
+    ui.greet().await;
+    assert_eq!(ui.ask("config.general", json!({})).await, Err("conflict".into()));
+    assert_eq!(ui.ask("别的", json!({})).await, Err("unsupported".into()));
+    wire::write(&mut ui.io, br#"{"jsonrpc":"2.0","id":90,"method":"\u522b.\u7684"}"#)
+        .await
+        .unwrap();
+    assert_eq!(ui.answer(90).await, Err("unsupported".into()));
+    assert_eq!(ui.ask("proxy.select", json!({ "group": 1 })).await, Err("invalid_params".into()));
+    // 界面走了，核心也结束，不算出错。
+    drop(ui.io);
+    assert!(timeout(Duration::from_secs(1), ui.core).await.unwrap().unwrap().is_ok());
+}
+
+/// 额度用完就停，补了接着说；取消了就不再说。
+#[tokio::test]
+async fn credit_and_cancel() {
+    let mut ui = Ui::new("额度").await;
+    ui.greet().await;
+    let asked = ui.next + 1;
+    let got = ui.ask("engine.state", json!({ "credit": 1 })).await.unwrap();
+    assert_eq!(got["snapshot"], json!({ "state": "initialized" }));
+    let sub = got["sub"].clone();
+    ui.apply(PLAN).await.unwrap();
+    assert_eq!(
+        ui.event().await,
+        json!({ "sub": sub, "seq": 1, "data": [{ "state": "configured" }] })
+    );
+    ui.ask("engine.start", json!({})).await.unwrap();
+    // 没有额度：只回答，不主动说。
+    ui.ask("core.stats", json!({})).await.unwrap();
+    assert!(ui.said.is_empty());
+    let credit = |n: u64| json!({ "jsonrpc": "2.0", "method": "$/credit", "params": { "sub": sub, "n": n } });
+    ui.write(credit(1)).await;
+    assert_eq!(ui.event().await["data"], json!([{ "state": "running" }]));
+    ui.write(credit(4)).await;
+    ui.write(json!({ "jsonrpc": "2.0", "method": "$/cancel", "params": { "id": asked } })).await;
+    ui.ask("engine.stop", json!({})).await.unwrap();
+    ui.ask("core.stats", json!({})).await.unwrap();
+    assert!(ui.said.is_empty(), "{:?}", ui.said);
+}
+
+/// 一口气发来的，按先后办：选的是最后那个。别的事不用排在它们后面。
+#[tokio::test]
+async fn orders_are_done_in_order() {
+    let mut ui = Ui::new("先后").await;
+    ui.greet().await;
+    ui.apply(PLAN).await.unwrap();
+    let mut ids = Vec::new();
+    for at in 0..20 {
+        let to = if at % 2 == 0 { "DIRECT" } else { "REJECT" };
+        ids.push(ui.send("proxy.select", json!({ "group": "选择", "proxy": to })).await);
+    }
+    for (at, id) in ids.into_iter().enumerate() {
+        let got = ui.answer(id).await.unwrap();
+        assert_eq!(got, json!({ "changed": true, "seq": at + 2 }));
+    }
+    let general = ui.ask("config.general", json!({})).await.unwrap();
+    assert_eq!(general["selections"], json!({ "选择": "REJECT" }));
+}
+
+/// 换不上新的，旧的还在；从来没有过旧的，要说现在谁来都拒绝。
+#[tokio::test]
+async fn a_bad_config_changes_nothing() {
+    let mut ui = Ui::new("坏配置").await;
+    ui.greet().await;
+    assert_eq!(ui.apply("proxies: [").await, Err("rejected".into()));
+    ui.ask("engine.start", json!({})).await.unwrap();
+    assert_eq!(ui.ask("config.general", json!({})).await.unwrap()["fellBack"], true);
+    ui.apply(PLAN).await.unwrap();
+    assert_eq!(ui.apply("proxies: [").await, Err("rejected".into()));
+    assert_eq!(ui.apply(&PLAN.replace("MATCH", "没有这种,x")).await, Err("rejected".into()));
+    // 界面已经把坏的那份写进文件了，改设置时照的还是原来那份。
+    ui.ask("config.patch", json!({ "ipv6": false })).await.unwrap();
+    let rules = ui.ask("rule.list", json!({})).await.unwrap();
+    assert_eq!(rules["rules"], json!([{ "type": "Match", "payload": "", "target": "选择" }]));
+}
+
+/// 订阅里有不支持的线路：跳过它，说清楚哪个组少了线路、哪个组空了。
+#[tokio::test]
+async fn skipped_lines_are_told() {
+    let mut ui = Ui::new("跳过").await;
+    ui.greet().await;
+    let text = "
+proxies:
+  - {name: 好, type: socks5, server: a.example, port: 1}
+  - {name: 怪, type: snell, server: a.example, port: 1, psk: x}
+  - {name: 写坏, type: vless, server: a.example, port: 1, uuid: 不是}
+  - {name: 只有地址, type: trojan, server: 192.0.2.7, port: 1, password: x}
+  - {name: 行, type: ss, server: a.example, port: 1, cipher: aes-128-gcm, password: x}
+proxy-groups:
+  - {name: 少了, type: select, proxies: [怪, 行]}
+  - {name: 空了, type: url-test, proxies: [怪, DIRECT]}
+rules: ['MATCH,少了']
+";
+    let got = ui.apply(text).await.unwrap();
+    let told = got["warnings"].as_array().unwrap().iter().filter(|w| w["level"] == "warning");
+    let told: Vec<_> = told
+        .map(|w| (w["code"].as_str().unwrap(), w["subject"]["name"].as_str().unwrap()))
+        .collect();
+    assert!(told.contains(&("proxy_quarantined", "怪")), "{told:?}");
+    assert!(told.contains(&("proxy_quarantined", "写坏")), "{told:?}");
+    assert!(!told.iter().any(|(_, name)| *name == "只有地址"), "{told:?}");
+    assert!(told.contains(&("group_members_dropped", "少了")), "{told:?}");
+    assert!(told.contains(&("group_refused", "空了")), "{told:?}");
+    assert_eq!(
+        ui.ask("proxy.groups", json!({})).await.unwrap()["groups"][1]["all"],
+        json!(["REJECT"])
+    );
+}
+
+#[tokio::test]
+async fn nonsense_ends_the_talk() {
+    for nonsense in [&[0xff; 8][..], b"\x02\0\0\0[]", b"\x05\0\0\0{\"id\"", b"\0\0\0\0"] {
+        let mut ui = Ui::new("乱说").await;
+        ui.io.write_all(nonsense).await.unwrap();
+        let ended = timeout(Duration::from_secs(5), ui.core).await.unwrap().unwrap();
+        assert!(matches!(ended, Err(TalkError::Wire(WireError::Garbled))), "{ended:?}");
+    }
+}

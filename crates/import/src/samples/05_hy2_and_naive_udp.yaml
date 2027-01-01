@@ -1,0 +1,46 @@
+# Hysteria2 跳端口/带宽/混淆 + 同服务器 Naive 自动借用 HY2 传数据报
+proxies:
+  - name: HY2-主节点
+    type: hysteria2
+    server: edge1.example
+    port: 443
+    ports: 20000-20100/30000
+    hop-interval: 25
+    password: "hy2-secret"
+    sni: edge1.example
+    obfs: salamander
+    obfs-password: "cover-secret"
+    up: "50 Mbps"
+    down: "1 Gbps"
+    fingerprint: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  - name: Naive-同服务器
+    type: naive
+    server: EDGE1.example
+    port: 443
+    username: "alice"
+    password: "naive-secret"
+    sni: edge1.example
+  - name: Naive-独立服务器
+    type: naive
+    server: edge2.example
+    port: 443
+    username: "bob"
+    password: "naive-secret-2"
+  - name: Naive-QUIC不支持
+    type: naive
+    server: edge3.example
+    port: 443
+    proto: quic
+    username: "carol"
+    password: "naive-secret-3"
+
+proxy-groups:
+  - name: 高速组
+    type: select
+    proxies:
+      - Naive-同服务器
+      - HY2-主节点
+      - Naive-独立服务器
+
+rules:
+  - MATCH,高速组

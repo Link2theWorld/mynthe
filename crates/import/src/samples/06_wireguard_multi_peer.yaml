@@ -1,0 +1,41 @@
+# WireGuard：单 peer 与多 peer 两种写法、reserved 数组和 base64
+proxies:
+  - name: WG-单节点
+    type: wireguard
+    server: wg1.example
+    port: 51820
+    ip: 10.0.0.2
+    ipv6: fd00::2/128
+    private-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    public-key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+    pre-shared-key: CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=
+    mtu: 1420
+    reserved: [1, 2, 3]
+    allowed-ips:
+      - 0.0.0.0/0
+      - "::/0"
+    persistent-keepalive: 25
+  - name: WG-多对端
+    type: wireguard
+    ip: 10.0.1.2/32
+    private-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    reserved: AQID
+    peers:
+      - server: wg2.example
+        port: 2408
+        public-key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+        allowed-ips:
+          - 0.0.0.0/0
+      - server: wg3.example
+        port: 2409
+        public-key: DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD=
+        allowed-ips:
+          - "::/0"
+
+proxy-groups:
+  - name: 隧道
+    type: select
+    include-all: true
+
+rules:
+  - MATCH,隧道

@@ -1,0 +1,53 @@
+# 正则筛选（含环视改写与无法改写的回退）、exclude-filter、exclude-type、include-all*
+proxies:
+  - name: 香港-01
+    type: ss
+    server: hk1.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+  - name: 香港-倍率3x
+    type: vless
+    server: hk2.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555551
+  - name: 日本-测试
+    type: hysteria2
+    server: jp1.example
+    port: 443
+    password: "p2"
+  - name: 到期时间-2099
+    type: ss
+    server: info.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p3"
+
+proxy-groups:
+  - name: 去信息节点
+    type: url-test
+    include-all: true
+    filter: "^(?!.*(到期|官网)).*$"
+  - name: 去测试节点
+    type: fallback
+    include-all-proxies: true
+    filter: "^((?!测试).)*$"
+  - name: 香港低倍率
+    type: select
+    include-all: true
+    filter: "^(?=.*香港)(?!.*倍率).*$"
+  - name: 排除SS和HY2
+    type: select
+    include-all: true
+    exclude-type: "Shadowsocks|hysteria2"
+  - name: 排除过滤
+    type: select
+    include-all: true
+    exclude-filter: "到期|测试"
+  - name: 后顾环视回退
+    type: select
+    include-all: true
+    filter: "(?<=香港).*"
+
+rules:
+  - MATCH,去信息节点

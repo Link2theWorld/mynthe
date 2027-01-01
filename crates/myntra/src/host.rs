@@ -1,0 +1,400 @@
+//! 现在是什么状态：用着哪份配置、开没开、哪里开不了。
+//!
+//! 管：换配置、开、关，和这些变化的通知。
+//! 不管：一条条请求怎么读（在 `calls`）。
+//!
+//! 规矩：装不上就保持原样，说清楚哪里不行，绝不改成直连。口子开不了（端口被占、没有权限）
+//! 不算整份失败，但要写进状态里，界面看到就当作启动失败，不能装作成功。
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+
+use control::{Desk, DeskError, News};
+use model::Draft;
+use run::StartError;
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Mutex as Turn, broadcast, watch};
+
+use crate::faces::Faces;
+use crate::geo::Wanted;
+use crate::ledger::Ledger;
+use crate::patch::{Look, Patch};
+use crate::prepare::{Packed, Ready, Text, prepare, read_config};
+use crate::rpc::Bad;
+use crate::tally::Zero;
+
+/// 最多拿掉几个开不了的口子再试。
+const MOST_FAULTS: usize = 16;
+
+/// 哪个口子开不了。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Fault {
+    pub service: &'static str,
+    pub address: String,
+    pub reason: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    Created,
+    Initialized,
+    Configured,
+    Running,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct State {
+    pub state: Stage,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub faults: Vec<Fault>,
+}
+
+/// 用着的配置。
+pub struct Loaded {
+    text: Packed,
+    pub faces: Faces,
+    /// 每个组选中谁，都是配置里原来的名字。
+    pub picks: Mutex<BTreeMap<Box<str>, Box<str>>>,
+    pub warnings: Vec<Value>,
+    pub digest: String,
+    pub look: Look,
+    /// 还缺哪些地区数据。
+    pub wanted: Vec<Wanted>,
+    log: Option<Box<str>>,
+}
+
+pub struct Host {
+    pub desk: Arc<Desk>,
+    pub ledger: Arc<Ledger>,
+    home: RwLock<Option<PathBuf>>,
+    now: RwLock<Option<Arc<Loaded>>>,
+    patch: Mutex<Patch>,
+    state: watch::Sender<State>,
+    news: broadcast::Sender<Value>,
+    seq: AtomicU64,
+    zero: Mutex<Zero>,
+    /// 换配置、开、关、选线路一次只能一个来。
+    turn: Turn<()>,
+}
+
+fn free<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Host {
+    pub fn new(desk: Arc<Desk>) -> Self {
+        let state = State { state: Stage::Created, faults: Vec::new() };
+        Self {
+            desk,
+            ledger: Arc::default(),
+            home: RwLock::default(),
+            now: RwLock::default(),
+            patch: Mutex::default(),
+            state: watch::channel(state).0,
+            news: broadcast::channel(1024).0,
+            seq: AtomicU64::new(0),
+            zero: Mutex::default(),
+            turn: Turn::default(),
+        }
+    }
+
+    pub fn zero(&self) -> MutexGuard<'_, Zero> {
+        free(&self.zero)
+    }
+
+    pub fn state(&self) -> State {
+        self.state.borrow().clone()
+    }
+
+    pub fn watch_state(&self) -> watch::Receiver<State> {
+        self.state.subscribe()
+    }
+
+    pub fn running(&self) -> bool {
+        self.state.borrow().state == Stage::Running
+    }
+
+    pub fn watch_news(&self) -> broadcast::Receiver<Value> {
+        self.news.subscribe()
+    }
+
+    /// 说一件事。没人听就算了。
+    pub fn tell(&self, what: Value) {
+        let _ = self.news.send(what);
+    }
+
+    /// 界面让我们改了什么，编上号说一声。
+    pub fn changed(&self, change: Value) -> u64 {
+        let seq = self.seq.fetch_add(1, Relaxed) + 1;
+        self.tell(json!({
+            "type": "stateChanged", "seq": seq, "origin": "host", "change": change,
+        }));
+        seq
+    }
+
+    pub fn seq(&self) -> u64 {
+        self.seq.load(Relaxed)
+    }
+
+    pub fn now(&self) -> Option<Arc<Loaded>> {
+        self.now.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn home(&self) -> Option<PathBuf> {
+        self.home.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub fn init(&self, home: PathBuf) {
+        *self.home.write().unwrap_or_else(PoisonError::into_inner) = Some(home);
+        self.state.send_if_modified(|s| {
+            let first = s.state == Stage::Created;
+            if first {
+                s.state = Stage::Initialized;
+            }
+            first
+        });
+    }
+
+    /// 日志记到哪一级。界面的叫法多一个 `silent`。
+    pub fn set_level(&self, level: &str) {
+        self.desk.logs.set_level(match level {
+            "silent" => None,
+            "warning" => Some(tracing::Level::WARN),
+            other => Some(other.parse().unwrap_or(tracing::Level::INFO)),
+        });
+    }
+
+    /// 换上一份配置。正在跑就接着跑，不断网。
+    pub async fn apply(
+        &self,
+        path: PathBuf,
+        picks: BTreeMap<Box<str>, Box<str>>,
+    ) -> Result<Arc<Loaded>, Bad> {
+        let _turn = self.turn.lock().await;
+        let text = read_config(&path)?;
+        let before = std::mem::take(&mut *free(&self.patch));
+        let loaded = match self.put_on(text, picks, self.running()).await {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                // 装不上，原来的接着用，盖在它上面的那几项也留着。
+                *free(&self.patch) = before;
+                return Err(match e {
+                    Bad::Rejected(issues) if self.now().is_none() => Bad::Nothing(issues),
+                    other => other,
+                });
+            }
+        };
+        if let Some(level) = &loaded.log {
+            self.set_level(level);
+        }
+        self.changed(json!({ "type": "applied" }));
+        Ok(loaded)
+    }
+
+    /// 线路名单有了新内容：同一份配置重新读一遍。
+    pub async fn reload(&self) -> Result<Arc<Loaded>, Bad> {
+        let _turn = self.turn.lock().await;
+        self.again(self.running()).await
+    }
+
+    pub async fn patch(&self, patch: Patch) -> Result<(), Bad> {
+        let _turn = self.turn.lock().await;
+        if self.now().is_none() {
+            return Err(Bad::Conflict("initialized"));
+        }
+        let before = {
+            let mut now = free(&self.patch);
+            let before = now.clone();
+            *now = patch.over(&before);
+            before
+        };
+        if let Err(e) = self.again(self.running()).await {
+            *free(&self.patch) = before;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    pub async fn start(&self) -> Result<(), Bad> {
+        self.switch(true).await
+    }
+
+    pub async fn stop(&self) -> Result<(), Bad> {
+        self.switch(false).await
+    }
+
+    async fn switch(&self, on: bool) -> Result<(), Bad> {
+        let _turn = self.turn.lock().await;
+        if self.state().state == Stage::Created {
+            return Err(Bad::Conflict("created"));
+        }
+        if self.running() == on {
+            return Ok(());
+        }
+        if self.now().is_some() {
+            self.again(on).await?;
+        } else {
+            // 没有配置也能“开”：什么口子都没有，谁来都拒绝。
+            self.settle(on, Vec::new(), false);
+        }
+        Ok(())
+    }
+
+    async fn again(&self, on: bool) -> Result<Arc<Loaded>, Bad> {
+        let now = self.now().ok_or(Bad::Conflict("initialized"))?;
+        let picks = free(&now.picks).clone();
+        let text = now.text.open().map_err(Bad::failed)?;
+        self.put_on(text, picks, on).await
+    }
+
+    async fn put_on(
+        &self,
+        text: Text,
+        picks: BTreeMap<Box<str>, Box<str>>,
+        on: bool,
+    ) -> Result<Arc<Loaded>, Bad> {
+        let home = self.home().ok_or(Bad::Conflict("created"))?;
+        let fits = self.desk.fits();
+        let work = move || {
+            let ready = prepare(home, text, &picks, fits).map(|ready| (ready, picks));
+            run::tidy();
+            ready
+        };
+        // 大配置要算几百毫秒，放到一边去，不耽误正在传的数据。
+        let work = tokio::task::spawn_blocking(work).await;
+        let (ready, picks) = work.map_err(|_| Bad::failed("读配置时出了意外"))??;
+        let Ready { mut draft, faces, warnings, digest, text, wanted, log } = ready;
+        free(&self.patch).put(&mut draft);
+        let look = Look::new(&draft);
+        if !on {
+            rest(&mut draft);
+        }
+        let faults = self.open(draft).await?;
+        let picks = Mutex::new(picks);
+        let loaded = Arc::new(Loaded { text, faces, picks, warnings, digest, look, wanted, log });
+        *self.now.write().unwrap_or_else(PoisonError::into_inner) = Some(loaded.clone());
+        self.settle(on, faults, true);
+        Ok(loaded)
+    }
+
+    fn settle(&self, on: bool, faults: Vec<Fault>, configured: bool) {
+        let stage = match (on, configured) {
+            (true, _) => Stage::Running,
+            (false, true) => Stage::Configured,
+            (false, false) => Stage::Initialized,
+        };
+        let next = State { state: stage, faults };
+        self.state.send_if_modified(|s| {
+            let changed = *s != next;
+            *s = next;
+            changed
+        });
+    }
+
+    /// 换上。哪个口子开不了就拿掉它再试，并记下来。
+    async fn open(&self, mut draft: Draft) -> Result<Vec<Fault>, Bad> {
+        let had_tun = self.now().is_some_and(|n| n.look.tun.is_some()) && self.running();
+        let mut faults = Vec::new();
+        while faults.len() < MOST_FAULTS {
+            let Err(e) = self.desk.apply(draft.clone()).await else { return Ok(faults) };
+            let fault = match &e {
+                DeskError::Start(StartError::Listen(at, why)) if *at <= draft.listen.len() => {
+                    let gone = draft.listen.remove(at.saturating_sub(1));
+                    Fault::new("mixed", gone.address.to_string(), why)
+                }
+                // 原来的虚拟网卡还在接管全机：新的开不了就保持原样，不能变成没人接管。
+                DeskError::Start(StartError::Tun(why)) if !had_tun => {
+                    let name = draft.tun.take().map(|t| t.name).unwrap_or_default();
+                    let mut fault =
+                        Fault::new("tun", name.into(), &io::Error::other(why.to_string()));
+                    if why.denied() {
+                        fault.reason = "permission_denied";
+                    }
+                    fault
+                }
+                DeskError::Web(why) => {
+                    let at = draft.web.take().map(|w| w.address.to_string());
+                    Fault::new("controller", at.unwrap_or_default(), why)
+                }
+                _ => return Err(Bad::rejected(e)),
+            };
+            faults.push(fault);
+        }
+        Err(Bad::rejected("开不了的口子太多"))
+    }
+
+    /// 选一条。回“换没换”和编号。
+    pub async fn pick(&self, group: &str, member: &str) -> Result<(bool, u64), Bad> {
+        let _turn = self.turn.lock().await;
+        let now = self.now().ok_or_else(|| Bad::missing("group", group))?;
+        let to = now.faces.aim(group).ok_or_else(|| Bad::missing("group", group))?;
+        let model::Aim::Group(inner) = to else { return Err(Bad::missing("group", group)) };
+        let aim = now.faces.aim(member).ok_or_else(|| Bad::missing("proxy", member))?;
+        let before = self.desk.engine().groups().into_iter().find(|g| g.name == *inner);
+        if before.is_some_and(|g| g.now.as_ref() == Some(aim)) {
+            return Ok((false, self.seq()));
+        }
+        // 先记下：`follow` 听到时就知道是这里选的，不会再说一遍。
+        let old = free(&now.picks).insert(group.into(), member.into());
+        if let Err(e) = self.desk.pick(inner, aim).await {
+            match old {
+                Some(old) => free(&now.picks).insert(group.into(), old),
+                None => free(&now.picks).remove(group),
+            };
+            return Err(match e {
+                run::PickError::NoGroup => Bad::rejected("这个组是自动挑的，不能手动选"),
+                run::PickError::NoMember => Bad::missing("proxy", member),
+            });
+        }
+        let change = json!({ "type": "selected", "group": group, "proxy": member });
+        Ok((true, self.changed(change)))
+    }
+
+    /// 从网页控制接口选的线路：也记下来，告诉界面。
+    pub async fn follow(self: Arc<Self>) {
+        let mut news = self.desk.watch();
+        loop {
+            let (group, member) = match news.recv().await {
+                Ok(News::Picked { group, member }) => (group, member),
+                Ok(News::Applied) | Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            };
+            let Some(now) = self.now() else { continue };
+            let Some(group) = now.faces.group(&group).map(|g| g.name.clone()) else { continue };
+            let member: Box<str> = now.faces.name(&member).into();
+            let old = free(&now.picks).insert(group.clone(), member.clone());
+            if old.as_ref() != Some(&member) {
+                self.changed(json!({ "type": "selected", "group": group, "proxy": member }));
+            }
+        }
+    }
+}
+
+/// 关着的时候：不开任何口子，也不自己联网（定时测速、更新名单）。
+fn rest(draft: &mut Draft) {
+    draft.listen.clear();
+    draft.take.clear();
+    draft.serve.clear();
+    (draft.mesh, draft.tun, draft.web) = (None, None, None);
+    draft.group.iter_mut().filter_map(|g| g.probe.as_mut()).for_each(|p| p.every_s = 0);
+    draft.set.iter_mut().for_each(|s| s.update = None);
+}
+
+impl Fault {
+    fn new(service: &'static str, address: String, why: &io::Error) -> Self {
+        let reason = match why.kind() {
+            io::ErrorKind::AddrInUse => "address_in_use",
+            io::ErrorKind::PermissionDenied => "permission_denied",
+            io::ErrorKind::AddrNotAvailable => "address_not_available",
+            _ => "other",
+        };
+        Self { service, address, reason, message: why.to_string() }
+    }
+}

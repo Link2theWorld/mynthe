@@ -1,0 +1,19 @@
+# 缺少 MATCH 不补兜底（记说明）；丢弃走线路的规则提示可能落到后面规则，丢弃直连规则不提示泄露
+proxies:
+  - name: 节点
+    type: ss
+    server: nomatch.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+
+proxy-groups:
+  - name: 代理
+    type: select
+    proxies: [节点]
+
+rules:
+  - DOMAIN,ok.example,代理
+  - UNKNOWN-RULE,secret.example,代理
+  - UNKNOWN-DIRECT,direct.example,DIRECT
+  - IP-ASN,not-a-number,代理

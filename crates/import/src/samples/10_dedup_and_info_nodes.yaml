@@ -1,0 +1,59 @@
+# 重名加序号、控制字符清洗、完全相同线路去重但两名字都找得到、信息假线路照收
+proxies:
+  - name: "香港"
+    type: ss
+    server: hk1.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p1"
+  - name: "香港"
+    type: ss
+    server: hk2.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p2"
+  - name: "香港"
+    type: ss
+    server: hk3.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p3"
+  - name: "相同节点甲"
+    type: trojan
+    server: same.example
+    port: 443
+    password: "same-password"
+  - name: "相同节点乙"
+    type: trojan
+    server: same.example
+    port: 443
+    password: "same-password"
+  - name: "带\t控制\u0007字符"
+    type: ss
+    server: ctrl.example
+    port: 8388
+    cipher: aes-256-gcm
+    password: "p4"
+  - name: "剩余流量：100 GB"
+    type: ss
+    server: info.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p5"
+  - name: "到期时间：2099-01-01"
+    type: ss
+    server: info2.example
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p6"
+
+proxy-groups:
+  - name: 用甲
+    type: select
+    proxies: [相同节点甲, 剩余流量：100 GB, 到期时间：2099-01-01]
+  - name: 用乙
+    type: select
+    proxies: [相同节点乙, "带\t控制\u0007字符"]
+
+rules:
+  - MATCH,用甲

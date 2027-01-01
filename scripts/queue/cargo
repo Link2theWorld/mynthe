@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""好几处同时编译时排个队：整台电脑同时最多三个 cargo 在跑（SLOTS 可改）。
+
+放在 PATH 最前面就行，用法和 cargo 一样。拿不到锁文件时直接放行，不挡路。
+"""
+import fcntl, os, pathlib, shutil, subprocess, sys, tempfile, time
+
+here = pathlib.Path(__file__).resolve().parent
+rest = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep) if pathlib.Path(p).resolve() != here)
+real = shutil.which("cargo", path=rest) or sys.exit("找不到 cargo，先 source scripts/env.sh")
+env = dict(os.environ, PATH=rest)
+if sys.platform == "darwin":
+    # 瘦身工具靠它找自己的库。系统自带的程序会把这一项吞掉，所以在这里再补上。
+    env["DYLD_FALLBACK_LIBRARY_PATH"] = str(pathlib.Path(real).resolve().parent.parent / "lib")
+held = None
+try:
+    folder = pathlib.Path(f"/tmp/mynthe-排队-{os.getuid()}")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    while held is None:
+        for i in range(int(os.environ.get("SLOTS", 3))):
+            f = open(folder / str(i), "w")
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = f
+                break
+            except BlockingIOError:
+                f.close()
+        else:
+            time.sleep(0.5)
+except OSError:
+    pass
+sys.exit(subprocess.call([real, *sys.argv[1:]], env=env))

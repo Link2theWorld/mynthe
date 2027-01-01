@@ -1,0 +1,63 @@
+[package]
+name = "system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+
+# 见 src/lib.rs：system 直接调用操作系统接口，仅放开经 SAFETY 注释说明的 unsafe_code，
+# 其余规则与根目录 Cargo.toml 的 [workspace.lints] 保持完全一致。
+[lints.rust]
+unsafe_code = "allow"
+unused_must_use = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+too_many_lines = "deny"
+get_unwrap = "deny"
+arithmetic_side_effects = "allow"
+
+[dependencies]
+mimalloc.workspace = true
+bytes.workspace = true
+model.workspace = true
+pool.workspace = true
+socket2.workspace = true
+stack.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time", "rt", "sync", "macros"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+tun-rs.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rtnetlink.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["full", "test-util"] }

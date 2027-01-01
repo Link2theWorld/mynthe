@@ -1,0 +1,86 @@
+# VLESS：REALITY、Vision、-udp443 改写、多种传输层、指纹忽略、流控与传输冲突
+proxies:
+  - name: VLESS-REALITY
+    type: vless
+    server: r1.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    flow: xtls-rprx-vision
+    servername: sni.r1.example
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      short-id: a1b2c3d4
+  - name: VLESS-UDP443
+    type: vless
+    server: r2.example
+    port: 443
+    uuid: 11111111222233334444555555555556
+    flow: xtls-rprx-vision-udp443
+    tls: true
+    servername: sni.r2.example
+    client-fingerprint: firefox
+  - name: VLESS-WS
+    type: vless
+    server: ws.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555557
+    tls: true
+    servername: ws.example
+    alpn:
+      - http/1.1
+    network: ws
+    ws-opts:
+      path: /vless?ed=2048
+      headers:
+        Host: edge.ws.example
+        X-Demo: ok
+  - name: VLESS-HTTPUpgrade
+    type: vless
+    server: hu.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555558
+    tls: true
+    network: ws
+    ws-opts:
+      path: /upgrade
+      v2ray-http-upgrade: true
+      headers:
+        Host: hu.example
+  - name: VLESS-gRPC
+    type: vless
+    server: grpc.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555559
+    tls: true
+    network: grpc
+    grpc-opts:
+      grpc-service-name: demoService
+  - name: VLESS-XHTTP
+    type: vless
+    server: xh.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-55555555555a
+    tls: true
+    network: xhttp
+    xhttp-opts:
+      path: /xhttp
+      host: cdn.xh.example
+      mode: auto
+  - name: VLESS-冲突丢弃
+    type: vless
+    server: bad.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-55555555555b
+    flow: xtls-rprx-vision
+    network: ws
+    ws-opts:
+      path: /bad
+
+proxy-groups:
+  - name: 主选
+    type: select
+    include-all: true
+
+rules:
+  - MATCH,主选

@@ -1,0 +1,18 @@
+# 组网里有固定公网地址的那一台：替别的设备互相介绍，直连不了的由它转。它看不到内容。
+format = 2
+
+[mesh]
+name = "组网"
+key = "D8mGSr0kNaI51vGJYANCD3rHeLYZ+d/GiC06wEdwXRo="    # 自己的私钥
+address = ["10.66.0.1"]
+port = 51820
+host = true
+
+[[mesh.peer]]
+name = "家里"
+public = "w6i2FK4bCXAZ52eUSO/ZVUvtjCpuOdPRY6K20QW7NDE="
+address = ["10.66.0.2/32", "192.168.1.0/24"]           # 它自己，和它身后的局域网
+[[mesh.peer]]
+name = "笔记本"
+public = "fRtl+bIPSDVDa5mnI4NGbzu29M5yr2WCcgmmTvLqgjs="
+address = ["10.66.0.3/32"]

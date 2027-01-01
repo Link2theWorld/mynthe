@@ -1,0 +1,58 @@
+# 混杂大量不支持协议、代理链和坏字段：只跳过坏条，绝不拖累好条，且说明不带地址密码
+proxies:
+  - name: 正常节点
+    type: ss
+    server: good.example
+    port: 8388
+    cipher: aes-256-gcm
+    password: "super-secret-password"
+  - name: 不支持SSR
+    type: ssr
+    server: ssr.example
+    port: 8388
+    cipher: aes-256-cfb
+    password: "p"
+  - name: 不支持TUIC
+    type: tuic
+    server: tuic.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    password: "p"
+  - name: 不支持Snell
+    type: snell
+    server: snell.example
+    port: 443
+    psk: "p"
+  - name: 代理链丢弃
+    type: vless
+    server: chain.example
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    dialer-proxy: 正常节点
+  - name: 端口是数组
+    type: ss
+    server: badport.example
+    port: [1, 2]
+    cipher: aes-128-gcm
+    password: "p"
+  - name: 服务器坏地址
+    type: ss
+    server: "bad host name"
+    port: 8388
+    cipher: aes-128-gcm
+    password: "p"
+  - name: 旧流加密丢弃
+    type: ss
+    server: rc4.example
+    port: 8388
+    cipher: rc4-md5
+    password: "secret-rc4-password"
+  - "不是键值表的坏条目"
+
+proxy-groups:
+  - name: 出口
+    type: select
+    include-all: true
+
+rules:
+  - MATCH,出口
