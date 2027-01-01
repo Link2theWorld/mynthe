@@ -130,14 +130,26 @@ fn own_id(name: &str) -> u128 {
 struct Card {
     id: Option<u128>,
     device: Device,
-    /// 网络那边记着的状态和种类，没有这张就是空的。
-    row: Option<(i32, u32)>,
+    /// 网络那边怎么说它，没问就是空的。
+    row: Option<Row>,
+}
+
+/// `GetIfEntry2` 的回答。没查到时 `code` 是错误号，别的都是零。
+#[derive(Debug, Clone, Copy)]
+struct Row {
+    code: u32,
+    oper: i32,
+    admin: i32,
+    media: i32,
+    kind: u32,
 }
 
 impl std::fmt::Display for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let id = self.id.map_or_else(|| "不明".into(), id_text);
-        write!(f, "编号 {id}，设备 {:?}，状态和种类 {:?}", self.device, self.row)
+        write!(f, "编号 {id}，设备 {:?}", self.device)?;
+        let Some(Row { code, oper, admin, media, kind }) = self.row else { return Ok(()) };
+        write!(f, "，查状态 {code}，oper {oper}，admin {admin}，media {media}，种类 {kind}")
     }
 }
 
@@ -157,9 +169,15 @@ impl Card {
         let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
         row.InterfaceLuid = luid;
         // SAFETY: `row` 可写，要查的编号已经填好。
-        let found = unsafe { GetIfEntry2(&raw mut row) } == NO_ERROR;
-        let device = id.map_or(Device::Other, Device::find);
-        Some(Self { id, device, row: found.then_some((row.OperStatus, row.Type)) })
+        let code = unsafe { GetIfEntry2(&raw mut row) };
+        let row = Row {
+            code,
+            oper: row.OperStatus,
+            admin: row.AdminStatus,
+            media: row.MediaConnectState,
+            kind: row.Type,
+        };
+        Some(Self { id, device: id.map_or(Device::Other, Device::find), row: Some(row) })
     }
 
     fn is_there(&self) -> bool {
@@ -167,8 +185,9 @@ impl Card {
             Device::Here => true,
             Device::Gone => false,
             // 拔掉的真网卡状态也是“不在”，名字还是它的；虚拟的不在了就是没了。
-            Device::Other => self.row.is_some_and(|(status, kind)| {
-                status != IfOperStatusNotPresent || kind != IF_TYPE_PROP_VIRTUAL
+            Device::Other => self.row.is_some_and(|row| {
+                let gone = row.oper == IfOperStatusNotPresent && row.kind == IF_TYPE_PROP_VIRTUAL;
+                row.code == NO_ERROR && !gone
             }),
         }
     }
