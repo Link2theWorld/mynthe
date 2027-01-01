@@ -63,7 +63,7 @@ jobs:
           mkdir -p .tools/bin .tools/get && cd .tools/get
           gh release download "$XRAY" -R XTLS/Xray-core -p 'Xray-${{ matrix.xray }}' -p 'Xray-${{ matrix.xray }}.dgst'
           want=$(sed -n 's/^SHA2-256= *//p' *.dgst); got=$(openssl dgst -sha256 -r Xray-*.zip | cut -d' ' -f1); test "$want" = "$got"
-          unzip -q -o Xray-*.zip "xray$EXE" -d ../bin
+          if command -v unzip >/dev/null; then unzip -q -o Xray-*.zip "xray$EXE" -d ../bin; else 7z x -y -bso0 -o../bin Xray-*.zip "xray$EXE"; fi
           gh release download "$HYSTERIA" -R apernet/hysteria -p 'hysteria-${{ matrix.hysteria }}' -p hashes.txt
           want=$(grep "hysteria-${{ matrix.hysteria }}$" hashes.txt | cut -d' ' -f1); got=$(openssl dgst -sha256 -r 'hysteria-${{ matrix.hysteria }}' | cut -d' ' -f1); test "$want" = "$got"
           cp 'hysteria-${{ matrix.hysteria }}' "../bin/hysteria$EXE"
