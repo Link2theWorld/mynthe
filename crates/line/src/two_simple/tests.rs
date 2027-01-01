@@ -152,7 +152,7 @@ async fn one_hundred_concurrent_tunnels() {
 /// 每条 TCP 连接双向限速的拨号口，用来在本机真实触发客户端与官方服务端的双向分路。
 struct ThrottledDial {
     bytes_per_sec: usize,
-    /// 上行单独限得更慢，系统的缓冲也设小，好让要发的一直积着。
+    /// 上行单独限得更慢，好让要发的一直积着。
     slow_up: Option<usize>,
     dialed: Arc<AtomicUsize>,
     notify: Arc<Notify>,
@@ -171,7 +171,8 @@ impl Dial for ThrottledDial {
             notify.notify_waiters();
 
             let (near, far) = (TcpSocket::new_v4()?, TcpSocket::new_v4()?);
-            if slow_up.is_some() {
+            // 系统的缓冲会自己变大，几兆内容一下子就“发完”了，看不出慢。限速时设小。
+            if rate < 10_000_000 {
                 near.set_send_buffer_size(16 << 10)?;
                 far.set_recv_buffer_size(16 << 10)?;
             }
