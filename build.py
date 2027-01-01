@@ -32,7 +32,7 @@ EN = dict(
           ("Between your devices", "A WireGuard mesh connects them like one local network. When two devices cannot connect directly, your own server relays the traffic and cannot read it.")],
     measured="Compared with Concord and mihomo",
     measured_p="The charts include the results where Mynthe is not the lowest. Versions, hardware and the steps to repeat the test are in the repository.",
-    measured_a="Repeat the test", alt="Bar charts of memory and CPU use for Mynthe, Concord and mihomo",
+    measured_a="Repeat the test", alt="Nine bar charts comparing Mynthe, Concord and mihomo, in that order. Memory at start (MB, VLESS): 11.7, 21.8, 47.1. Memory, 1,000 idle connections (MB, VLESS): 23.6, 38.4, 157. Peak memory, 8 downloads (MB, VLESS): 14.3, 26.1, 50.4. CPU, 8 downloads at once (CPU seconds, VLESS): 0.23, 0.50, 0.27. CPU, 8 downloads at once (CPU seconds, Hysteria 2): 8.8, 9.5, 10.5. CPU, 500 small requests (CPU seconds, VLESS): 0.24, 0.21, 0.43. Time, 8 downloads at once (seconds, VLESS): 1.85, 1.98, 1.84. Time, one 200 MB download (seconds, Hysteria 2): 1.23, 1.24, 1.34. Time, 5 MB upload, 3% packet loss (seconds, WireGuard): 2.6, 15.0, 80.7.",
     start="Start with a Clash configuration", start_p="Download the program for your system, then turn an existing configuration into a Mynthe plan and run it.",
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="Copy", done="Copied",
     get="Download Mynthe " + VERSION, more="Read the setup guide",
@@ -71,7 +71,7 @@ ZH = dict(
           ("把几台设备连成内网", "用 WireGuard 组网，像在同一个局域网里。两台不能直接连的，由你自己的服务器转，服务器看不到内容。")],
     measured="和 Concord、mihomo 对比",
     measured_p="Mynthe 不是最低的项目也画在里面。版本、机器和重做一遍的步骤都在仓库里。",
-    measured_a="自己重做一遍", alt="Mynthe、Concord、mihomo 的内存和处理器对比柱状图",
+    measured_a="自己重做一遍", alt="九格柱状图，依次是 Mynthe、Concord、mihomo。刚启动时的内存（兆，VLESS）：11.7、21.8、47.1。一千条空闲连接的内存（兆，VLESS）：23.6、38.4、157。八个同时下载的最高内存（兆，VLESS）：14.3、26.1、50.4。八个同时下载的处理器（处理器用时，秒，VLESS）：0.23、0.50、0.27。八个同时下载的处理器（处理器用时，秒，Hysteria 2）：8.8、9.5、10.5。五百个小请求的处理器（处理器用时，秒，VLESS）：0.24、0.21、0.43。八个同时下载的用时（秒，VLESS）：1.85、1.98、1.84。下载一个 200 兆文件的用时（秒，Hysteria 2）：1.23、1.24、1.34。丢包 3% 时上传 5 兆的用时（秒，WireGuard）：2.6、15.0、80.7。",
     start="从 Clash 配置开始", start_p="先下载你的系统用的程序，再把现有的配置转成 Mynthe 的计划，然后运行。",
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="复制", done="已复制",
     get="下载 Mynthe " + VERSION, more="看使用说明",
@@ -121,7 +121,7 @@ def page(t):
     measured = f'''  <section>
   <h2>{e(t["measured"])}</h2>
   <p>{e(t["measured_p"])} <a href="{REPO}/tree/main/e2e">{e(t["measured_a"])}</a></p>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="{r}compare{t["chart"]}-dark.svg"><img src="{r}compare{t["chart"]}-light.svg" alt="{e(t["alt"])}" loading="lazy" width="1200" height="826"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="{r}compare{t["chart"]}-dark.svg"><img src="{r}compare{t["chart"]}-light.svg" alt="{e(t["alt"])}" loading="lazy" width="1200" height="1156"></picture>
   </section>
 ''' if (here / f"compare{t['chart']}-light.svg").exists() else ""
     return f'''<!doctype html>
