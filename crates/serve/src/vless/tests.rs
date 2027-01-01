@@ -408,6 +408,8 @@ async fn outsider_sees_exact_cover_via_browser_openssl_and_curl() {
             .args([
                 "-sS",
                 "-i",
+                // Windows 自带的那份要去查吊销名单，测试证书没有。别的系统不理这一项。
+                "--ssl-no-revoke",
                 "--cacert",
                 ca.to_str().unwrap(),
                 "--resolve",

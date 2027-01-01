@@ -2294,6 +2294,9 @@ dependencies = [
 [[package]]
 name = "spare"
 version = "0.1.0"
+dependencies = [
+ "tokio",
+]
 
 [[package]]
 name = "spin"

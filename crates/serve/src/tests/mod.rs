@@ -102,6 +102,11 @@ fn sign_cert(
     (chain, key_pem)
 }
 
+/// 要写进设置里，反斜杠在 TOML 里有别的意思。Windows 也认正斜杠。
+fn slashes(path: &std::path::Path) -> String {
+    path.to_str().unwrap().replace('\\', "/")
+}
+
 impl CertBundle {
     pub fn generate() -> Self {
         static SEQ: AtomicU32 = AtomicU32::new(1);
@@ -141,9 +146,9 @@ impl CertBundle {
         Self {
             dir,
             root_pem,
-            root_path: root_path.to_str().unwrap().into(),
-            cert_path: cert_path.to_str().unwrap().into(),
-            key_path: key_path.to_str().unwrap().into(),
+            root_path: slashes(&root_path),
+            cert_path: slashes(&cert_path),
+            key_path: slashes(&key_path),
         }
     }
 }
@@ -240,7 +245,7 @@ pub fn spawn_inbox() -> (Inbox, JoinHandle<()>) {
                             }
                         });
                         let mut buf = vec![0u8; 65536];
-                        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
+                        while let Ok((n, from)) = spare::hear(&sock, &mut buf).await {
                             let dest = Dest::from(from);
                             if channel.send(&dest, buf[..n].to_vec().into()).await.is_err() {
                                 break;
@@ -322,7 +327,7 @@ pub async fn udp_target() -> Dest {
     let addr = sock.local_addr().unwrap();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 65_536];
-        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
+        while let Ok((n, from)) = spare::hear(&sock, &mut buf).await {
             let _ = sock.send_to(&buf[..n], from).await;
         }
     });

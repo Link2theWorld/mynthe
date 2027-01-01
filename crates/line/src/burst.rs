@@ -55,7 +55,12 @@ impl Burst {
                 self.state.recv((&self.socket).into(), &mut slots, &mut bag.meta)
             });
             match got {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                // 发给过的地方端口关了，Windows 会从这里报“被重置”，不影响继续收。
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset
+                    ) => {}
                 got => {
                     bag.got = got?;
                     return Ok(());

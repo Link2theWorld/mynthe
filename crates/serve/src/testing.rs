@@ -128,12 +128,14 @@ fn make_certs() -> TestCerts {
 
     let (ca, ca_key) = make_ca();
     let ca_pem = ca.to_pem().unwrap();
-    let ca_path = dir.join("ca.pem");
+    // 这些路径要写进设置里，反斜杠在 TOML 里有别的意思。Windows 也认正斜杠。
+    let at = |name: &str| PathBuf::from(format!("{}/{name}", dir.display()).replace('\\', "/"));
+    let ca_path = at("ca.pem");
     std::fs::write(&ca_path, &ca_pem).unwrap();
 
     let write_pair = |name: &str, (c, k): (Vec<u8>, Vec<u8>)| {
-        let cp = dir.join(format!("{name}.pem"));
-        let kp = dir.join(format!("{name}.key"));
+        let cp = at(&format!("{name}.pem"));
+        let kp = at(&format!("{name}.key"));
         std::fs::write(&cp, c).unwrap();
         std::fs::write(&kp, k).unwrap();
         (cp, kp)
@@ -361,7 +363,7 @@ pub async fn start_door_relay(door: Arc<dyn Door>) -> u16 {
                             }
                         });
                         let mut buf = vec![0u8; 65_536];
-                        while let Ok((n, from)) = s_recv.recv_from(&mut buf).await {
+                        while let Ok((n, from)) = spare::hear(&s_recv, &mut buf).await {
                             let dest = Dest::from(from);
                             if ch_send
                                 .send(&dest, bytes::Bytes::copy_from_slice(&buf[..n]))
@@ -458,7 +460,7 @@ pub async fn start_udp_echo() -> Dest {
     let addr = sock.local_addr().unwrap();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 65_536];
-        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
+        while let Ok((n, from)) = spare::hear(&sock, &mut buf).await {
             let _ = sock.send_to(&buf[..n], from).await;
         }
     });

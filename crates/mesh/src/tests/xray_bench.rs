@@ -33,9 +33,10 @@ fn find_xray() -> PathBuf {
     let start = FsPath::new(env!("CARGO_MANIFEST_DIR"));
     start
         .ancestors()
-        .map(|p| p.join(".tools/bin/xray"))
+        .map(|p| p.join(".tools/bin"))
         .find(|p| p.exists())
-        .expect("找不到 .tools/bin/xray")
+        .expect("找不到 .tools/bin")
+        .join("xray")
 }
 
 async fn start_xray_wg_client(

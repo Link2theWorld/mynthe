@@ -11,9 +11,12 @@ use crate::{CertError, Hello, data};
 
 fn pem(name: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e");
-    let made = Command::new("bash").arg(root.join("make_certs.sh")).status().unwrap();
-    assert!(made.success(), "做不出测试证书");
-    std::fs::read(root.join("certs").join(name)).unwrap()
+    let file = root.join("certs").join(name);
+    if !file.exists() {
+        let made = Command::new("bash").arg(root.join("make_certs.sh")).status().unwrap();
+        assert!(made.success(), "做不出测试证书");
+    }
+    std::fs::read(file).unwrap()
 }
 
 fn chain(name: &str) -> Vec<Vec<u8>> {

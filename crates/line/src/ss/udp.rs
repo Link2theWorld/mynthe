@@ -91,7 +91,15 @@ impl Datagrams for SsDatagrams {
                 let mut buf = Buf::large();
                 let (n, from) = match self.socket.try_recv_from(&mut buf) {
                     Ok(got) => got,
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                    // 服务器重启时端口关过，Windows 会从这里报“被重置”，不影响继续收。
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset
+                        ) =>
+                    {
+                        continue;
+                    }
                     Err(_) => return Err(LineError::Closed),
                 };
                 if !same_peer(from, self.server) {

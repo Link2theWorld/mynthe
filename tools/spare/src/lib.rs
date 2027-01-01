@@ -4,7 +4,7 @@
 //! 后来的那份就连到了别人的服务端上，人家一测完关掉，这边就莫名其妙地断了。
 
 use std::fs::File;
-use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
@@ -40,6 +40,19 @@ fn is_free(port: u16) -> bool {
         && TcpListener::bind(here).is_ok()
         && UdpSocket::bind(here).is_ok()
         && UdpSocket::bind(all).is_ok()
+}
+
+/// 收一个数据报。Windows 上，发给过的地方端口关了会从收的时候报“被重置”，测试里当没事。
+pub async fn hear(
+    socket: &tokio::net::UdpSocket,
+    buf: &mut [u8],
+) -> std::io::Result<(usize, SocketAddr)> {
+    loop {
+        match socket.recv_from(buf).await {
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
+            done => return done,
+        }
+    }
 }
 
 #[cfg(test)]

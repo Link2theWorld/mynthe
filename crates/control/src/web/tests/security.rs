@@ -149,7 +149,8 @@ async fn ui_serves_files_and_blocks_all_escapes() {
     assert_eq!(header_val(&js, "content-type"), Some("application/javascript; charset=utf-8"));
     assert_eq!(header_val(&js, "x-content-type-options"), Some("nosniff"));
 
-    // 各种逃逸写法全部拦截。
+    // 各种逃逸写法全部拦截。没有做链接的系统上，指着链接的那两条不算。
+    let links = ["/ui/link.txt", "/ui/symdir/secret.txt"];
     for bad in [
         "/ui/../secret.txt",
         "/ui/assets/../../secret.txt",
@@ -158,9 +159,10 @@ async fn ui_serves_files_and_blocks_all_escapes() {
         "/ui/..%5csecret.txt",
         "/ui/a\\b",
         "/ui/index.html%00.txt",
-        "/ui/link.txt",
-        "/ui/symdir/secret.txt",
-    ] {
+    ]
+    .into_iter()
+    .chain(links.into_iter().filter(|_| cfg!(unix)))
+    {
         let raw = format!("GET {bad} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
         let resp = raw_exchange(addr, raw.as_bytes()).await;
         assert!(

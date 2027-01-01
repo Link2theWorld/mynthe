@@ -42,7 +42,7 @@ async fn start_tap(host_port: u16) -> Tap {
     let task = tokio::spawn(async move {
         let mut map: HashMap<SocketAddr, Arc<UdpSocket>> = HashMap::new();
         let mut buf = vec![0u8; 2048];
-        while let Ok((n, client)) = front.recv_from(&mut buf).await {
+        while let Ok((n, client)) = spare::hear(&front, &mut buf).await {
             let pkt = buf[..n].to_vec();
             cap_c.lock().unwrap().push(pkt.clone());
             let back = match map.get(&client) {
@@ -54,7 +54,7 @@ async fn start_tap(host_port: u16) -> Tap {
                     let cap_r = cap_c.clone();
                     tokio::spawn(async move {
                         let mut rb = vec![0u8; 2048];
-                        while let Ok((m, from_back)) = s_rx.recv_from(&mut rb).await {
+                        while let Ok((m, from_back)) = spare::hear(&s_rx, &mut rb).await {
                             if from_back != target {
                                 continue;
                             }

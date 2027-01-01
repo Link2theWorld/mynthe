@@ -244,7 +244,12 @@ fn recv_one(
     let mut buf = Buf::large();
     let (n, from) = match socket.try_recv_from(&mut buf) {
         Ok(got) => got,
-        Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+        // 有访客走了、端口关了，Windows 会从这里报“被重置”，不能因为这个把口子关了。
+        Err(e)
+            if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::ConnectionReset) =>
+        {
+            return Ok(None);
+        }
         Err(_) => return Err(()),
     };
     let Some(pkt) = buf.get_mut(..n) else { return Ok(None) };

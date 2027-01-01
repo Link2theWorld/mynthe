@@ -149,7 +149,7 @@ fn spawn_public_port_loop(
 ) -> AbortHandle {
     tokio::spawn(async move {
         let mut buf = vec![0u8; 2048];
-        while let Ok((n, from)) = sock.recv_from(&mut buf).await {
+        while let Ok((n, from)) = spare::hear(&sock, &mut buf).await {
             let pkt = &buf[..n];
             route_packet(
                 port_addr,

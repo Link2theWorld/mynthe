@@ -53,7 +53,8 @@ pub fn tool(name: &str) -> PathBuf {
 }
 
 pub fn cert(name: &str) -> String {
-    above("e2e/certs").join(name).to_str().unwrap().to_string()
+    // 要写进官方程序的设置里，反斜杠在那里有别的意思。Windows 也认正斜杠。
+    above("e2e/certs").join(name).to_str().unwrap().replace('\\', "/")
 }
 
 /// 建一条线路。`settings` 是 TOML 写的协议设置。信任测试用的根证书。
@@ -224,7 +225,7 @@ pub async fn udp_target() -> Dest {
     let addr = socket.local_addr().unwrap();
     tokio::spawn(async move {
         let mut buf = vec![0; 1 << 16];
-        while let Ok((n, from)) = socket.recv_from(&mut buf).await {
+        while let Ok((n, from)) = spare::hear(&socket, &mut buf).await {
             let _ = socket.send_to(&buf[..n], from).await;
         }
     });

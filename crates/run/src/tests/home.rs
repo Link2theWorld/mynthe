@@ -76,7 +76,7 @@ async fn others_reach_only_what_is_open() {
     let udp_port = udp.local_addr().unwrap().port();
     let echo = tokio::spawn(async move {
         let mut buf = [0; 99];
-        while let Ok((n, from)) = udp.recv_from(&mut buf).await {
+        while let Ok((n, from)) = spare::hear(&udp, &mut buf).await {
             let _ = udp.send_to(&buf[..n], from).await;
         }
     });
