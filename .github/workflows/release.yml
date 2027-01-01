@@ -43,6 +43,12 @@ jobs:
           mkdir -p "out/$name"
           cp 'target/release/mynthe${{ matrix.exe }}' LICENSE THIRD-PARTY-LICENSES.txt "out/$name/"
           if [ "$RUNNER_OS" = Linux ]; then cp -r standalone/. "out/$name/"; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            # The virtual network card on Windows needs this signed driver library next to the program.
+            curl -fsSLo wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+            echo '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  wintun.zip' | sha256sum -c
+            unzip -q wintun.zip && cp wintun/bin/amd64/wintun.dll "out/$name/" && cp wintun/LICENSE.txt "out/$name/wintun-LICENSE.txt"
+          fi
           "out/$name/mynthe${{ matrix.exe }}" check standalone/examples/router.toml
           if [ "$RUNNER_OS" = Windows ]; then (cd out && 7z a -bso0 "$name.zip" "$name"); else tar -C out -czf "out/$name.tar.gz" "$name"; fi
           rm -r "out/$name"
