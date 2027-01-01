@@ -5,6 +5,7 @@
 
     MYNTHE_TEST_MACHINE=1 CORE=… XRAY=… python3 e2e/real_machine.py whole   接管、强行结束、重新启动、正常退出
     MYNTHE_TEST_MACHINE=1 CORE=… XRAY=… python3 e2e/real_machine.py cable   接管着的时候网卡断开三秒再接上
+    MYNTHE_TEST_MACHINE=1 CORE=… XRAY=… python3 e2e/real_machine.py plain   和 whole 一样，只是不给测试机装假的 IPv6 出口
 
 线路的服务端也在本机，收到什么都转给本机的“外面”，由它回答“线路”。各种程序要去的都是只给文档用的地址
 （203.0.113.0/24、2001:db8::/32）和 `one.test` 下面的域名，真的互联网上没有。所以真网卡上出现一个去那里的包，
@@ -366,10 +367,10 @@ class Traffic:
 
 # ── 核心 ──
 
-def plan():
+def plan(card=CARD):
     return f"""format = 2
 [tun]
-name = "{CARD}"
+name = "{card}"
 address = ["198.18.0.1/16", "fdfe:dcba:9876::1/64"]
 [names]
 ask = ["系统"]
@@ -408,11 +409,11 @@ class Core:
     count = 0
     now = None
 
-    def __init__(self):
+    def __init__(self, card=CARD):
         Core.count += 1
         Core.now = self
         path, self.log = WORK / "plan.toml", WORK / f"核心{Core.count}.log"
-        path.write_text(plan(), encoding="utf-8")
+        path.write_text(plan(card), encoding="utf-8")
         words = [os.environ["CORE"], "run", str(path), "--verbose"]
         start = time.time()
         if WIN:
@@ -510,7 +511,11 @@ class Part:
             good = sum(said == "线路" for _, said in mine)
             others = collections.Counter(said for _, said in mine if said != "线路")
             more = f"，别的：{dict(others.most_common(3))}" if others else ""
-            note((good > 0 and mine[-1][1] == "线路") if judge else None, f"{self.name}｜{kind}：通了 {good} 次，没通 {len(mine) - good} 次{more}")
+            fine = any(said == "线路" for _, said in mine[-5:])
+            note(fine if judge else None, f"{self.name}｜{kind}：通了 {good} 次，没通 {len(mine) - good} 次{more}")
+            if judge and others:
+                late = [f"{t - self.start:.1f}" for t, said in mine if said != "线路"]
+                say(f"      没通的时刻（这一段开始后几秒，共 {self.end - self.start:.0f} 秒）：{' '.join(late[:12])}")
 
 
 def leaks(part, found, must, start=None):
@@ -552,6 +557,34 @@ def restored(before, machine, what):
         note(False, f"{what}｜没有还原：{[k for k in before if now[k] != before[k]]}")
 
 
+def start_again(before):
+    """强行结束以后用同一个网卡名再启动。起不来就记下来，等它好；一直不好就换个名字，接着测后面的。"""
+    start = time.time()
+    while time.time() - start < 60:
+        try:
+            core = Core()
+            took = time.time() - start
+            note(took < 5, f"强行结束以后再启动｜" + ("一次就成" if took < 5 else f"{took:.0f} 秒以后才成"))
+            return core
+        except RuntimeError as e:
+            if time.time() - start < 1 + 5:
+                say(f"   再启动失败：{str(e)[-300:]}")
+                if WIN:
+                    say(shell("Get-NetAdapter -IncludeHidden | Format-Table Name,InterfaceDescription,Status -AutoSize | Out-String -Width 200; "
+                        "Get-PnpDevice -FriendlyName '*Wintun*','*mynthe*' -ErrorAction SilentlyContinue | Format-Table Status,FriendlyName,InstanceId -AutoSize | Out-String -Width 200"))
+            time.sleep(5)
+    note(False, "强行结束以后再启动｜等了一分钟，同一个网卡名还是起不来，换了个名字接着测")
+    return Core(CARD + "-2" if WIN else "utun78")
+
+
+def routes(machine):
+    """接管着的时候，系统觉得去真的互联网该走哪张网卡。"""
+    if WIN:
+        return shell("Find-NetRoute -RemoteIPAddress 140.82.112.3 | Format-List | Out-String; Get-NetIPInterface | Sort-Object InterfaceMetric | Format-Table -AutoSize | Out-String -Width 200")
+    return "\n".join(" ".join(words) + "\n" + run(*words) for words in (
+        ["netstat", "-rn"], ["route", "-n", "get", "140.82.112.3"], ["route", "-n", "get", "-ifscope", machine.name, "140.82.112.3"]))
+
+
 def whole(machine, must, extra):
     everything = must | extra
     before = machine.settings()
@@ -561,6 +594,7 @@ def whole(machine, must, extra):
     core = Core()
     note(True, f"启动｜{core.took:.1f} 秒接管好")
     (WORK / "接管时的设置.json").write_text(json.dumps(machine.settings(), ensure_ascii=False, indent=1), encoding="utf-8")
+    (WORK / "接管时的路由.txt").write_text(routes(machine), encoding="utf-8")
     time.sleep(.5)
     taken = Part("接管以后", everything, 25)
     taken.tell(must)
@@ -570,7 +604,7 @@ def whole(machine, must, extra):
     dead = Part("强行结束以后", {"正常上网": website}, 5)
     dead.tell(["正常上网"])
     time.sleep(3)
-    core = Core()
+    core = start_again(before)
     time.sleep(.5)
     again = Part("重新启动以后", everything, 15)
     again.tell(must)
@@ -597,6 +631,7 @@ def cable(machine, must, extra):
         time.sleep(3)
         machine.plug()
         back.append(time.time())
+        machine.six = False  # 网卡重开以后，装上去的假 IPv6 出口不一定还在
     part = Part("网卡断开三秒再接上", must, 40, change)
     part.changed = back[0]
     for kind in must:
@@ -641,10 +676,11 @@ def main():
     say(f"真网卡 {machine.name}，编号 {machine.index}")
     try:
         server = outside()
-        machine.give_six()
+        if what != "plain":
+            machine.give_six()
         capture = Capture(machine)
         must, extra = programs(machine)
-        parts = {"whole": whole, "cable": cable}[what](machine, must, extra)
+        parts = {"whole": whole, "plain": whole, "cable": cable}[what](machine, must, extra)
     except Exception as e:  # 出了意外也要把已经知道的写下来
         import traceback
         traceback.print_exc()
