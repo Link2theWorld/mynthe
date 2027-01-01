@@ -14,6 +14,6 @@ x86=(); [ -d .work/x86 ] && x86=(-v "$PWD/.work/x86:/lib64:ro" -v "$PWD/.work/x8
 image=${IMAGE:-mynthe-machine}
 [ -n "${IMAGE:-}" ] || docker build --platform linux/arm64 -q -t "$image" -f e2e/whole_machine.dockerfile e2e >/dev/null
 exec docker run --rm --platform linux/arm64 --privileged --device /dev/net/tun --network none --memory 2g --cpus 3 \
-  "${x86[@]}" -v "$PWD:/src:ro" -w /src/e2e -e PYTHONDONTWRITEBYTECODE=1 -e TOOLS=/src/.tools/linux \
+  ${x86[@]+"${x86[@]}"} -v "$PWD:/src:ro" -w /src/e2e -e PYTHONDONTWRITEBYTECODE=1 -e TOOLS=/src/.tools/linux \
   -e CORE="/src/.work/linux/${CORE:-mynthe-arm64}" -e SHOW -e ONLY -e CUT=1 -e MYNTHE="/src/.work/linux/${CORE:-mynthe-arm64}" -e CONCORD=/src/.work/linux/concord --entrypoint python3 \
   "$image" "${WHAT:-whole_machine}.py" "$@"
