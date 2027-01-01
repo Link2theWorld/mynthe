@@ -130,6 +130,13 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
         "card.attach" | "card.detach" | "network.update" | "traffic.now" => {
             phone::call(host, method, params).await
         }
+        #[cfg(feature = "drill")]
+        "drill.crash" => std::process::abort(),
+        #[cfg(feature = "drill")]
+        "drill.fail" => {
+            host.drill_failure();
+            Ok(Value::Null)
+        }
         "profile.clearEffect" => Ok(Value::Null),
         "core.lastWarnings" => {
             Ok(json!({ "warnings": host.now().map(|n| n.warnings.clone()).unwrap_or_default() }))

@@ -341,6 +341,11 @@ impl Engine {
         }
     }
 
+    /// 测试用：装成收包的那段出了意外。网卡还留着，里面来什么都不理。
+    pub fn break_card(&self) {
+        self.whole.break_off();
+    }
+
     /// 手机上，网卡放手。回来时描述符已经关了。
     pub async fn drop_card(&self) {
         if let Some(phone) = &self.hub.exit.phone {

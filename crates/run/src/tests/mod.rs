@@ -11,6 +11,8 @@ mod moves;
 #[cfg(feature = "server")]
 mod outside;
 mod packets;
+#[cfg(unix)]
+mod phone;
 mod ping;
 mod rig;
 mod rules;

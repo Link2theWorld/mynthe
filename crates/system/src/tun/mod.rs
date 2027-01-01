@@ -13,6 +13,8 @@ mod mac_names;
 #[cfg(target_os = "macos")]
 mod macos;
 mod netlink;
+// 手机上不自己开网卡、不改路由，用不着。
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos", windows)), allow(dead_code))]
 mod plan;
 mod rtmsg;
 #[cfg(windows)]

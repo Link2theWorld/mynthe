@@ -170,10 +170,16 @@ impl Host {
         let Some(mut lost) = self.desk.engine().phone().map(|p| p.watch_lost()) else { return };
         while lost.changed().await.is_ok() {
             if *lost.borrow_and_update() {
-                let why = std::io::Error::other("虚拟网卡没了");
+                let why = std::io::Error::other("虚拟网卡没了，或者收包的那段出了意外");
                 self.fail(Fault { reason: "lost", ..Fault::new("tun", String::new(), &why) });
             }
         }
+    }
+
+    /// 装成收包的那段出了意外。
+    #[cfg(feature = "drill")]
+    pub(crate) fn drill_failure(&self) {
+        self.desk.engine().break_card();
     }
 
     /// 最近的网速，和一共多少。

@@ -157,6 +157,15 @@ impl Whole {
         self.renew_req.notify_one();
     }
 
+    /// 让收包的那段马上停下，网卡不还。
+    pub fn break_off(&self) {
+        if let Ok(now) = self.now.try_lock()
+            && let Some(taken) = &now.taken
+        {
+            taken.task.abort();
+        }
+    }
+
     fn take(&self, spec: &TunSpec) -> Result<Taken, TunError> {
         Taken::open(spec, &self.hub, &self.lost).inspect_err(|_| self.hub.exit.let_go())
     }

@@ -155,7 +155,7 @@ pub(crate) async fn keep_testing(hub: Weak<Hub>) {
         }
         let Some(hub) = hub.upgrade() else { return };
         hub.pings.tidy();
-        let Some(setup) = hub.now.get() else { continue };
+        let Some(setup) = hub.now.get().filter(|_| !hub.exit.is_down()) else { continue };
         for (id, every) in setup.groups.timed() {
             if setup.groups.in_use(id, every) {
                 hub.test(&setup, id, Which::Older(every));

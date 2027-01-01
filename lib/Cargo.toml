@@ -14,6 +14,10 @@ doc = false
 [lints]
 workspace = true
 
+[features]
+# 测试版才有，正式版不许开。
+drill = ["myntra/drill"]
+
 [dependencies]
 control.workspace = true
 hello.workspace = true

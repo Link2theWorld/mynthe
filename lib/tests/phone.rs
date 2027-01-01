@@ -222,3 +222,23 @@ fn nonsense_does_not_stop_the_core() {
     assert!(core.core.tell(&[]).is_ok());
     let _: &Core = &core.core;
 }
+
+/// 收包的那段出了意外：状态变成失败，网卡不还，一个包也不放出去。重新交一张就好。
+#[cfg(feature = "drill")]
+#[test]
+fn an_inner_failure_keeps_the_card() {
+    let _turn = turn();
+    let (core, far, servers) = (Ui::start(), Far::new(), Servers::start());
+    core.up(&servers.config());
+    core.attach(&far);
+    far.echo(servers.echo).unwrap();
+    let reached = servers.reached.load(SeqCst);
+    core.ask("drill.fail", json!({})).unwrap();
+    core.until(|s| s["state"] == "failed");
+    assert!(far.is_held());
+    assert!(far.echo(servers.echo).is_err());
+    assert_eq!(servers.reached.load(SeqCst), reached);
+    let again = Far::new();
+    core.attach(&again);
+    again.echo(servers.echo).unwrap();
+}

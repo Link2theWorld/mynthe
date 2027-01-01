@@ -9,6 +9,10 @@ license-file.workspace = true
 [lints]
 workspace = true
 
+[features]
+# 测试版才有：让核心马上崩掉、马上失败，好看看外面那层收拾得对不对。
+drill = []
+
 [dependencies]
 boring.workspace = true
 bytes.workspace = true

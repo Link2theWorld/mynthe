@@ -118,6 +118,11 @@ impl Exit {
         self.write(|s| s.tun = None);
     }
 
+    /// 手机上界面说现在没有网：什么都不用试。
+    pub fn is_down(&self) -> bool {
+        self.phone.as_ref().is_some_and(|p| p.is_down())
+    }
+
     /// 重新看一眼网络。返回真表示正在用的网卡或者它的地址换了，老连接已经不通。
     pub fn refresh(&self) -> bool {
         let except = self.read(|s| s.tun.as_ref().map(|t| t.name.clone()));
