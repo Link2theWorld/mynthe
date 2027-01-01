@@ -46,6 +46,7 @@ pub(crate) fn of_when(when: &When, depth: usize, needs: &mut GeoNeeds) -> Result
         When::Not(inner) | When::Known(inner) => of_when(inner, depth + 1, needs)?,
         // 一个个列出来：以后新加的条件漏在这里，数据就装不进去。
         When::Always
+        | When::Unsure
         | When::Name(_)
         | When::Suffix(_)
         | When::Keyword(_)

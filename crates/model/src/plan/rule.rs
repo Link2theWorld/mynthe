@@ -24,6 +24,8 @@ pub struct Rule<T> {
 #[serde(rename_all = "snake_case")]
 pub enum When {
     Always,
+    /// 看不懂的条件，不知道对不对得上。排在后面的要是说直连，就拒绝：本来可能该走线路。
+    Unsure,
 
     // 看目标的域名。大小写不分。
     /// 正好是这个域名。
@@ -189,5 +191,7 @@ pub struct Update<T> {
     /// 隔多少秒更新一次，0 表示只在文件不存在时取一次。
     #[serde(default)]
     pub every_s: u64,
-    pub via: T,
+    /// 空的就照规则走。规则正等着这一份时，走那条规则要走的线路，绝不直连。
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub via: Option<T>,
 }

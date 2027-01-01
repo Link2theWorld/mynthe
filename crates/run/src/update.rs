@@ -108,7 +108,7 @@ impl Hub {
         let mut seen = Seen::ours(Transport::Tcp, &url.dest);
         let said = match via {
             Some(to) => Said::from(to),
-            None => self.consult(setup, &mut seen).await?,
+            None => self.consult_ours(setup, &mut seen).await?,
         };
         let (way, stream) = self.open_for_ask(setup, said, &seen, &url.dest).await?;
         let chain = setup.chain(said.to, way);
@@ -141,19 +141,24 @@ impl Hub {
         }
         Err(Trouble::Refused(Why::AllDown))
     }
-    /// 走 `via` 取一个网址。只认状态码 200，跟着跳转走，但不许从加密跳到不加密。
+
+    /// 走 `via` 取一个网址，空的就照规则走。只认状态码 200，跟着跳转走，但不许从加密跳到不加密。
     pub(crate) async fn fetch(
         self: &Arc<Self>,
         setup: &Arc<Setup>,
-        via: To,
+        via: Option<To>,
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<Answer, FetchError> {
         let work = async {
             let mut url = Url::parse(url)?;
             for _ in 0..REDIRECTS {
-                let seen = Seen::ours(Transport::Tcp, &url.dest);
-                let (way, _) = self.settle(setup, via.into(), &seen).await;
+                let mut seen = Seen::ours(Transport::Tcp, &url.dest);
+                let said = match via {
+                    Some(to) => to.into(),
+                    None => self.consult_ours(setup, &mut seen).await?,
+                };
+                let (way, _) = self.settle(setup, said, &seen).await;
                 let stream = self.raw(setup, way, &url.dest).await?;
                 let session = Session::open(stream, &self.tools.hello, &url).await?;
                 let ask = Ask {

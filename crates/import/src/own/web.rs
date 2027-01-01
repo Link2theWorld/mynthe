@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use model::{Host, Secret, WebSpec};
 
 use crate::own::doors::{has_non_empty_content, other_note, parse_ip_literal};
-use crate::set::sanitize_rel_path;
+use crate::set::place_in;
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
 
@@ -72,17 +72,12 @@ fn parse_external_ui(val: Option<&Val>, folder: &Path, notes: &mut Vec<Note>) ->
     if t.is_empty() {
         return None;
     }
-    match sanitize_rel_path(t) {
-        Some(rel) => Some(folder.join(rel)),
-        None => {
-            notes.push(other_note(
-                "external-ui",
-                Level::Dropped,
-                "控制面板路径不安全（只允许不含 .. 的相对路径），已跳过",
-            ));
-            None
-        }
+    let path = place_in(folder, t);
+    if path.is_none() {
+        let why = "控制面板的路径不在工作文件夹里，或者写了 ..，已跳过";
+        notes.push(other_note("external-ui", Level::Dropped, why));
     }
+    path
 }
 
 fn parse_cors_pages(val: Option<&Val>, notes: &mut Vec<Note>) -> Vec<Box<str>> {

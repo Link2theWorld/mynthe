@@ -12,10 +12,12 @@ use crate::book::LineBook;
 use crate::group::{GroupBook, resolve_target_aim};
 use crate::own::{Given, Source};
 use crate::provider::{load_own_provider_bytes, load_own_provider_payload};
-use crate::set::sanitize_rel_path;
+use crate::set::place_in;
 use crate::text::sha256_hex16;
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
+
+const OUTSIDE: &str = "线路名单的路径不在工作文件夹里，或者写了 ..，已跳过";
 
 /// 待组表建成后再解析 `proxy` 去向的线路名单。
 pub(crate) struct PendingSource {
@@ -107,15 +109,11 @@ fn load_own_http_provider(
     }
     let path = match cfg.get("path").and_then(Val::as_non_empty) {
         Some(raw_path) => {
-            let Some(safe_rel) = sanitize_rel_path(raw_path.trim()) else {
-                notes.push(provider_note(
-                    prov_name,
-                    Level::Dropped,
-                    "线路名单路径不安全（只允许不含 .. 的相对路径），已跳过",
-                ));
+            let Some(path) = place_in(&given.folder, raw_path.trim()) else {
+                notes.push(provider_note(prov_name, Level::Dropped, OUTSIDE));
                 return None;
             };
-            given.folder.join(safe_rel)
+            path
         }
         None => given.folder.join(sha256_hex16(url.as_bytes())),
     };
@@ -141,15 +139,10 @@ fn load_own_file_provider(
         notes.push(provider_note(prov_name, Level::Dropped, "file 类型线路名单缺少路径，已跳过"));
         return None;
     };
-    let Some(safe_rel) = sanitize_rel_path(raw_path.trim()) else {
-        notes.push(provider_note(
-            prov_name,
-            Level::Dropped,
-            "本地线路名单路径不安全（只允许不含 .. 的相对路径），已跳过",
-        ));
+    let Some(path) = place_in(&given.folder, raw_path.trim()) else {
+        notes.push(provider_note(prov_name, Level::Dropped, OUTSIDE));
         return None;
     };
-    let path = given.folder.join(safe_rel);
     let every_s = cfg.get("interval").and_then(Val::as_u64).unwrap_or(0);
     if let Some(bytes) = given.parts.get(prov_name) {
         load_own_provider_bytes(prov_name, cfg, bytes, book, notes);

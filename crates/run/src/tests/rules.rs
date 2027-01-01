@@ -64,6 +64,29 @@ async fn a_missing_set_never_ends_in_a_direct_connection() {
     assert_eq!(direct.load(Ordering::SeqCst), 0);
 }
 
+/// 取规则集自己也绝不偷偷直连：没写走哪里就照规则；规则正等着这一份时，走那条规则要走的线路。
+#[tokio::test]
+async fn fetching_a_set_never_goes_direct_on_its_own() {
+    let set = |via: &str| {
+        MISSING
+            .replace(
+                "\n[[rule]]",
+                &format!("\nupdate={{url=\"http://sets.example/x\"{via}}}\n[[rule]]"),
+            )
+            .replace("line=\"通\"", "line=\"750\"")
+            + "[[rule]]\nwhen=\"always\"\nto=\"direct\"\n\
+               [[line]]\nname=\"750\"\nkind=\"switch\"\nserver=\"a.example\"\nport=750\n"
+    };
+    switch(750, Some(1));
+    for (via, told) in [("", "对方回了 204"), (", via=\"refuse\"", "规则写明要拒绝")] {
+        let (engine, dial) = engine(&set(via)).await;
+        let failed = engine.update_set("名单").await.unwrap_err().to_string();
+        assert!(failed.contains(told), "{failed}");
+        assert_eq!(dial.0.load(Ordering::SeqCst), 0);
+        engine.stop().await;
+    }
+}
+
 /// 走着线路的连接，组改选直连时要断开，不许悄悄换成直连。
 #[tokio::test]
 async fn picking_direct_while_a_set_is_missing_cuts_the_connection() {

@@ -376,7 +376,7 @@ impl Engine {
     ) -> Result<web::Answer, FetchError> {
         let setup = self.setup().ok_or(Why::PickGone)?;
         let to = setup.find(via).ok_or(Why::PickGone)?;
-        self.hub.fetch(&setup, to, url, headers).await
+        self.hub.fetch(&setup, Some(to), url, headers).await
     }
 
     /// `via` 是空的就按规则走。不跟着跳转走，什么状态码都回。回答里带上走了哪条路、从发出到收到头用了多久。

@@ -209,6 +209,17 @@ impl Hub {
         }
     }
 
+    /// 核心自己要去取的东西照规则走。规则正等着的可能就是它，再等也等不来：
+    /// 这时走那条规则要走的线路，绝不直连。
+    pub(crate) async fn consult_ours(&self, setup: &Setup, seen: &mut Seen) -> Result<Said, Why> {
+        let said = self.consult(setup, seen).await;
+        let waits = matches!(said, Err(Why::SetMissing) | Ok(Said { not_direct: true, .. }));
+        match setup.rules.doubtful(&seen.facts()).filter(|_| waits) {
+            Some(to) => Ok(Said { to, rule: None, not_direct: true }),
+            None => said,
+        }
+    }
+
     /// 直连到这个地址行不行。
     pub(crate) fn may_reach(&self, seen: &Seen, ip: IpAddr) -> bool {
         seen.say != Say::Fenced || !(fence::is_private(ip) || self.exit.is_own(ip))

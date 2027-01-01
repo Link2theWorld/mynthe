@@ -291,7 +291,7 @@ async fn dns_rules_and_rule_providers() {
                 kind: SetKind::Names,
                 format: SetFormat::Yaml,
                 path: set_path.clone(),
-                update: Some(Update { url: set_url.into(), every_s: 0, via: Aim::Direct }),
+                update: Some(Update { url: set_url.into(), every_s: 0, via: Some(Aim::Direct) }),
             },
             SetSpec {
                 name: "本机的".into(),

@@ -246,15 +246,17 @@ fn program_conditions_exact_vs_regex_and_unknown_program() {
     f.program = Some(Some(&p_mycurl));
     assert_eq!(rules.next(&f, 0), Next::Nothing);
 
-    // 非 Windows 系统区分程序路径大小写。
+    // 大小写都不分：名单里多半写的是小写，Mac 上的程序名常常是大写开头。
     let p_upper = Program { path: "/usr/bin/CURL".into(), user: Some(500) };
     f.program = Some(Some(&p_upper));
-    let want_upper = if cfg!(windows) { Next::To { to: LINE_A, at: 0 } } else { Next::Nothing };
-    assert_eq!(rules.next(&f, 0), want_upper);
+    assert_eq!(rules.next(&f, 0), Next::To { to: LINE_A, at: 0 });
 
-    let p_chrome = Program { path: "/Applications/Google Chrome/chrome".into(), user: None };
-    f.program = Some(Some(&p_chrome));
-    assert_eq!(rules.next(&f, 0), Next::To { to: LINE_B, at: 1 });
+    let chrome = ["/Applications/Google Chrome/chrome", "/Applications/Google Chrome"];
+    let chrome = chrome.map(|path| Program { path: path.into(), user: None });
+    for program in &chrome {
+        f.program = Some(Some(program));
+        assert_eq!(rules.next(&f, 0), Next::To { to: LINE_B, at: 1 });
+    }
 
     let p_path = Program { path: "/opt/app/bin".into(), user: None };
     f.program = Some(Some(&p_path));

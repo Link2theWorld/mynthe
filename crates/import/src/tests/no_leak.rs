@@ -1,7 +1,8 @@
 //! 订阅里有用不了的线路时，绝不悄悄变成直连。
 
-use model::{Aim, Draft, When};
+use model::{Aim, Draft, Ports, Transport, When};
 
+use crate::set::place_in;
 use crate::{Options, subscription};
 
 fn read(rest: &str) -> Draft {
@@ -70,7 +71,81 @@ fn tail_rules_keep_their_tail() {
             When::AddressTail(tail("0.0.0.8/8")),
             When::AddressTail(tail("::5/16")),
             When::FromTail(tail("0.0.3.5/16")),
+            When::Unsure,
             When::Always
         ]
     );
+}
+
+/// 不支持的规则不让整份配置作废，也不悄悄漏掉：管不到的照走，管得到的不许直连。
+#[test]
+fn rules_we_cannot_read_are_kept_as_doubts() {
+    let draft = read(
+        "rules:\n\
+         - URL-REGEX,^http://a\\.example/,好\n\
+         - USER-AGENT,Curl*,好\n\
+         - DSCP,4,好\n\
+         - SOMETHING-NEW,x,好\n\
+         - AND,((DOMAIN,b.example),(SOMETHING-NEW,x)),好\n\
+         - 'DOMAIN-REGEX,^a{1,3}\\.example$,好'\n\
+         - 'AND,((DOMAIN-REGEX,^(a|b){1,3}$),(NETWORK,tcp)),好'\n\
+         - 'DOMAIN-REGEX,a(,好'\n\
+         - MATCH,DIRECT\n",
+    );
+    let port = When::Not(Box::new(When::Port(vec![Ports { from: 443, to: 443 }])));
+    let plain = When::All(vec![When::Transport(Transport::Tcp), port, When::Unsure]);
+    let from = When::EntryKind(vec!["tproxy".into()]);
+    let pattern = |p: &str| When::Pattern(vec![p.into()]);
+    let when: Vec<_> = draft.rule.iter().map(|r| r.when.clone()).collect();
+    assert_eq!(
+        when,
+        [
+            plain.clone(),
+            plain,
+            When::All(vec![When::Transport(Transport::Udp), from, When::Unsure]),
+            When::Unsure,
+            When::All(vec![When::Name(vec!["b.example".into()]), When::Unsure]),
+            pattern(r"^a{1,3}\.example$"),
+            When::All(vec![pattern("^(a|b){1,3}$"), When::Transport(Transport::Tcp)]),
+            When::Unsure,
+            When::Always,
+        ]
+    );
+    assert!(draft.check().is_ok());
+}
+
+/// 完整路径只认工作文件夹里面的。
+#[test]
+fn full_paths_must_stay_inside_the_folder() {
+    let root = if cfg!(windows) { r"C:\Users\a\Myntra" } else { "/Users/a/Myntra" };
+    let folder = std::path::Path::new(root);
+    let inside = folder.join("providers").join("甲.yaml");
+    assert_eq!(place_in(folder, inside.to_str().unwrap()), Some(inside.clone()));
+    assert_eq!(place_in(folder, "./providers/甲.yaml"), Some(inside));
+    for bad in ["", "..", "../x", "/", "/etc/hosts", r"\\别人\x", "a\0b"] {
+        assert_eq!(place_in(folder, bad), None, "{bad}");
+    }
+    for bad in ["", "/", "/..", "/../x", "/a/../../x", "2/x"] {
+        assert_eq!(place_in(folder, &format!("{root}{bad}")), None, "{bad}");
+    }
+    assert_eq!(place_in(std::path::Path::new("sets"), "/sets/x"), None);
+    #[cfg(windows)]
+    for same in [r"c:\users\A\myntra\x", r"\\?\C:\Users\a\Myntra\x", "C:/Users/a/Myntra/x"] {
+        assert_eq!(place_in(folder, same), Some(folder.join("x")), "{same}");
+    }
+}
+
+/// 没写从哪里下载就照规则走，写的线路不存在就不下载，都不许偷偷直连。
+#[test]
+fn rule_sets_are_never_fetched_directly_on_our_own() {
+    let set = |name: &str, proxy: &str| {
+        format!(
+            "  {name}: {{type: http, behavior: domain, url: 'https://a.example/{name}'{proxy}}}\n"
+        )
+    };
+    let text = ["rule-providers:\n".to_owned(), set("甲", ""), set("乙", ", proxy: 没有")];
+    let draft = read(&(text.concat() + &set("丙", ", proxy: DIRECT") + &set("丁", ", proxy: 好")));
+    let via: Vec<_> = draft.set.iter().map(|s| s.update.as_ref().unwrap().via.clone()).collect();
+    let line = Aim::Line("好".into());
+    assert_eq!(via, [None, Some(Aim::Refuse), Some(Aim::Direct), Some(line)]);
 }

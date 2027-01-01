@@ -6,6 +6,7 @@
 mod book;
 mod carry;
 mod clash;
+mod condition;
 mod dns;
 mod dns_policy;
 mod group;

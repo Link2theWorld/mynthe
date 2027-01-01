@@ -442,7 +442,7 @@ rules:
     assert_eq!(w2.address, "0.0.0.0:9091".parse::<SocketAddr>().unwrap());
     assert!(w2.open);
     assert!(w2.folder.is_none());
-    assert!(has_note(&remote.notes, Level::Dropped, "控制面板路径不安全"));
+    assert!(has_note(&remote.notes, Level::Dropped, "控制面板的路径不在工作文件夹里"));
 
     // 写错控制地址 -> 不开并说明。
     let bad =

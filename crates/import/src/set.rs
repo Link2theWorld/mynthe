@@ -153,20 +153,13 @@ fn parse_http_set(
     }
     let path = folder.join(sha256_hex16(url.as_bytes()));
     let every_s = cfg.get("interval").and_then(Val::as_u64).unwrap_or(0);
-    let via = match cfg.get("proxy").and_then(Val::as_non_empty) {
-        Some(p) => match resolve_target_aim(&p, book, groups) {
-            Some(aim) => aim,
-            None => {
-                notes.push(set_note(
-                    name,
-                    Level::Changed,
-                    "规则集指定的下载代理不存在，已改为直连下载",
-                ));
-                Aim::Direct
-            }
-        },
-        None => Aim::Direct,
-    };
+    let via = cfg.get("proxy").and_then(Val::as_non_empty).map(|p| {
+        resolve_target_aim(&p, book, groups).unwrap_or_else(|| {
+            let why = "规则集写明的下载线路不存在，先不下载";
+            notes.push(set_note(name, Level::Changed, why));
+            Aim::Refuse
+        })
+    });
     let spec = SetSpec {
         name: name.into(),
         kind,
@@ -189,15 +182,11 @@ fn parse_file_set(
         notes.push(set_note(name, Level::Dropped, "file 规则集缺少路径，已跳过"));
         return None;
     };
-    let Some(safe_rel) = sanitize_rel_path(raw_path.trim()) else {
-        notes.push(set_note(
-            name,
-            Level::Dropped,
-            "本地规则集路径不安全（只允许不含 .. 的相对路径），已跳过",
-        ));
+    let Some(path) = place_in(folder, raw_path.trim()) else {
+        let why = "本地规则集的路径不在工作文件夹里，或者写了 ..，已跳过";
+        notes.push(set_note(name, Level::Dropped, why));
         return None;
     };
-    let path = folder.join(safe_rel);
     Some((SetSpec { name: name.into(), kind, format, path, update: None }, None))
 }
 
@@ -226,6 +215,37 @@ fn parse_inline_set(
         update: None,
     };
     Some((spec, Some((path, body.into_bytes().into_boxed_slice()))))
+}
+
+/// 配置里写的路径实际在哪里。相对路径从 `folder` 算起；完整路径只认 `folder` 里面的。
+pub(crate) fn place_in(folder: &Path, raw: &str) -> Option<PathBuf> {
+    if let Some(inner) = sanitize_rel_path(raw) {
+        return Some(folder.join(inner));
+    }
+    let full = Path::new(raw);
+    if !folder.is_absolute() || !full.is_absolute() || raw.contains('\0') {
+        return None;
+    }
+    let mut rest = full.components();
+    for part in folder.components() {
+        if !same_part(part, rest.next()?) {
+            return None;
+        }
+    }
+    let rest = rest.as_path();
+    let plain = rest.components().all(|c| matches!(c, Component::Normal(_)));
+    (plain && !rest.as_os_str().is_empty()).then(|| folder.join(rest))
+}
+
+/// Windows 上大小写不分，盘符还有带 `\\?\` 的写法。
+fn same_part(a: Component<'_>, b: Component<'_>) -> bool {
+    use std::path::Prefix::{Disk, VerbatimDisk};
+    if let (Component::Prefix(a), Component::Prefix(b)) = (a, b)
+        && let (Disk(a) | VerbatimDisk(a), Disk(b) | VerbatimDisk(b)) = (a.kind(), b.kind())
+    {
+        return a.eq_ignore_ascii_case(&b);
+    }
+    a == b || cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
 }
 
 /// 严格校验相对路径：不许绝对路径、盘符、反斜杠、`..` 或空字符。

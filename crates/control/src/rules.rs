@@ -48,6 +48,8 @@ enum Kind {
     And,
     Or,
     Not,
+    /// 认不出来的。
+    Unknown,
 }
 
 impl Kind {
@@ -86,6 +88,7 @@ impl Kind {
             Self::And => "AND",
             Self::Or => "OR",
             Self::Not => "NOT",
+            Self::Unknown => "UNKNOWN",
         }
     }
 }
@@ -220,6 +223,7 @@ fn write_when(when: &When, out: &mut String, depth: usize) -> Kind {
     }
     match when {
         When::Always => Kind::Match,
+        When::Unsure => Kind::Unknown,
         When::Name(v) => list(Kind::Domain, v, out),
         When::Suffix(v) => list(Kind::DomainSuffix, v, out),
         When::Keyword(v) => list(Kind::DomainKeyword, v, out),

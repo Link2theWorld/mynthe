@@ -63,7 +63,7 @@ fn shared<K: std::hash::Hash + Eq, V>(table: HashMap<K, V>) -> HashMap<K, Arc<V>
     table.into_iter().map(|(k, v)| (k, Arc::new(v))).collect()
 }
 
-/// 缺了要用的数据：这个条件永远是“还不知道”，和没取到的规则集一样对待。
+/// 缺了要用的数据，或者条件本身看不懂：这个条件永远是“还不知道”，和没取到的规则集一样对待。
 fn unknown() -> Cond {
     static NEVER_LOADED: LazyLock<Arc<SetSlot>> = LazyLock::new(|| Arc::new(SetSlot::never()));
     Cond::Set([NEVER_LOADED.clone()].into())
@@ -296,6 +296,7 @@ fn compile_when(
     }
     match when {
         When::Always => Ok(Cond::Always),
+        When::Unsure => Ok(unknown()),
         When::Name(items) => compile_domain_list(items, |b, s| b.add_full(s)),
         When::Suffix(items) => compile_domain_list(items, |b, s| b.add_suffix(s)),
         When::Keyword(items) => compile_domain_list(items, |b, s| b.add_keyword(s)),
@@ -504,8 +505,7 @@ fn compile_asn(items: &[u32], geo: &GeoStore) -> Option<AsnCheck> {
 
 fn compile_program_regex(items: &[Box<str>]) -> Result<Box<[RegexSet]>, &'static str> {
     let list: Vec<String> = items.iter().map(|s| s.to_string()).collect();
-    // Windows 路径与程序名不区分大小写，其他系统区分。
-    compile_regex_sets(&list, cfg!(windows), true, REGEX_SIZE_LIMIT)
+    compile_regex_sets(&list, true, true, REGEX_SIZE_LIMIT)
 }
 
 fn compile_set_refs(

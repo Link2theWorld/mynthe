@@ -279,8 +279,8 @@ async fn fetch_geo(host: &Arc<Host>, wanted: &[Wanted]) -> Result<(), Bad> {
     if wanted.is_empty() {
         return Ok(());
     }
-    for Wanted { kind, path, url, via } in wanted {
-        let data = download(host, via.as_ref(), url, &[]).await?;
+    for Wanted { kind, path, url } in wanted {
+        let data = download(host, None, url, &[]).await?;
         let (kind, path) = (*kind, path.clone());
         aside(move || match kind.fits(&data) {
             true => keep(&path, &data),

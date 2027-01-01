@@ -197,7 +197,7 @@ async fn a_bad_config_changes_nothing() {
     assert_eq!(ui.ask("config.general", json!({})).await.unwrap()["fellBack"], true);
     ui.apply(PLAN).await.unwrap();
     assert_eq!(ui.apply("proxies: [").await, Err("rejected".into()));
-    assert_eq!(ui.apply(&PLAN.replace("MATCH", "没有这种,x")).await, Err("rejected".into()));
+    assert_eq!(ui.apply(&PLAN.replace("MATCH", "DOMAIN")).await, Err("rejected".into()));
     // 界面已经把坏的那份写进文件了，改设置时照的还是原来那份。
     ui.ask("config.patch", json!({ "ipv6": false })).await.unwrap();
     let rules = ui.ask("rule.list", json!({})).await.unwrap();
@@ -235,6 +235,24 @@ rules: ['MATCH,少了']
         ui.ask("proxy.groups", json!({})).await.unwrap()["groups"][1]["all"],
         json!(["REJECT"])
     );
+}
+
+/// 有一条规则不支持，别的照用，说清楚是哪一条。检查和换上说的一样。
+#[tokio::test]
+async fn one_unknown_rule_does_not_spoil_the_rest() {
+    let mut ui = Ui::new("怪规则").await;
+    ui.greet().await;
+    for odd in ["DSCP,4,选择", "URL-REGEX,x,选择", "USER-AGENT,x,选择", "DOMAIN,a.example,PASS"]
+    {
+        let text = PLAN.replace("rules:", &format!("rules:\n  - {odd}"));
+        assert_ne!(text, PLAN);
+        let got = ui.apply(&text).await.unwrap_or_else(|e| panic!("{odd} {e:?}"));
+        let told = got["warnings"].as_array().unwrap();
+        assert!(
+            told.iter().any(|w| w["message"].as_str().unwrap().contains("第 1 条规则")),
+            "{odd}"
+        );
+    }
 }
 
 #[tokio::test]

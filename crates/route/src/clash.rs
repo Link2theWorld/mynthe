@@ -202,21 +202,21 @@ fn parse_misc_expr(upper: &str, rest: &str) -> Result<Option<MixedExpr>, ()> {
         "PROCESS-NAME" => Ok(Some(leaf(When::Program(vec![rest.into()]), false))),
         "PROCESS-PATH" => Ok(Some(leaf(When::ProgramPath(vec![rest.into()]), false))),
         "PROCESS-NAME-REGEX" => {
-            validate_single_regex(rest, cfg!(windows)).map_err(|_| ())?;
+            validate_single_regex(rest, true).map_err(|_| ())?;
             Ok(Some(leaf(When::ProgramPattern(vec![rest.into()]), false)))
         }
         "PROCESS-PATH-REGEX" => {
-            validate_single_regex(rest, cfg!(windows)).map_err(|_| ())?;
+            validate_single_regex(rest, true).map_err(|_| ())?;
             Ok(Some(leaf(When::ProgramPathPattern(vec![rest.into()]), false)))
         }
         "PROCESS-NAME-WILDCARD" => {
             let pat = wildcard_to_regex(rest);
-            validate_single_regex(&pat, cfg!(windows)).map_err(|_| ())?;
+            validate_single_regex(&pat, true).map_err(|_| ())?;
             Ok(Some(leaf(When::ProgramPattern(vec![pat.into()]), false)))
         }
         "PROCESS-PATH-WILDCARD" => {
             let pat = wildcard_to_regex(rest);
-            validate_single_regex(&pat, cfg!(windows)).map_err(|_| ())?;
+            validate_single_regex(&pat, true).map_err(|_| ())?;
             Ok(Some(leaf(When::ProgramPathPattern(vec![pat.into()]), false)))
         }
         "UID" => {

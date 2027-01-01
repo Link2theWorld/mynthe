@@ -59,6 +59,7 @@ fn when(rng: &mut Rng, depth: usize) -> When {
         4..=7 => When::Suffix(names(rng)),
         8..=10 => When::Address(some(rng, net)),
         11 => When::Known(Box::new(When::Address(some(rng, net)))),
+        12 if rng.range(4) == 0 => When::Unsure,
         12 => When::Keyword(vec!["a.".into()]),
         13 => When::Program(vec!["浏览器".into()]),
         14 => When::Set(vec!["没取到".into()]),

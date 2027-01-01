@@ -73,7 +73,7 @@ pub enum Why {
     NoRule,
     #[error("规则写明要拒绝")]
     Rule,
-    #[error("有规则集还没取到，不能确定该不该直连")]
+    #[error("有条规则还看不准（规则集没取到，或者写法认不出来），不能确定该不该直连")]
     SetMissing,
     #[error("查不到这个域名的地址")]
     NoAddress,

@@ -22,8 +22,6 @@ pub struct Wanted {
     /// 放到哪里。
     pub path: PathBuf,
     pub url: Box<str>,
-    /// 从哪里去拿：没写到的流量走的那条路。照规则走不行，规则正等着这份数据。
-    pub via: Option<Aim>,
 }
 
 /// 从文件夹里把数据文件找来，写进计划。回还缺哪些。
@@ -45,13 +43,11 @@ pub fn place(draft: &mut Draft, home: &Path, urls: &BTreeMap<Box<str>, Box<str>>
     let Needs { country, asn, sites, names: cn_names, addresses: cn_addresses } = needs;
     draft.set.extend([cn_names, cn_addresses].into_iter().filter(|o| o.used).map(Own::spec));
 
-    let last = draft.rule.iter().rfind(|r| r.when == When::Always);
-    let via = last.map(|r| r.to.clone());
     let mut wanted = Vec::new();
     let mut want = |kind, key: &str, file: &str| {
         let url = urls.get(key).cloned().unwrap_or_else(|| format!("{HOME}/{file}").into());
         let path = home.join(file);
-        wanted.push(Wanted { kind, path: path.clone(), url, via: via.clone() });
+        wanted.push(Wanted { kind, path: path.clone(), url });
         Some(path)
     };
     let found = |names: &[&str]| names.iter().map(|n| home.join(n)).find(|p| p.is_file());
@@ -171,7 +167,7 @@ mod tests {
         let (draft, wanted) = read(text, &home);
         let kinds: Vec<_> = wanted.iter().map(|w| w.kind).collect();
         assert_eq!(kinds, [GeoKind::Country, GeoKind::Sites]);
-        assert!(wanted.iter().all(|w| w.via == Some(Aim::Refuse) && w.url.starts_with(HOME)));
+        assert!(wanted.iter().all(|w| w.url.starts_with(HOME)));
         assert!(draft.set.is_empty() && draft.geo.country.is_some() && draft.geo.sites.is_some());
 
         for file in ["cn_domain.mrs", "cn_ip.mrs"] {
@@ -187,7 +183,7 @@ mod tests {
 rules: ['GEOIP,CN,DIRECT', 'AND,((GEOIP,US),(NETWORK,tcp)),REJECT', 'MATCH,DIRECT']";
         let (draft, wanted) = read(text, &home);
         assert_eq!(wanted.len(), 1);
-        assert_eq!((&*wanted[0].url, &wanted[0].via), ("https://a.example/x", &Some(Aim::Direct)));
+        assert_eq!(&*wanted[0].url, "https://a.example/x");
         assert_eq!(draft.geo.country, Some(home.join("geoip.metadb")));
 
         std::fs::write(home.join("Country.mmdb"), "").unwrap();

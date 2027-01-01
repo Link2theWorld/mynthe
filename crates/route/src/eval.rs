@@ -310,11 +310,7 @@ fn eval_program(program: Option<Option<&Program>>, pred: impl Fn(&Program) -> bo
 }
 
 fn match_program_str(patterns: &[Box<str>], actual: &str) -> bool {
-    if cfg!(windows) {
-        patterns.iter().any(|p| p.eq_ignore_ascii_case(actual))
-    } else {
-        patterns.iter().any(|p| &**p == actual)
-    }
+    patterns.iter().any(|p| p.eq_ignore_ascii_case(actual))
 }
 
 fn eval_sets(slots: &[Arc<SetSlot>], facts: &Facts<'_>, ask: Ask<'_>) -> Verdict {

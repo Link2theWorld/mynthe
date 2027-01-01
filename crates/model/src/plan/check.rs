@@ -252,7 +252,8 @@ fn read_set(book: &Book, set: SetSpec<Aim>) -> Result<SetSpec<To>, &'static str>
     let update = match set.update {
         None => None,
         Some(Update { url, every_s, via }) => {
-            Some(Update { url, every_s, via: book.find(&via).ok_or(NO_TARGET)? })
+            let via = via.map(|via| book.find(&via).ok_or(NO_TARGET)).transpose()?;
+            Some(Update { url, every_s, via })
         }
     };
     let SetSpec { name, kind, format, path, .. } = set;

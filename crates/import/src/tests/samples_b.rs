@@ -31,14 +31,14 @@ fn sample_13_rule_providers_and_sets() {
     assert_eq!(http1.kind, SetKind::Names);
     assert_eq!(http1.format, SetFormat::Yaml);
     assert_eq!(http1.path.file_name().unwrap().len(), 16);
-    assert_eq!(http1.update.as_ref().unwrap().via, Aim::Group("代理".into()));
-    assert_eq!(imp.draft.set[1].update.as_ref().unwrap().via, Aim::Direct);
+    assert_eq!(http1.update.as_ref().unwrap().via, Some(Aim::Group("代理".into())));
+    assert_eq!(imp.draft.set[1].update.as_ref().unwrap().via, None, "没写就照规则走");
     assert_eq!(imp.draft.set[2].path, PathBuf::from("sets/sub/custom.list"));
     assert_eq!(imp.files.len(), 1);
     assert!(std::str::from_utf8(&imp.files[0].1).unwrap().contains("+.ad.example"));
 
     // 不安全的 ../ 和 /etc/hosts 必须被跳过。
-    assert!(has_note(&imp.notes, Level::Dropped, "路径不安全"));
+    assert!(has_note(&imp.notes, Level::Dropped, "不在工作文件夹里"));
     assert_eq!(
         imp.notes.iter().filter(|n| n.place == Place::Set && n.level == Level::Dropped).count(),
         2
@@ -131,13 +131,15 @@ fn sample_17_modes_global_and_direct() {
 #[test]
 fn sample_18_no_match_and_dropped_rule_warning() {
     let imp = import_ok(include_bytes!("../samples/18_no_match_and_dropped_rule_warning.yaml"));
-    assert_eq!(imp.draft.rule.len(), 1);
+    let when: Vec<_> = imp.draft.rule.iter().map(|r| &r.when).collect();
+    assert_eq!(when[1..], [&When::Unsure, &When::Unsure, &When::Unsure]);
     assert!(has_note(&imp.notes, Level::Changed, "没写到的流量会被拒绝"));
-    assert!(has_note(&imp.notes, Level::Dropped, "第 2 条规则"));
-    assert!(has_note(&imp.notes, Level::Dropped, "本来要走线路的流量可能会按后面的规则走"));
-    // 第 3 条直连规则被丢弃时不带“本来要走线路”提示。
-    let direct_drop = imp.notes.iter().find(|n| n.why.contains("第 3 条规则")).unwrap();
-    assert!(!direct_drop.why.contains("本来要走线路"));
+    assert!(has_note(&imp.notes, Level::Changed, "第 2 条规则"));
+    assert!(has_note(&imp.notes, Level::Changed, "后面的规则要是说直连，会改成拒绝"));
+    // 第 3 条本来就是直连的，认不出来也不会漏。
+    let direct = imp.notes.iter().find(|n| n.why.contains("第 3 条规则")).unwrap();
+    assert!(direct.why.contains("当作没有这一条"));
+    assert!(!imp.notes.iter().any(|n| n.level == Level::Dropped));
     assert_no_secrets_in_notes(&imp.notes, &["secret.example", "direct.example"]);
 }
 

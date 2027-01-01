@@ -215,6 +215,11 @@ impl Rules {
         tabled.map_or(Next::Nothing, |said| self.say(facts, from, said, unsure))
     }
 
+    /// 头一条拿不准的规则要去哪里。
+    pub fn doubtful(&self, facts: &Facts<'_>) -> Option<To> {
+        self.earlier_unsure(facts, u32::MAX).map(|at| self.to(at))
+    }
+
     /// 第 `at` 条说了算。`unsure` 是前面拿不准的那一条。
     fn say(
         &self,

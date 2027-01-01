@@ -85,9 +85,9 @@ rules:
     assert_eq!(&*g1.empty_fallback, "REJECT");
     assert!(has_note(&own.notes, Level::Changed, "一律拒绝"));
 
-    // 3. RuleFace：丢掉的规则两边都没有，kind 大写原文，PROCESS-NAME-WILDCARD 正确转换。
-    assert_eq!(own.rules.len(), 3);
-    assert_eq!(own.draft.rule.len(), 3);
+    // 3. RuleFace：认不出来的规则也照原样显示，kind 大写原文，PROCESS-NAME-WILDCARD 正确转换。
+    assert_eq!(own.rules.len(), 4);
+    assert_eq!(own.draft.rule.len(), 4);
     assert_eq!(&*own.rules[0].kind, "DOMAIN-SUFFIX");
     assert_eq!(&*own.rules[0].payload, ".a.example");
     assert_eq!(&*own.rules[0].target, "选择");
@@ -95,9 +95,10 @@ rules:
     assert_eq!(&*own.rules[1].payload, "*curl*");
     assert_eq!(&*own.rules[1].target, "DIRECT");
     assert!(matches!(own.draft.rule[1].when, When::ProgramPattern(_)));
-    assert_eq!(&*own.rules[2].kind, "FINAL");
-    assert_eq!(&*own.rules[2].payload, "");
-    assert_eq!(&*own.rules[2].target, "选择");
+    assert_eq!(&*own.rules[2].kind, "UNKNOWN-BAD");
+    assert_eq!(own.draft.rule[2].when, When::Unsure);
+    assert_eq!(&*own.rules[3].kind, "FINAL");
+    assert_eq!((&*own.rules[3].payload, &*own.rules[3].target), ("", "选择"));
 }
 
 #[test]
@@ -193,7 +194,7 @@ fn sources_http_file_inline_first_pass_metadata() {
         vec![("User-Agent".into(), "Myntra/1.0".into()), ("X-Tag".into(), "alpha".into())]
     );
     assert!(has_note(&first.notes, Level::Dropped, "控制字符"));
-    assert!(has_note(&first.notes, Level::Dropped, "路径不安全"));
+    assert!(has_note(&first.notes, Level::Dropped, "不在工作文件夹里"));
     // 不存在的下载代理改为拒绝，不偷偷直连。
     assert_eq!(&*first.sources[1].name, "remote-default-path");
     assert_eq!(first.sources[1].via, Some(Aim::Refuse));
