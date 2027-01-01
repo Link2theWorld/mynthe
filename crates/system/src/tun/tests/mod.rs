@@ -106,7 +106,8 @@ fn names_are_asked_inside_the_tunnel() {
         let want: Ipv4Addr = want.parse().unwrap();
         for os in [TargetOs::MacOs, TargetOs::Windows] {
             let all = ask(address, Routes::All, true, os);
-            assert_eq!((all.names, all.routes.v4.len()), (Some(want), 2), "{address}");
+            let routes = if os == TargetOs::MacOs { 8 } else { 2 };
+            assert_eq!((all.names, all.routes.v4.len()), (Some(want), routes), "{address}");
             let some = ask(address, Routes::Only(vec![net("8.8.8.0/24")]), true, os);
             assert_eq!(some.names, Some(want));
             assert!(v4_contains(&some.routes.v4, want));
@@ -164,6 +165,42 @@ fn route_plan_all_only_outside_and_except() {
 
     assert!(plan::build_routes(&Routes::Outside, &exc, true).is_empty());
     assert!(plan::build_routes(&Routes::All, &[net("0.0.0.0/0"), net("::/0")], true).is_empty());
+}
+
+/// Mac 把地址全是零的路由当成默认路由，核心绑在真网卡上就连不出去了，所以一条都不能有。
+/// 别的地址还是一个不少地接过来，包括 IPv6 网络里代表 IPv4 的 `64:ff9b::/96`。
+#[test]
+fn mac_routes_never_look_like_the_default_route() {
+    let wants = [
+        Routes::All,
+        Routes::Only(vec![net("0.0.0.0/1"), net("::/0"), net("203.0.113.0/24")]),
+        Routes::Only(vec![net("0.0.0.0/0"), net("::/3")]),
+    ];
+    for routes in wants {
+        for address in [vec![own("198.18.0.1/16")], vec![own("198.18.0.1/16"), own("fd00::1/64")]] {
+            let has_v6 = address.len() > 1;
+            let spec = TunSpec {
+                name: "".into(),
+                address,
+                mtu: 1500,
+                routes: routes.clone(),
+                except: vec![net("10.0.0.0/8")],
+                take_names: true,
+            };
+            let p = plan::prepare(&spec, TargetOs::MacOs).unwrap().routes;
+            assert!(p.v4.iter().all(|r| !r.addr.is_unspecified()), "{routes:?}");
+            assert!(p.v6.iter().chain(&p.v6_reject).all(|r| !r.addr.is_unspecified()));
+            for ip in ["1.0.0.0", "1.1.1.1", "9.9.9.9", "100.64.0.1"] {
+                assert!(v4_contains(&p.v4, ip.parse().unwrap()), "{routes:?} {ip}");
+            }
+            assert!(!v4_contains(&p.v4, Ipv4Addr::new(10, 1, 2, 3)));
+            let v6 = if has_v6 { &p.v6 } else { &p.v6_reject };
+            for ip in ["64:ff9b::101:101", "100::1", "1::"] {
+                let wanted = has_v6 || routes == Routes::All;
+                assert_eq!(v6_contains(v6, ip.parse().unwrap()), wanted, "{routes:?} {ip}");
+            }
+        }
+    }
 }
 
 #[test]

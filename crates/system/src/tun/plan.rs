@@ -99,7 +99,11 @@ pub(crate) fn prepare(
     if spec.mtu < min_mtu {
         return Err(("虚拟网卡 MTU 太小", io::Error::from(io::ErrorKind::InvalidInput)));
     }
-    let mut routes = build_routes(&spec.routes, &spec.except, !v6_addrs.is_empty());
+    let mut except = spec.except.clone();
+    if os == TargetOs::MacOs {
+        except.extend(mac_keeps());
+    }
+    let mut routes = build_routes(&spec.routes, &except, !v6_addrs.is_empty());
     routes.take_names = spec.take_names;
     let names = (spec.take_names && spec.routes != Routes::Outside && os != TargetOs::Linux)
         .then(|| v4_addrs.first().map(|&(ip, bits)| names_server(ip, bits)))
@@ -114,6 +118,17 @@ pub(crate) fn prepare(
         routes.v4.push(V4Prefix { addr, bits: 32 });
     }
     Ok(CheckedSpec { name, v4_addrs, v6_addrs, mtu: spec.mtu, routes, names })
+}
+
+/// Mac 上留给系统的两段。路由的地址部分全是零时（`0.0.0.0/1`、`::/1`），Mac 把它当成默认路由：
+/// 绑在真网卡上的套接字去找默认路由，找到的就是它，和自己的网卡对不上，一律连不出去。
+/// 所以从 `1.0.0.0/8`、`1::/16` 开始接。留下的里面只有“没写地址”、本机回环和写成 IPv6 的
+/// IPv4 地址（RFC 1122 第 3.2.1.3 节、RFC 4291 第 2.4 节），网上没有人用。
+fn mac_keeps() -> [Net; 2] {
+    [
+        Net { base: Ipv4Addr::UNSPECIFIED.into(), bits: 8 },
+        Net { base: Ipv6Addr::UNSPECIFIED.into(), bits: 16 },
+    ]
 }
 
 /// 网卡自己那一段里的邻居。不能用自己的地址：发给自己的包不出网卡，核心看不到。
