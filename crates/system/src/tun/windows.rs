@@ -19,6 +19,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use pool::BoxFuture;
@@ -31,11 +33,11 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     ConvertInterfaceAliasToLuid, ConvertInterfaceIndexToLuid, CreateIpForwardEntry2,
-    CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIpInterfaceEntry,
-    InitializeIpForwardEntry, InitializeUnicastIpAddressEntry, MIB_IPFORWARD_ROW2,
-    MIB_IPINTERFACE_ROW, MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
+    CreateUnicastIpAddressEntry, DeleteIpForwardEntry2, GetIfEntry2, GetIpInterfaceEntry,
+    IF_TYPE_PROP_VIRTUAL, InitializeIpForwardEntry, InitializeUnicastIpAddressEntry, MIB_IF_ROW2,
+    MIB_IPFORWARD_ROW2, MIB_IPINTERFACE_ROW, MIB_UNICASTIPADDRESS_ROW, SetIpInterfaceEntry,
 };
-use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
+use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusNotPresent, NET_LUID_LH};
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, IpDadStatePreferred, MIB_IPPROTO_NETMGMT, NlroManual, SOCKADDR_INET,
 };
@@ -53,6 +55,8 @@ const WINTUN_RING_CAPACITY: u32 = 0x40_0000;
 const MIN_INTERFACE_METRIC: u32 = 1;
 /// 单次 `Packets::recv` 最多从 Wintun 环中连续取出的报文数。
 const MAX_BATCH: usize = 64;
+/// 上一个同名的网卡最多等它这么久。
+const NAME_LINGERS: Duration = Duration::from_secs(2);
 /// 可复用读缓冲块初始容量。
 const RX_SLAB_INIT: usize = 64 * 1024;
 
@@ -85,9 +89,7 @@ impl PlatformTun {
     pub(crate) fn open(checked: &CheckedSpec) -> Result<Self, TunError> {
         let dll_path = locate_wintun_dll()?;
         let wanted = checked.name.as_deref().unwrap_or("mynthe");
-        if alias_exists(wanted) {
-            return Err(TunError::Taken);
-        }
+        wait_for_name(wanted)?;
 
         let has_v6 = !checked.v6_addrs.is_empty();
         let mut builder = DeviceBuilder::new().name(wanted).mtu(checked.mtu).with(|opt| {
@@ -205,12 +207,36 @@ fn locate_wintun_dll() -> Result<String, TunError> {
     })
 }
 
-fn alias_exists(name: &str) -> bool {
+/// 等这个名字空出来。刚退出或者刚被强行结束的上一个，网卡要过一会儿才没。
+fn wait_for_name(name: &str) -> Result<(), TunError> {
+    let start = Instant::now();
+    while in_use(name) {
+        if start.elapsed() > NAME_LINGERS {
+            return Err(TunError::Taken);
+        }
+        sleep(NAME_LINGERS / 20);
+    }
+    Ok(())
+}
+
+/// 是不是真有一张网卡在用这个名字。
+///
+/// 程序被强行结束时网卡跟着没了，名字却还登记在系统里，照样查得到编号，只是查不到网卡。
+fn in_use(name: &str) -> bool {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut luid = NET_LUID_LH { Value: 0 };
     // SAFETY: `wide` 以 NUL 结尾，`luid` 指向有效可写结构体。
-    let code = unsafe { ConvertInterfaceAliasToLuid(wide.as_ptr(), &raw mut luid) };
-    code == NO_ERROR
+    if unsafe { ConvertInterfaceAliasToLuid(wide.as_ptr(), &raw mut luid) } != NO_ERROR {
+        return false;
+    }
+    // SAFETY: `MIB_IF_ROW2` 为纯 C POD。
+    let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
+    row.InterfaceLuid = luid;
+    // SAFETY: `row` 为有效可写指针，已按说明填好要查的 LUID。
+    let found = unsafe { GetIfEntry2(&raw mut row) } == NO_ERROR;
+    // 拔掉的真网卡也是“不在”，名字还是它的；虚拟的不在了就是没了。
+    let gone = row.OperStatus == IfOperStatusNotPresent && row.Type == IF_TYPE_PROP_VIRTUAL;
+    found && !gone
 }
 
 fn index_to_luid(if_index: u32) -> io::Result<NET_LUID_LH> {
