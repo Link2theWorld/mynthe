@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).resolve()
 WORK = HERE.parent.parent / ".work" / "real"
 DOOR, SINK, ASK = 18001, 20001, 20053  # 线路的服务端、“外面”、“外面”的域名服务器
 NAMES = "203.0.113.53"
+FAR = "9.9.9"  # 只用来 ping：真的有人回的一段，规则让它走线路，所以真网卡上不该有去那里的包
 METHOD, PASSWORD = "aes-128-gcm", "test-password"
 CARD = "mynthe-test" if WIN else "utun77"
 OWN6, GATE6 = "fd5a:1::2", "fd5a:1::1"  # 测试机没有 IPv6，给它装一个假的出口
@@ -273,6 +274,8 @@ def suspicious(frame, mac):
     if to in ipaddress.ip_network("203.0.113.0/24"):
         last = int(to) & 255
         return (KINDS.get(last // 10, "核心自己问域名" if last == 53 else "别的"), where)
+    if to in ipaddress.ip_network(FAR + ".0/24"):
+        return ("ping 走线路的地方", where)
     if to in ipaddress.ip_network("2001:db8::/32"):
         return ("连 IPv6", where)
     if port == 53 and b"\x03one\x04test" in rest.lower():
@@ -351,6 +354,44 @@ def programs(machine):
     return must, extra
 
 
+def ping(host, hops=None):
+    """ping 两次，交出头一个回音：用了几毫秒、TTL 是多少。没回音是 None。"""
+    if WIN:
+        words = ["ping", "-4", "-n", "2", "-w", "2000", *(["-i", str(hops)] if hops else []), host]
+    else:
+        words = ["ping", "-n", "-c", "2", "-t", "4", *(["-m", str(hops)] if hops else []), host]
+    found = re.search(r"(?i)from " + re.escape(host) + r".*?(?:ttl=(\d+).*?time=([\d.]+)|time[=<]([\d.]+) ?ms ttl=(\d+))", run(*words, seconds=20))
+    if not found:
+        return None
+    ttl, took, took_win, ttl_win = found.groups()
+    return float(took or took_win), int(ttl or ttl_win)
+
+
+def pings(machine):
+    """同时 ping 各处。直连的接管前后要一样；别的只在接管以后看。"""
+    places = {"路由器": (machine.gate,), "直连的网站一": ("1.1.1.1",), "直连的网站二": ("8.8.8.8",), "走线路的": (FAR + ".9",),
+        "不存在的": (spot(2),), "规则拒绝的": ("8.8.4.4",), "走线路的，只许走两跳": (FAR + ".9", 2)}
+    found = {}
+    threads = [threading.Thread(target=lambda k=k, v=v: found.update({k: ping(*v)})) for k, v in places.items()]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(25)
+    return found
+
+
+def tell_pings(before, now):
+    said = lambda r: "没回音" if r is None else f"{r[0]:g} 毫秒，TTL {r[1]}"
+    for place in ("路由器", "直连的网站一", "直连的网站二"):
+        a, b = before.get(place), now.get(place)
+        # 一样有回音或者一样没有；有的话，快慢差不多，TTL 一样，才是真的替它 ping 了。
+        same = (a is None) == (b is None) and (a is None or b[1] == a[1] and b[0] > a[0] / 4)
+        note(same, f"ping｜{place}：接管前 {said(a)}，接管后 {said(b)}")
+    note(now.get("走线路的") is not None, f"ping｜走线路的：{said(now.get('走线路的'))}")
+    for place in ("不存在的", "规则拒绝的", "走线路的，只许走两跳"):
+        note(now.get(place) is None, f"ping｜{place}：{said(now.get(place))}，应该没回音")
+
+
 class Traffic:
     """各种程序一直在联网。"""
 
@@ -400,8 +441,11 @@ via = {{ line = "线" }}
 when = {{ suffix = ["one.test"] }}
 to = {{ line = "线" }}
 [[rule]]
-when = {{ address = ["203.0.113.0/24", "2001:db8::/32"] }}
+when = {{ address = ["203.0.113.0/24", "2001:db8::/32", "{FAR}.0/24"] }}
 to = {{ line = "线" }}
+[[rule]]
+when = {{ address = ["8.8.4.4/32"] }}
+to = "refuse"
 [[rule]]
 when = "always"
 to = "direct"
@@ -535,7 +579,7 @@ def leaks(part, found, must, start=None):
     for kind, n in collections.Counter(f[1] for f in mine).most_common():
         for where, m in collections.Counter(f[2] for f in mine if f[1] == kind).most_common(3):
             say(f"      {kind} {m} 个 {where}")
-    bad = {k: n for k, n in collections.Counter(f[1] for f in mine).items() if k in must or k in ("核心自己问域名", "别的")}
+    bad = {k: n for k, n in collections.Counter(f[1] for f in mine).items() if k in must or k in ("核心自己问域名", "ping 走线路的地方", "别的")}
     rest = {k: n for k, n in collections.Counter(f[1] for f in mine).items() if k not in bad}
     note(not bad, f"{part.name}｜" + (f"漏了：{bad}" if bad else "普通程序一个包都没漏"))
     if rest:
@@ -599,6 +643,7 @@ def routes(machine):
 def whole(machine, must, extra):
     everything = must | extra
     before = machine.settings()
+    plain = pings(machine)  # 先 ping 完再开始算“没接管”这一段，去走线路那几个地方的包不算漏
     bare = Part("没接管", everything, 8)
     bare.tell(["正常上网"])
     time.sleep(4)  # 等上一段的重发都停下来
@@ -607,7 +652,7 @@ def whole(machine, must, extra):
     (WORK / "接管时的设置.json").write_text(json.dumps(machine.settings(), ensure_ascii=False, indent=1), encoding="utf-8")
     (WORK / "接管时的路由.txt").write_text(routes(machine), encoding="utf-8")
     time.sleep(.5)
-    taken = Part("接管以后", everything, 25)
+    taken = Part("接管以后", everything, 25, lambda: tell_pings(plain, pings(machine)))
     taken.tell(must)
     taken.tell(extra, judge=False)
     core.kill()
