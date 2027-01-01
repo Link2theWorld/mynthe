@@ -2,12 +2,22 @@ name: Real machines
 # Opens a real virtual network card and changes the system's DNS settings, so it only runs on throwaway machines.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        description: What to test
+        type: choice
+        options: [takeover, names]
+        default: takeover
+      release:
+        description: The release to take over with
+        default: v0.1.0
 permissions:
   contents: read
 env:
   RUST_TOOLCHAIN: 1.99.0
 jobs:
   names:
+    if: inputs.what == 'names'
     name: DNS settings on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -32,3 +42,51 @@ jobs:
         run: sudo -E env "PATH=$PATH" MYNTHE_TEST_MACHINE=1 cargo test --locked -p system --test names_real -- --ignored --test-threads=1
       - if: runner.os == 'Windows'
         run: MYNTHE_TEST_MACHINE=1 cargo test --locked -p system --test names_real -- --ignored --test-threads=1
+
+  # Takes over all traffic of the machine with the published program and watches the real network card for leaks.
+  takeover:
+    if: inputs.what == 'takeover'
+    name: Take over ${{ matrix.os }} (${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-2025]
+        part: [whole, cable]
+    defaults:
+      run:
+        shell: bash
+    env:
+      MYNTHE_TEST_MACHINE: 1
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Get the published program and Xray
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          mkdir -p .work/get && cd .work/get
+          if [ "$RUNNER_OS" = Windows ]; then ours=windows-x64.zip xray=Xray-windows-64.zip exe=.exe; else ours=macos-arm64.tar.gz xray=Xray-macos-arm64-v8a.zip exe=; fi
+          gh release download "$RELEASE" -p "*$ours"
+          gh release download v26.12.31 -R XTLS/Xray-core -p "$xray" -p "$xray.dgst"
+          want=$(sed -n 's/^SHA2-256= *//p' *.dgst); got=$(openssl dgst -sha256 -r "$xray" | cut -d' ' -f1); test "$want" = "$got"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y -bso0 mynthe-*.zip && 7z x -y -bso0 -oxray "$xray"; else tar xzf mynthe-*.tar.gz && unzip -q "$xray" -d xray; fi
+          core=$(ls -d "$PWD"/mynthe-*/mynthe$exe); xray="$PWD/xray/xray$exe"
+          if [ "$RUNNER_OS" = Windows ]; then core=$(cygpath -w "$core") xray=$(cygpath -w "$xray"); fi
+          echo "CORE=$core" >> "$GITHUB_ENV"; echo "XRAY=$xray" >> "$GITHUB_ENV"
+      - if: runner.os == 'macOS'
+        run: sudo -E env "PATH=$PATH" python3 e2e/real_machine.py ${{ matrix.part }}
+      - if: runner.os == 'Windows'
+        run: python e2e/real_machine.py ${{ matrix.part }}
+      - if: always()
+        run: |
+          [ "$RUNNER_OS" = Windows ] || sudo chmod -R a+rX .work/real
+          cat .work/real/结果.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: takeover-${{ matrix.os }}-${{ matrix.part }}
+          path: .work/real
+          include-hidden-files: true
