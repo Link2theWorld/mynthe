@@ -1,6 +1,6 @@
 //! 截下来的连接：程序以为自己直接连到了目标，其实连的是我们。虚拟网卡和透明代理都走这里。
 //!
-//! 管：把截下来的 TCP 和数据报交给总控，域名查询自己回答。
+//! 管：把截下来的 TCP、数据报和 ping 交给总控，域名查询自己回答。
 //! 不管：怎么截下来的。
 
 use std::collections::HashMap;
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use model::{Dest, Transport};
+use stack::Ping;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
@@ -85,7 +86,8 @@ impl Catch {
             addresses: None,
             asked_at: None,
             program: None,
-            naming: self.hub.name(how, from),
+            // ping 没有端口，查不出是谁。
+            naming: (from.port() != 0).then(|| self.hub.name(how, from)).flatten(),
             say: Say::Rules,
         }
     }
@@ -130,6 +132,21 @@ impl Catch {
         }
         let seen = self.seen(Transport::Udp, from, to);
         self.deliver((from, None), (to, data), seen, back);
+    }
+
+    /// 有程序 ping 一个地址。
+    pub fn ping(&mut self, ping: Ping) {
+        // 我们自己替程序去 ping 时，Windows 万一把它送回了虚拟网卡，不能再接，不然会绕圈。
+        if cfg!(windows) && !self.hub.exit.is_from_card(ping.from) {
+            return;
+        }
+        let Some(turn) = self.hub.pings.enter() else { return };
+        let (from, to) = (SocketAddr::new(ping.from, 0), SocketAddr::new(ping.to, 0));
+        let (hub, seen) = (self.hub.clone(), self.seen(Transport::Udp, from, to));
+        self.busy.spawn(async move {
+            let _turn = turn;
+            hub.pinged(ping, seen).await;
+        });
     }
 
     /// 来历已经写清楚的一个数据报。同一个 `key` 的算一场，`seen` 和 `back` 用头一个的。

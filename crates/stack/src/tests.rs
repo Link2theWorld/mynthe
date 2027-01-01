@@ -2,6 +2,7 @@
 
 mod bulk;
 mod patience;
+mod ping;
 
 use std::collections::VecDeque;
 use std::io;
@@ -17,8 +18,8 @@ use tokio::sync::Notify;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::packet::{
-    IPV4_MAX_UDP_PAYLOAD, IPV4_MIN_HDR, IPV6_HDR, PROTO_ICMPV4, PROTO_ICMPV6, ParsedIp,
-    build_ip_packet, checksum_add, checksum_finish, parse_ip, pseudo_sum,
+    IPV4_MAX_UDP_PAYLOAD, IPV4_MIN_HDR, PROTO_ICMPV4, ParsedIp, build_ip_packet, checksum_add,
+    checksum_finish, parse_ip,
 };
 use crate::tcp_wire::{TCP_RST, parse_tcp};
 use crate::{Arrival, Packets, Shape, Stack};
@@ -458,8 +459,7 @@ async fn udp_roundtrip_v4_v6_and_65507_bytes() {
 }
 
 #[tokio::test]
-async fn icmp_echo_replies_and_ipv6_fragments_dropped() {
-    // 1. accept = false：只答 ping 我们自己的地址，不答别人。
+async fn only_our_own_address_answers_pings() {
     let (wa, wb) = wire_pair(WireConfig::default());
     let (s_no_accept, _a1) = Stack::start(shape_client(1500), wa);
 
@@ -482,54 +482,6 @@ async fn icmp_echo_replies_and_ipv6_fragments_dropped() {
     );
     assert_eq!(got[0][h.header_len], 0); // Echo Reply
     drop(s_no_accept);
-
-    // 2. accept = true：ping 任意 IPv4/IPv6 地址都直接回答；IPv6 分片丢弃。
-    let (wa2, wb2) = wire_pair(WireConfig::default());
-    let (s_accept, _a2) = Stack::start(shape_server(1500), wa2);
-    let ping_any4 =
-        make_icmpv4_echo(Ipv4Addr::new(10, 0, 0, 9), Ipv4Addr::new(8, 8, 8, 8), 7, 8, b"v4");
-    let ping_any6 = make_icmpv6_echo(
-        "fd00::9".parse().unwrap(),
-        "2001:4860:4860::8888".parse().unwrap(),
-        9,
-        10,
-        b"v6",
-    );
-    // 构造一个 IPv6 分片报文（Next Header = 44），应当安静丢弃。
-    let mut frag6 = BytesMut::zeroed(IPV6_HDR + 16);
-    frag6[0] = 0x60;
-    frag6[4..6].copy_from_slice(&16u16.to_be_bytes());
-    frag6[6] = 44; // Fragment Header
-    frag6[7] = 64;
-    frag6[8..24].copy_from_slice(&"fd00::9".parse::<Ipv6Addr>().unwrap().octets());
-    frag6[24..40].copy_from_slice(&"fd00::1".parse::<Ipv6Addr>().unwrap().octets());
-
-    wb2.send(&mut vec![frag6, ping_any4, ping_any6]).await.unwrap();
-    let mut replies = Vec::new();
-    while replies.len() < 2 {
-        timeout(Duration::from_secs(2), wb2.recv(&mut replies)).await.unwrap().unwrap();
-    }
-    assert_eq!(replies.len(), 2);
-    let mut seen_v4 = false;
-    let mut seen_v6 = false;
-    for p in replies {
-        let ParsedIp::Complete(h) = parse_ip(&p).unwrap() else { panic!() };
-        match h.proto {
-            PROTO_ICMPV4 => {
-                assert_eq!(h.src, IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8)));
-                assert_eq!(p[h.header_len], 0);
-                seen_v4 = true;
-            }
-            PROTO_ICMPV6 => {
-                assert_eq!(h.src, IpAddr::V6("2001:4860:4860::8888".parse().unwrap()));
-                assert_eq!(p[h.header_len], 129);
-                seen_v6 = true;
-            }
-            other => panic!("unexpected proto {other}"),
-        }
-    }
-    assert!(seen_v4 && seen_v6);
-    drop(s_accept);
 }
 
 #[tokio::test]
@@ -563,16 +515,4 @@ fn make_icmpv4_echo(src: Ipv4Addr, dst: Ipv4Addr, id: u16, seq: u16, data: &[u8]
     let csum = checksum_finish(checksum_add(0, &body));
     body[2..4].copy_from_slice(&csum.to_be_bytes());
     build_ip_packet(IpAddr::V4(src), IpAddr::V4(dst), PROTO_ICMPV4, &body).unwrap()
-}
-
-fn make_icmpv6_echo(src: Ipv6Addr, dst: Ipv6Addr, id: u16, seq: u16, data: &[u8]) -> BytesMut {
-    let mut body = Vec::with_capacity(8 + data.len());
-    body.extend_from_slice(&[128, 0, 0, 0]);
-    body.extend_from_slice(&id.to_be_bytes());
-    body.extend_from_slice(&seq.to_be_bytes());
-    body.extend_from_slice(data);
-    let pseudo = pseudo_sum(IpAddr::V6(src), IpAddr::V6(dst), PROTO_ICMPV6, body.len()).unwrap();
-    let csum = checksum_finish(checksum_add(pseudo, &body));
-    body[2..4].copy_from_slice(&csum.to_be_bytes());
-    build_ip_packet(IpAddr::V6(src), IpAddr::V6(dst), PROTO_ICMPV6, &body).unwrap()
 }

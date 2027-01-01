@@ -1,16 +1,16 @@
-//! IPv4 分片重组器，带数量、总内存与超时上限。
+//! 分片重组器，带数量、总内存与超时上限。
 //!
-//! 管：按（源地址、目的地址、协议号、标识）收齐 IPv4 分片，拒绝重叠分片（RFC 5722 精神），
+//! 管：按（源地址、目的地址、协议号、标识）收齐分片，拒绝重叠分片（RFC 5722），
 //!     拼出完整的未分片载荷；超时或超上限时安全清理。
-//! 不管：IPv6 分片（调用方直接丢弃）。
+//! 不管：拆出每一片（在 `packet`）。
 
 use std::collections::HashMap;
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::packet::{IPV4_MAX_LEN, IPV4_MIN_HDR, V4Frag};
+use crate::packet::{Frag, IPV4_MAX_LEN, IPV4_MIN_HDR};
 
 /// IPv4 最大载荷（65535 - 20）。
 const MAX_PAYLOAD: usize = IPV4_MAX_LEN - IPV4_MIN_HDR;
@@ -25,10 +25,10 @@ pub const REASSEMBLY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct FragKey {
-    src: Ipv4Addr,
-    dst: Ipv4Addr,
+    src: IpAddr,
+    dst: IpAddr,
     proto: u8,
-    ident: u16,
+    ident: u32,
 }
 
 struct Group {
@@ -68,8 +68,8 @@ impl Reassembler {
         });
     }
 
-    /// 送入一片 IPv4 分片。如果这一片刚好凑齐，返回完整的 IP 载荷。
-    pub fn insert(&mut self, frag: V4Frag, payload: &[u8], now: Instant) -> Option<Vec<u8>> {
+    /// 送入一片。如果这一片刚好凑齐，返回完整的 IP 载荷。
+    pub fn insert(&mut self, frag: Frag, payload: &[u8], now: Instant) -> Option<Vec<u8>> {
         if payload.is_empty() || (frag.more && !payload.len().is_multiple_of(8)) {
             return None;
         }
@@ -213,7 +213,7 @@ mod tests {
         let mut r = Reassembler::default();
         let mut done = None;
         for p in &pkts {
-            let ParsedIp::V4Fragment(f) = parse_ip(p).unwrap() else { panic!("应为分片") };
+            let ParsedIp::Fragment(f) = parse_ip(p).unwrap() else { panic!("应为分片") };
             done = r.insert(f, &p[f.header_len..f.total_len], now);
         }
         let full = done.expect("应重组完成");
@@ -228,10 +228,11 @@ mod tests {
     fn rejects_overlapping_fragments() {
         let now = Instant::now();
         let mut r = Reassembler::default();
-        let base = V4Frag {
-            src: Ipv4Addr::new(10, 0, 0, 1),
-            dst: Ipv4Addr::new(10, 0, 0, 2),
+        let base = Frag {
+            src: [10, 0, 0, 1].into(),
+            dst: [10, 0, 0, 2].into(),
             proto: 17,
+            hops: 64,
             ident: 9,
             offset: 0,
             more: true,
@@ -239,7 +240,7 @@ mod tests {
             total_len: 36,
         };
         assert!(r.insert(base, &[1; 16], now).is_none());
-        let overlap = V4Frag { offset: 8, more: false, ..base };
+        let overlap = Frag { offset: 8, more: false, ..base };
         assert!(r.insert(overlap, &[2; 16], now).is_none());
         assert!(r.is_empty());
         assert_eq!(r.total_bytes, 0);

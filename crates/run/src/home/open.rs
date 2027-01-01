@@ -126,6 +126,7 @@ impl Guard {
                         }
                     }
                     Some(Arrival::Udp { from, to, data }) => self.packet(&mut catch, from, to, data),
+                    Some(Arrival::Ping(ping)) => ping.answer_as_self(),
                     None => return,
                 },
                 () = catch.tidy() => {}

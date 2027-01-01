@@ -164,16 +164,24 @@ impl Exit {
         }
     }
 
-    /// 接管全机时，把一个还没连出去的套接字绑在去 `to` 该走的网卡上。
-    pub fn bind(&self, socket: &Socket, to: IpAddr) -> io::Result<()> {
+    /// 接管全机时，去 `to` 该走哪张网卡。空的是不用管，随系统走；没有网卡可走就出错。
+    pub fn outlet(&self, to: IpAddr) -> io::Result<Option<Outlet>> {
         self.read(|s| {
             // 本机自己的地址不经过任何网卡，也不会进虚拟网卡。
             if s.tun.is_none() || to.is_loopback() || s.net.near.iter().any(|n| n.ip == to) {
-                return Ok(());
+                return Ok(None);
             }
             let outlet = s.net.outlet(to).ok_or(io::ErrorKind::NetworkUnreachable)?;
-            system::net::bind(socket, outlet, to.is_ipv6())
+            Ok(Some(outlet.clone()))
         })
+    }
+
+    /// 接管全机时，把一个还没连出去的套接字绑在去 `to` 该走的网卡上。
+    pub fn bind(&self, socket: &Socket, to: IpAddr) -> io::Result<()> {
+        match self.outlet(to)? {
+            Some(outlet) => system::net::bind(socket, &outlet, to.is_ipv6()),
+            None => Ok(()),
+        }
     }
 
     /// 接管全机时，把一个去哪里都用它的套接字绑在默认的网卡上。`both` 是两种地址都能发的。
@@ -199,6 +207,11 @@ impl Exit {
             s.net.near.iter().any(|n| n.ip.to_canonical() == ip)
                 || s.tun.iter().any(|t| t.nets.iter().any(|n| n.contains(ip)))
         })
+    }
+
+    /// 是不是从虚拟网卡自己的地址发来的。没接管时分不出来，都算是。
+    pub fn is_from_card(&self, ip: IpAddr) -> bool {
+        self.read(|s| s.tun.as_ref().is_none_or(|t| t.nets.iter().any(|n| n.contains(ip))))
     }
 
     /// 在虚拟网卡自己那一段里，真的网卡都够不着。那里没有别的设备，送出去只会漏到外面。

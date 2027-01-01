@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use line::{BoxFuture, Datagrams, Families, Line, LineError, Stream};
+use line::{Ask, BoxFuture, Datagrams, Families, Line, LineError, Pong, Stream};
 use model::{Dest, LineId, MeshSpec, Names, Net, To};
 
 #[cfg(feature = "server")]
@@ -50,6 +50,14 @@ impl Line for Gateway {
 
     fn carries_datagrams(&self) -> bool {
         true
+    }
+
+    fn carries_pings(&self) -> bool {
+        true
+    }
+
+    fn ping<'a>(&'a self, to: IpAddr, ask: &'a Ask) -> BoxFuture<'a, Result<Pong, LineError>> {
+        Box::pin(async move { self.get()?.ping(to, ask).await })
     }
 
     fn only_addresses(&self) -> Option<Families> {

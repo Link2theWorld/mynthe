@@ -10,6 +10,7 @@ mod moves;
 #[cfg(feature = "server")]
 mod outside;
 mod packets;
+mod ping;
 mod rig;
 mod rules;
 mod whole;

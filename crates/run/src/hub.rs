@@ -23,6 +23,7 @@ use crate::finder::{self, Finder, Naming, Queue, Waiting};
 use crate::flows::{FailedNote, Failure, Flow, Flows, Guest, How, Seat, Stopwatch, Timing};
 use crate::moves::{Ways, failure_kind};
 use crate::overhear;
+use crate::ping::Pings;
 use crate::relay::relay;
 use crate::setup::{Now, Setup, Tools};
 use crate::udp;
@@ -64,6 +65,7 @@ pub(crate) struct Hub {
     naming: Queue,
     pub exit: Arc<Exit>,
     pub probes: Semaphore,
+    pub pings: Pings,
     /// 换了计划就响一下。
     pub planned: Arc<Notify>,
     /// 出口变了就更新。
@@ -93,7 +95,21 @@ impl Hub {
         let (stop, _) = watch::channel(false);
         let (naming, waiting) = mpsc::unbounded_channel();
         let (probes, shown) = (Semaphore::new(PROBES), AtomicBool::new(false));
-        let hub = Self { now, flows, tools, who, shown, naming, exit, probes, planned, ways, stop };
+        let pings = Pings::new();
+        let hub = Self {
+            now,
+            flows,
+            tools,
+            who,
+            shown,
+            naming,
+            exit,
+            probes,
+            pings,
+            planned,
+            ways,
+            stop,
+        };
         (hub, waiting)
     }
 

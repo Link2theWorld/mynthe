@@ -67,6 +67,7 @@ impl Hub {
         }
         let stays = notify_lines(&setup);
         self.tools.road.moved(&stays);
+        self.pings.moved();
         self.exit.tell_moved();
         if real {
             self.flows
@@ -90,6 +91,7 @@ impl Hub {
         }
         let stays = notify_lines(&setup);
         self.tools.road.moved(&stays);
+        self.pings.moved();
         self.exit.tell_moved();
         let watch_list: Vec<_> = self
             .flows

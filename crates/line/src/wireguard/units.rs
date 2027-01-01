@@ -21,7 +21,7 @@ use super::config::{WgConfig, decode_base64_32};
 use super::tunnel::{apply_reserved, strip_reserved};
 use super::{KIND, make};
 use crate::testing::within;
-use crate::{BoxFuture, BuildError, Dial, Line, LineError, Parts};
+use crate::{Ask, BoxFuture, BuildError, Dial, Line, LineError, Parts, Pong};
 
 pub fn encode_key(bytes: &[u8; 32]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -291,6 +291,10 @@ async fn start_fake_peer(
                     Arrival::Udp { from, to, data } => {
                         let _ = stack_c.send_from(to, from, &data);
                     }
+                    // 装成离得有点远的。
+                    Arrival::Ping(p) => {
+                        p.answer(&Pong { hops: Some(p.ask.hops - 9), data: p.ask.data.clone() });
+                    }
                 }
             }
         });
@@ -368,6 +372,15 @@ async fn multi_peer_reserved_no_names_and_idle_silence() {
         }
     }
     drop(d);
+
+    // ping 也真的送到对端，回音的远近和内容都带回来。
+    for (to, size) in [("10.1.1.1", 56), ("10.99.1.2", 1300), ("10.1.1.1", 4000)] {
+        let ask = Ask { hops: 50, seq: 3, data: Bytes::from(vec![9; size]) };
+        let pong = within(line.ping(to.parse().unwrap(), &ask)).await.unwrap();
+        assert_eq!(pong, Pong { hops: Some(41), data: ask.data }, "{to} {size}");
+    }
+    let (v6, ask) = ("2001:db8::1", Ask { hops: 50, seq: 3, data: Bytes::new() });
+    assert!(matches!(line.ping(v6.parse().unwrap(), &ask).await, Err(LineError::Target)));
 
     // 4. 闲着没有流量、没设 keepalive 时不发任何东西。
     sleep(Duration::from_millis(300)).await;

@@ -1,7 +1,7 @@
 //! WireGuard 线路：用 `boringtun` 做 Noise 加密隧道，上面接用户态网络栈 `stack`。
 //!
 //! 管：按需懒启动隧道、按地址家族和 `allowed` 路由校验、
-//!     TCP 连接（`Line::open`）、UDP 数据报通道（`Line::datagrams`）与关闭清理。
+//!     TCP 连接（`Line::open`）、UDP 数据报通道（`Line::datagrams`）、`ping` 与关闭清理。
 //! 不管：用户态 TCP/IP 协议栈（在 `stack`）、底层 UDP 拨号（通过 `Dial`）。
 
 mod config;
@@ -12,7 +12,7 @@ mod udp;
 #[cfg(test)]
 mod units;
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use model::Dest;
@@ -23,7 +23,8 @@ use self::tunnel::{HANDSHAKE_TIMEOUT, Tunnel};
 use self::udp::WgDatagrams;
 use crate::single::Single;
 use crate::{
-    BoxFuture, BuildError, Datagrams, Dial, Families, Kind, Line, LineError, Parts, Stream,
+    Ask, BoxFuture, BuildError, Datagrams, Dial, Families, Kind, Line, LineError, Parts, Pong,
+    Stream,
 };
 
 pub const KIND: Kind = Kind { name: "wireguard", build, fuzz: &[("wireguard-udp", tunnel::fuzz)] };
@@ -118,6 +119,22 @@ impl Line for WireGuard {
 
     fn carries_datagrams(&self) -> bool {
         true
+    }
+
+    fn carries_pings(&self) -> bool {
+        true
+    }
+
+    fn ping<'a>(&'a self, to: IpAddr, ask: &'a Ask) -> BoxFuture<'a, Result<Pong, LineError>> {
+        Box::pin(async move {
+            if !self.config.supports_ip(to) {
+                return Err(LineError::Target);
+            }
+            let peer = self.config.select_peer(to).ok_or(LineError::Target)?;
+            let tunnel = self.tunnel().await?;
+            tunnel.ensure_peer(peer).await?;
+            tunnel.stack.ping(to, ask).await.map_err(|_| LineError::Closed)
+        })
     }
 
     fn only_addresses(&self) -> Option<Families> {

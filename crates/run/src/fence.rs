@@ -43,9 +43,84 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
     }
 }
 
+/// 谁都不会在那里的地址：没分配出去的、只给文档和测试用的、本来就不是给电脑用的
+/// （同两份登记表）。
+pub(crate) fn is_nowhere(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            matches!(
+                (a, b, c),
+                (0 | 224.., _, _)
+                    | (192, 0, 0 | 2)
+                    | (198, 18..=19, _)
+                    | (198, 51, 100)
+                    | (203, 0, 113)
+            )
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, c, d, .., y, z] = ip.segments();
+            let ([p, q], [r, s]) = (y.to_be_bytes(), z.to_be_bytes());
+            match (a, b) {
+                _ if ip.is_loopback() => false,
+                (0x64, 0xff9b) if c == 0 && d == 0 => is_nowhere([p, q, r, s].into()),
+                (0x64, 0xff9b) => c != 1,
+                (0x2001, 0xdb8) | (0x3fff, 0..=0xfff) => true,
+                // 公网现在只用 2000::/3，另外就是内网的和本地的。
+                _ => a & 0xe000 != 0x2000 && a & 0xfe00 != 0xfc00 && a & 0xffc0 != 0xfe80,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nobody_lives_there() {
+        for empty in [
+            "0.1.2.3",
+            "192.0.0.8",
+            "192.0.2.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.9",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::ffff:203.0.113.9",
+            "64:ff9b::192.0.2.1",
+            "100::1",
+            "2001:db8::1",
+            "3fff:12::1",
+            "4000::1",
+            "fec0::1",
+            "ff02::1",
+        ] {
+            assert!(is_nowhere(empty.parse().unwrap()), "{empty}");
+        }
+        for real in [
+            "1.1.1.1",
+            "10.0.0.1",
+            "100.64.0.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "192.0.1.1",
+            "192.168.1.1",
+            "223.255.255.1",
+            "::1",
+            "64:ff9b::8.8.8.8",
+            "64:ff9b:1::1",
+            "2001:4860:4860::8888",
+            "3fff:1000::1",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            assert!(!is_nowhere(real.parse().unwrap()), "{real}");
+        }
+    }
 
     #[test]
     fn inner_places_are_known() {

@@ -8,6 +8,7 @@
 //! 整个核心里只有这一块（和 `hello` 里接加密零件的一处）可以写 `unsafe`，
 //! 每一处都要写明为什么安全。它不依赖加密零件，所以在 Mac 上就能替三个系统检查能不能编译。
 
+pub mod echo;
 #[cfg(target_os = "macos")]
 mod mac_store;
 pub mod net;

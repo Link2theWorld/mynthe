@@ -17,8 +17,8 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::packet::{
-    IPV4_MIN_HDR, IpHead, PROTO_ICMPV4, PROTO_ICMPV6, PROTO_TCP, PROTO_UDP, ParsedIp,
-    build_icmp_echo_reply, build_ip_packet, is_unicast, parse_ip, parse_udp,
+    IpHead, PROTO_ICMPV4, PROTO_ICMPV6, PROTO_TCP, PROTO_UDP, ParsedIp, build_ip_packet,
+    is_unicast, parse_ip, parse_udp,
 };
 use crate::reassemble::Reassembler;
 use crate::stream::{ConnId, StreamState};
@@ -27,7 +27,7 @@ use crate::tcp_wire::{
     TCP_ACK, TCP_FIN, TCP_RST, TCP_SYN, TcpMeta, build_rst_for, build_tcp_control, parse_tcp,
 };
 use crate::udp::{EPHEMERAL_SPAN, EPHEMERAL_START, UdpShared};
-use crate::{Arrival, Knock, Shape, StackInner};
+use crate::{Arrival, Knock, Shape, StackInner, ping};
 
 /// 没人理的 SYN 最多留 30 秒。
 const PENDING_SYN_TTL: Duration = Duration::from_secs(30);
@@ -82,7 +82,6 @@ pub struct Engine {
     secret: RandomState,
     next_syn_id: u64,
     next_tw_id: u64,
-    next_v4_id: u16,
     tcp_port_cursor: u16,
 
     conns: HashMap<ConnId, TcpConn>,
@@ -120,7 +119,6 @@ impl Engine {
             secret: RandomState::new(),
             next_syn_id: 1,
             next_tw_id: 1,
-            next_v4_id: 1,
             // 每次都从头数的话，重启以后会撞上对方手里还没清掉的老连接。
             tcp_port_cursor: random_seed() as u16,
             conns: HashMap::new(),
@@ -166,20 +164,15 @@ impl Engine {
                 pkt.truncate(head.total_len);
                 (head, pkt)
             }
-            ParsedIp::V4Fragment(frag) => {
+            ParsedIp::Fragment(frag) => {
                 let Some(slice) = pkt.get(frag.header_len..frag.total_len) else { return };
                 let assembled = self.reassembler.insert(frag, slice, now);
                 self.schedule_reassembly_timer();
                 let Some(payload) = assembled else { return };
-                let (src, dst) = (IpAddr::V4(frag.src), IpAddr::V4(frag.dst));
-                let Some(rebuilt) = build_ip_packet(src, dst, frag.proto, &payload) else { return };
-                let head = IpHead {
-                    src,
-                    dst,
-                    proto: frag.proto,
-                    header_len: IPV4_MIN_HDR,
-                    total_len: rebuilt.len(),
-                };
+                let (src, dst, proto, hops) = (frag.src, frag.dst, frag.proto, frag.hops);
+                let Some(rebuilt) = build_ip_packet(src, dst, proto, &payload) else { return };
+                let (total_len, header_len) = (rebuilt.len(), rebuilt.len() - payload.len());
+                let head = IpHead { src, dst, proto, hops, header_len, total_len };
                 (head, rebuilt)
             }
         };
@@ -195,12 +188,13 @@ impl Engine {
     }
 
     fn on_icmp_packet(&mut self, head: IpHead, pkt: &[u8]) {
-        if !self.shape.accept && !self.udp.owns(head.dst) {
-            return;
-        }
-        if let Some(body) = pkt.get(head.header_len..head.total_len) {
-            let _ =
-                build_icmp_echo_reply(head, body, self.mtu, &mut self.next_v4_id, &mut self.tx_buf);
+        let Some(body) = pkt.get(head.header_len..head.total_len) else { return };
+        // ping 得再多，也给新来的连接留一半位子。
+        if let Some(ping) = ping::take(&self.udp, &head, body, &self.knock_owner)
+            && self.shape.accept
+            && let Some(tx) = self.arrivals_tx.as_ref().filter(|t| t.capacity() > ARRIVALS_CAP / 2)
+        {
+            let _ = tx.try_send(Arrival::Ping(ping));
         }
     }
 

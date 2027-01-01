@@ -7,6 +7,7 @@ mod driver;
 mod engine;
 mod packet;
 mod patience;
+mod ping;
 mod reassemble;
 mod stream;
 mod tcp;
@@ -28,6 +29,9 @@ use tokio::time::Instant;
 
 use crate::driver::Driver;
 use crate::engine::{Command, Engine, arrivals_channel};
+use crate::packet::DEFAULT_TTL;
+use crate::ping::Echo;
+pub use crate::ping::message;
 use crate::stream::{ConnId, ConnectFuture, StreamState, WakeHub};
 use crate::tcp_wire::{TCP_ACK, TCP_MIN_HDR, TCP_SYN, build_tcp_control, parse_tcp};
 use crate::udp::UdpShared;
@@ -66,6 +70,48 @@ pub enum Arrival {
         to: SocketAddr,
         data: Bytes,
     },
+    /// 有人 ping 一个不是我们自己的地址。回不回、什么时候回由收的人定，丢掉就是不回。
+    Ping(Ping),
+}
+
+/// 一次 ping。
+pub struct Ping {
+    pub from: IpAddr,
+    pub to: IpAddr,
+    pub ask: Ask,
+    id: u16,
+    owner: Weak<StackInner>,
+}
+
+/// ping 里写了什么。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    /// 它还能过几个路由器。查路由的程序会故意写得很小。
+    pub hops: u8,
+    pub seq: u16,
+    pub data: Bytes,
+}
+
+/// ping 的回音。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pong {
+    /// 到的时候还能过几个路由器，系统不肯说就是空的。
+    pub hops: Option<u8>,
+    pub data: Bytes,
+}
+
+impl Ping {
+    /// 装成 `to` 回的。编号和序号和来的一样。
+    pub fn answer(&self, pong: &Pong) {
+        let Some(owner) = self.owner.upgrade() else { return };
+        let echo = Echo { asks: false, id: self.id, seq: self.ask.seq, data: &pong.data };
+        owner.udp.send_echo(self.to, self.from, pong.hops.unwrap_or(DEFAULT_TTL), &echo);
+    }
+
+    /// 我们自己就是它问的那个，原样回。
+    pub fn answer_as_self(&self) {
+        self.answer(&Pong { hops: None, data: self.ask.data.clone() });
+    }
 }
 
 pub struct Knock {
@@ -189,6 +235,18 @@ impl Stack {
     /// 去这些地址的路断了一阵，又通了：还没得到确认的马上重发，不等越拉越长的重发间隔。
     pub fn hurry(&self, whose: impl Fn(IpAddr) -> bool + Send + 'static) {
         self.inner.push_cmd(Command::Hurry(Box::new(whose)));
+    }
+
+    /// 真的 ping 一次 `to`，等它的回音。等多久由叫的人定，中途丢掉没关系。
+    pub async fn ping(&self, to: IpAddr, ask: &Ask) -> io::Result<Pong> {
+        let udp = &self.inner.udp;
+        let from = udp.own_ip(to.is_ipv6()).ok_or(io::ErrorKind::AddrNotAvailable)?;
+        let waiting = udp.pings.wait(to, ask.seq).ok_or(io::ErrorKind::WouldBlock)?;
+        let echo = Echo { asks: true, id: waiting.id, seq: ask.seq, data: &ask.data };
+        if !udp.send_echo(from, to, ask.hops, &echo) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        waiting.answer().await.ok_or_else(|| io::ErrorKind::BrokenPipe.into())
     }
 
     /// 开一个自己的 UDP 端口。

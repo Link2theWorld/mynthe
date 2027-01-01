@@ -63,6 +63,15 @@ impl Health {
         lock(&self.table).get(&(way, url.clone()))?.at.map(|at| at.elapsed())
     }
 
+    /// 这条路最近一次的结果，不管用哪个网址测的。太久以前的、没通的都不算。
+    pub fn recent(&self, way: Way, within: Duration) -> Option<Duration> {
+        let table = lock(&self.table);
+        let records = table.iter().filter(|((w, _), _)| *w == way).map(|(_, r)| r);
+        let newest = records.max_by_key(|r| r.at)?;
+        newest.at.filter(|at| at.elapsed() < within)?;
+        newest.history.back()?.delay
+    }
+
     pub fn history(&self, way: Way, url: &Arc<str>) -> Vec<Sample> {
         let table = lock(&self.table);
         table

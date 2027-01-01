@@ -88,6 +88,7 @@ pub(crate) async fn take_in(stack: Stack, mut arrivals: Arrivals, mut catch: Cat
                     let back = Arc::new(ToProgram { stack: stack.clone(), app: from });
                     catch.udp(from, to, data, back);
                 }
+                Some(Arrival::Ping(ping)) => catch.ping(ping),
                 None => return,
             },
             () = catch.tidy() => {}

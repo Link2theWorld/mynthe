@@ -35,6 +35,7 @@ pub fn bare(conn: &dyn std::any::Any) -> Option<pool::Bare<'_>> {
     Some(conn.downcast_ref::<vless::VlessStream>()?.bare())
 }
 
+pub use stack::{Ask, Pong};
 pub use traits::{Backlog, Datagrams, Dial, Families, Line, Parts};
 
 /// 服务端共用的协议报文与组件，和客户端同一份代码，只露不改。

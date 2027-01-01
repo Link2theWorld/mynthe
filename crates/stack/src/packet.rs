@@ -1,8 +1,7 @@
-//! IPv4/IPv6、UDP 和 ICMP 报文的拆装、校验和与 IPv4 分片发出。
+//! IPv4/IPv6 和 UDP 报文的拆装、校验和与分片发出。
 //!
-//! 管：IP 头校验、反码校验和、UDP 拆装、ICMPv4/ICMPv6 回显应答、
-//!     以及超出 MTU 时的 IPv4 分片发出。
-//! 不管：TCP 头的拆和拼（在 `tcp_wire`）、IPv4 分片重组（在 `reassemble`）。
+//! 管：IP 头校验、反码校验和、UDP 拆装，以及超出 MTU 时切成分片发出。
+//! 不管：TCP 头的拆和拼（在 `tcp_wire`）、`ping`（在 `ping`）、分片重组（在 `reassemble`）。
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -14,8 +13,8 @@ pub const IPV4_MIN_HDR: usize = 20;
 pub const IPV6_HDR: usize = 40;
 /// UDP 头长（RFC 768）。
 pub const UDP_HDR: usize = 8;
-/// ICMPv4 / ICMPv6 回显头长（RFC 792 / RFC 4443 第 4.1 节）。
-pub const ICMP_HDR: usize = 8;
+/// IPv6 分片头长（RFC 8200 第 4.5 节）。
+const IPV6_FRAG_HDR: usize = 8;
 /// IPv4 报文最大总长（RFC 791 第 3.1 节：Total Length 为 16 位）。
 pub const IPV4_MAX_LEN: usize = 65_535;
 /// IPv4 承载 UDP 的最大载荷长度（65535 - 20 - 8）。
@@ -33,7 +32,7 @@ const IPV6_EXT_DEST_OPTS: u8 = 60;
 /// 最多跳过几层 IPv6 扩展头，防恶意长链耗 CPU。
 const MAX_IPV6_EXTS: usize = 4;
 /// IPv4/IPv6 默认跳数（IANA 建议值）。
-const DEFAULT_TTL: u8 = 64;
+pub const DEFAULT_TTL: u8 = 64;
 
 /// 拆出来的 IP 头信息。
 #[derive(Debug, Clone, Copy)]
@@ -41,17 +40,20 @@ pub struct IpHead {
     pub src: IpAddr,
     pub dst: IpAddr,
     pub proto: u8,
+    /// 还能再过几个路由器。
+    pub hops: u8,
     pub header_len: usize,
     pub total_len: usize,
 }
 
-/// IPv4 分片信息。
+/// 一片的信息。两种地址的都用它。
 #[derive(Debug, Clone, Copy)]
-pub struct V4Frag {
-    pub src: Ipv4Addr,
-    pub dst: Ipv4Addr,
+pub struct Frag {
+    pub src: IpAddr,
+    pub dst: IpAddr,
     pub proto: u8,
-    pub ident: u16,
+    pub hops: u8,
+    pub ident: u32,
     pub offset: usize,
     pub more: bool,
     pub header_len: usize,
@@ -61,7 +63,7 @@ pub struct V4Frag {
 /// 解析 IP 报文的结果。
 pub enum ParsedIp {
     Complete(IpHead),
-    V4Fragment(V4Frag),
+    Fragment(Frag),
 }
 
 /// 地址是不是合法单播（未指定、广播、组播都不算）。
@@ -122,11 +124,11 @@ pub fn verify_transport_checksum(src: IpAddr, dst: IpAddr, proto: u8, payload: &
     checksum_finish(checksum_add(pseudo, payload)) == 0
 }
 
-/// 校验并拆出 IP 报文头。不合规矩或 IPv6 分片一律返回 `None`。
+/// 校验并拆出 IP 报文头。不合规矩的一律返回 `None`。
 pub fn parse_ip(pkt: &[u8]) -> Option<ParsedIp> {
     match pkt.first()? >> 4 {
         4 => parse_ipv4(pkt),
-        6 => parse_ipv6(pkt).map(ParsedIp::Complete),
+        6 => parse_ipv6(pkt),
         _ => None,
     }
 }
@@ -144,18 +146,20 @@ fn parse_ipv4(pkt: &[u8]) -> Option<ParsedIp> {
     if checksum_finish(checksum_add(0, pkt.get(..ihl)?)) != 0 {
         return None;
     }
-    let ident = read_u16(fixed, 4)?;
+    let ident = read_u16(fixed, 4)?.into();
+    let hops = *fixed.get(8)?;
     let flags_frag = read_u16(fixed, 6)?;
     let proto = *fixed.get(9)?;
-    let src = Ipv4Addr::from(read_arr4(fixed, 12)?);
-    let dst = Ipv4Addr::from(read_arr4(fixed, 16)?);
+    let src = IpAddr::from(read_arr4(fixed, 12)?);
+    let dst = IpAddr::from(read_arr4(fixed, 16)?);
     let more = (flags_frag & 0x2000) != 0;
     let offset = usize::from(flags_frag & 0x1fff) * 8;
     if more || offset != 0 {
-        return Some(ParsedIp::V4Fragment(V4Frag {
+        return Some(ParsedIp::Fragment(Frag {
             src,
             dst,
             proto,
+            hops,
             ident,
             offset,
             more,
@@ -163,28 +167,36 @@ fn parse_ipv4(pkt: &[u8]) -> Option<ParsedIp> {
             total_len,
         }));
     }
-    Some(ParsedIp::Complete(IpHead {
-        src: IpAddr::V4(src),
-        dst: IpAddr::V4(dst),
-        proto,
-        header_len: ihl,
-        total_len,
-    }))
+    Some(ParsedIp::Complete(IpHead { src, dst, proto, hops, header_len: ihl, total_len }))
 }
 
-fn parse_ipv6(pkt: &[u8]) -> Option<IpHead> {
+fn parse_ipv6(pkt: &[u8]) -> Option<ParsedIp> {
     let fixed = pkt.get(..IPV6_HDR)?;
     let total_len = IPV6_HDR.checked_add(usize::from(read_u16(fixed, 4)?))?;
     if total_len > pkt.len() {
         return None;
     }
-    let src = Ipv6Addr::from(read_arr16(fixed, 8)?);
-    let dst = Ipv6Addr::from(read_arr16(fixed, 24)?);
-    let mut proto = *fixed.get(6)?;
+    let src = IpAddr::from(read_arr16(fixed, 8)?);
+    let dst = IpAddr::from(read_arr16(fixed, 24)?);
+    let (mut proto, hops) = (*fixed.get(6)?, *fixed.get(7)?);
     let mut pos = IPV6_HDR;
     for _ in 0..MAX_IPV6_EXTS {
         match proto {
-            IPV6_EXT_FRAGMENT => return None,
+            IPV6_EXT_FRAGMENT => {
+                let ext = pkt.get(pos..total_len)?;
+                let place = read_u16(ext, 2)?;
+                return Some(ParsedIp::Fragment(Frag {
+                    src,
+                    dst,
+                    proto: *ext.first()?,
+                    hops,
+                    ident: read_u32(ext, 4)?,
+                    offset: usize::from(place & 0xfff8),
+                    more: place & 1 != 0,
+                    header_len: pos + IPV6_FRAG_HDR,
+                    total_len,
+                }));
+            }
             IPV6_EXT_HOP_BY_HOP | IPV6_EXT_ROUTING | IPV6_EXT_DEST_OPTS => {
                 let ext = pkt.get(pos..total_len)?;
                 let next = *ext.first()?;
@@ -201,7 +213,7 @@ fn parse_ipv6(pkt: &[u8]) -> Option<IpHead> {
     if proto == IPV6_EXT_FRAGMENT {
         return None;
     }
-    Some(IpHead { src: IpAddr::V6(src), dst: IpAddr::V6(dst), proto, header_len: pos, total_len })
+    Some(ParsedIp::Complete(IpHead { src, dst, proto, hops, header_len: pos, total_len }))
 }
 
 /// 拆出并验证 UDP 报文，返回 `(源端口, 目的端口, 载荷切片)`。
@@ -226,61 +238,6 @@ pub fn parse_udp(src: IpAddr, dst: IpAddr, segment: &[u8]) -> Option<(u16, u16, 
         return None;
     }
     Some((src_port, dst_port, udp.get(UDP_HDR..)?))
-}
-
-/// 验证 ICMPv4/ICMPv6 回显请求，并拼好回显应答的 IP 报文（IPv4 超 MTU 自动分片）。
-pub fn build_icmp_echo_reply(
-    head: IpHead,
-    icmp: &[u8],
-    mtu: usize,
-    next_v4_id: &mut u16,
-    out: &mut Vec<BytesMut>,
-) -> bool {
-    if icmp.len() < ICMP_HDR || !is_unicast(head.src) || !is_unicast(head.dst) {
-        return false;
-    }
-    let Some((&kind, &code)) = icmp.first().zip(icmp.get(1)) else {
-        return false;
-    };
-    match (head.src, head.dst, head.proto) {
-        (IpAddr::V4(src), IpAddr::V4(dst), PROTO_ICMPV4) if kind == 8 && code == 0 => {
-            if checksum_finish(checksum_add(0, icmp)) != 0 {
-                return false;
-            }
-            let mut reply = icmp.to_vec();
-            if let Some(first) = reply.first_mut() {
-                *first = 0; // Echo Reply (RFC 792)
-            }
-            write_u16(&mut reply, 2, 0);
-            let csum = checksum_finish(checksum_add(0, &reply));
-            write_u16(&mut reply, 2, csum);
-            emit_ipv4_payload(dst, src, PROTO_ICMPV4, &reply, mtu, next_v4_id, out)
-        }
-        (IpAddr::V6(src), IpAddr::V6(dst), PROTO_ICMPV6) if kind == 128 && code == 0 => {
-            if !verify_transport_checksum(head.src, head.dst, PROTO_ICMPV6, icmp)
-                || IPV6_HDR + icmp.len() > mtu
-            {
-                return false;
-            }
-            let mut pkt = BytesMut::with_capacity(IPV6_HDR + icmp.len());
-            push_ipv6_header(&mut pkt, dst, src, PROTO_ICMPV6, icmp.len());
-            pkt.extend_from_slice(icmp);
-            if let Some(body) = pkt.get_mut(IPV6_HDR..) {
-                if let Some(first) = body.first_mut() {
-                    *first = 129; // Echo Reply (RFC 4443 第 4.2 节)
-                }
-                write_u16(body, 2, 0);
-                if let Some(pseudo) = pseudo_sum(head.dst, head.src, PROTO_ICMPV6, body.len()) {
-                    let csum = checksum_finish(checksum_add(pseudo, body));
-                    write_u16(body, 2, csum);
-                    out.push(pkt);
-                    return true;
-                }
-            }
-            false
-        }
-        _ => false,
-    }
 }
 
 /// 拼装 UDP IP 报文（IPv4 超过 MTU 时自动分片；IPv6 超过 MTU 返回 false）。
@@ -376,6 +333,52 @@ pub fn emit_ipv4_payload(
         offset = end;
     }
     true
+}
+
+/// 把 IPv6 载荷装进一个或多个报文（RFC 8200 第 4.5 节）。
+pub fn emit_ipv6_payload(
+    (src, dst): (Ipv6Addr, Ipv6Addr),
+    proto: u8,
+    payload: &[u8],
+    mtu: usize,
+    id: u32,
+    out: &mut Vec<BytesMut>,
+) -> bool {
+    if payload.len() > usize::from(u16::MAX) || mtu < IPV6_HDR + IPV6_FRAG_HDR + 8 {
+        return false;
+    }
+    if IPV6_HDR + payload.len() <= mtu {
+        let mut pkt = BytesMut::with_capacity(IPV6_HDR + payload.len());
+        push_ipv6_header(&mut pkt, src, dst, proto, payload.len());
+        pkt.extend_from_slice(payload);
+        out.push(pkt);
+        return true;
+    }
+    let size = (mtu - IPV6_HDR - IPV6_FRAG_HDR) / 8 * 8;
+    for (at, part) in payload.chunks(size).enumerate() {
+        let more = (at + 1) * size < payload.len();
+        let mut pkt = BytesMut::with_capacity(IPV6_HDR + IPV6_FRAG_HDR + part.len());
+        push_ipv6_header(&mut pkt, src, dst, IPV6_EXT_FRAGMENT, IPV6_FRAG_HDR + part.len());
+        pkt.extend_from_slice(&[proto, 0]);
+        pkt.extend_from_slice(&((at * size) as u16 | u16::from(more)).to_be_bytes());
+        pkt.extend_from_slice(&id.to_be_bytes());
+        pkt.extend_from_slice(part);
+        out.push(pkt);
+    }
+    true
+}
+
+/// 改掉一个拼好的报文还能过几个路由器。
+pub fn set_hops(pkt: &mut [u8], hops: u8) {
+    let is_v4 = pkt.first().is_some_and(|b| b >> 4 == 4);
+    if let Some(slot) = pkt.get_mut(if is_v4 { 8 } else { 7 }) {
+        *slot = hops;
+    }
+    if is_v4 {
+        write_u16(pkt, 10, 0);
+        let sum = pkt.get(..IPV4_MIN_HDR).map_or(0, |head| checksum_finish(checksum_add(0, head)));
+        write_u16(pkt, 10, sum);
+    }
 }
 
 /// 拼一个没分片的 IP 报文。

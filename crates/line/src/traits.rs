@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use model::{Dest, Host};
 use pool::{BoxFuture, Stream};
+use stack::{Ask, Pong};
 use tokio::net::{TcpStream, UdpSocket};
 
 use crate::LineError;
@@ -25,6 +26,16 @@ pub trait Line: Send + Sync {
 
     fn carries_datagrams(&self) -> bool {
         false
+    }
+
+    /// 能不能把 ping 原样送过去。大多数协议不能。
+    fn carries_pings(&self) -> bool {
+        false
+    }
+
+    /// 真的送过去问 `to`，等它的回音。等多久由叫的人定，中途丢掉这个 future 必须是安全的。
+    fn ping<'a>(&'a self, _to: IpAddr, _ask: &'a Ask) -> BoxFuture<'a, Result<Pong, LineError>> {
+        Box::pin(async { Err(LineError::NoDatagram) })
     }
 
     /// 线路那头不会查域名的（比如 WireGuard），说明它通得到哪种地址。域名由 `run` 照用户的
@@ -86,6 +97,11 @@ pub trait Dial: Send + Sync {
 
     /// 开一个 UDP 套接字，准备往 `to` 发。没有 connect，可以换端口。
     fn udp(&self, to: SocketAddr) -> io::Result<UdpSocket>;
+
+    /// 不经过线路，真的 ping 一次 `to`。
+    fn ping<'a>(&'a self, _to: IpAddr, _ask: &'a Ask) -> BoxFuture<'a, io::Result<Pong>> {
+        Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
+    }
 
     /// 怎么问这条连接还有多少没确认。只在连接还开着时有用。系统不支持就是空的。
     fn backlog(&self, _tcp: &TcpStream) -> Option<Backlog> {

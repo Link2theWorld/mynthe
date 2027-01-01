@@ -20,6 +20,7 @@ mod hub;
 mod moves;
 mod outside;
 mod overhear;
+mod ping;
 mod ports;
 #[cfg(target_os = "linux")]
 mod pour;

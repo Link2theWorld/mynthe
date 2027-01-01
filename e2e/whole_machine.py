@@ -3,7 +3,8 @@
 
 “家里”是被接管的电脑，用两根网线连着“外面”（见 `world.py`），像无线和有线。
 
-一直有六种程序在联网：查域名再连、直接连 IPv4、直接连 IPv6、发 UDP、直接问路由器要域名、自己绑了网卡地址的。
+一直有八种程序在联网：查域名再连、直接连 IPv4、直接连 IPv6、发 UDP、直接问路由器要域名、自己绑了网卡地址的、
+ping IPv4 和 IPv6 的。
 开着断网保护时再加一种：把自己绑死在网卡上的，只有断网保护拦得住它。
 """
 from world import *
@@ -49,16 +50,25 @@ PROGRAMS = {
     "发 UDP": plain_udp,
     "问路由器要域名": ask_router,
     "自己绑了网卡地址": lambda: tcp(public(), 443, own_address),
+    "ping": lambda: ping(public()),
+    "ping IPv6": lambda: ping(public(True)),
 }
 TIED = {"不该通：绑死在网卡上": lambda: tcp(public(), 443, tied), "不该通：绑死在网卡上发 UDP": lambda: udp(public(), 443, prepare=tied)}
 
 
 class Core:
-    def __init__(self):
+    def __init__(self, send='{ group = "组" }'):
         plan = WORK / "plan.toml"
         plan.write_text(f"""format = 2
 [send]
-all = {{ line = "线" }}
+all = {send}
+[[group]]
+name = "组"
+how = "pick"
+picked = {{ line = "线" }}
+members = [{{ line = "线" }}]
+[group.probe]
+url = "http://142.0.0.1/"
 [tun]
 name = "{CARD}"
 address = ["198.18.0.1/16", "fdfe:dcba:9876::1/64"]
@@ -94,6 +104,21 @@ def guard(on):
             }}
         }}"""
         subprocess.run(["nft", "-f", "-"], input=rules, text=True, check=True)
+
+
+async def direct_ping(leaks):
+    """规则说直连的，真的从网线上去 ping，回音带回来；查路由的写多远就送多远。"""
+    core = Core('"direct"')
+    for words in [(public(),), (public(True),), (public(), "-s", "4000"), (public(True), "-s", "4000"), (public(), "-t", "1")]:
+        assert await ping(*words) == "直连", f"直连的没 ping 通：{words}"
+    # 谁都不会在那里的，和网卡自己那一段里别的地址，都不许有回音，也不许送出去。
+    leaks.new()
+    for nobody in ["192.0.2.1", "240.0.0.1", "198.18.3.4"]:
+        assert await ping(nobody) == "不通", f"不该有回音：{nobody}"
+    assert not (out := leaks.new()), f"送到外面去了：{out}"
+    assert await ping("198.18.0.1", "-t", "1") == "直连", "网卡自己的地址要马上回"
+    core.stop()
+    print("   直连的真的 ping 到了，不会有人的地址没有回音")
 
 
 async def main():
@@ -144,6 +169,10 @@ async def main():
     for guarded in (False, True):
         print("开着断网保护" if guarded else "没开断网保护")
         guard(guarded)
+        # 系统让不让普通用户 ping，两种都要行。
+        pathlib.Path("/proc/sys/net/ipv4/ping_group_range").write_text(f"0 {GROUP}" if guarded else "1 0")
+        await direct_ping(leaks)
+        leaks.new()
         programs = PROGRAMS | (TIED if guarded else {})
         state["核心"] = Core()
         # 名字、本来就会直连、出什么事、几秒之内要恢复。

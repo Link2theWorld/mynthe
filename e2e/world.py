@@ -4,7 +4,7 @@
 外面的每个服务都看来的是谁：从家里的地址直接来的是“直连”，由线路服务器转来的是“线路”。
 外面还在网线上抓包：除了发往线路服务器的，一个都不该有。
 """
-import asyncio, collections, ipaddress, json, os, pathlib, random, signal, socket, struct, subprocess, sys, tempfile, time
+import asyncio, collections, ipaddress, json, os, pathlib, random, re, signal, socket, struct, subprocess, sys, tempfile, time
 
 from fake_net import METHOD, PASSWORD, reply
 
@@ -29,6 +29,9 @@ def home_address(ip):
 async def greet(reader, writer):
     try:
         data = await reader.read(2000)
+        while data.startswith(b"HEAD"):  # 核心量线路快慢时问的
+            writer.write(b"HTTP/1.1 204 No Content\r\n\r\n")
+            data = await reader.read(2000)
         who = "直连" if home_address(writer.get_extra_info("peername")[0]) else "线路"
         writer.write(f"{who} ".encode())
         if data.startswith(b"slow"):  # 一直慢慢地发，看换网络时断不断
@@ -216,6 +219,18 @@ async def udp(host, port, data=b"hi", prepare=None, v6=False):
         await loop.sock_connect(s, (host, port))
         await loop.sock_sendall(s, data)
         return await loop.sock_recv(s, 2000)
+
+
+async def ping(host, *more):
+    """外面就在隔壁，真的直接 ping 到的回音还能过 64 个路由器，一个都没少。"""
+    words = ["ping", "-n", "-c", "1", "-W", "2", *more, host]
+    child = await asyncio.create_subprocess_exec(*words, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        hops = re.search(rb"ttl=(\d+)", (await child.communicate())[0])
+    finally:
+        if child.returncode is None:
+            child.kill()
+    return "不通" if not hops else "直连" if hops[1] == b"64" else "线路"
 
 
 def query(name):

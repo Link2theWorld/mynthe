@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use line::{Line, LineError};
+use line::{Ask, Line, LineError};
 use model::{Dest, Net};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
@@ -74,6 +74,7 @@ async fn start_ab_pair()
                 Arrival::Udp { from, data, .. } => {
                     let _ = udp_b.send(&Dest::from(from), data).await;
                 }
+                Arrival::Ping(ping) => ping.answer_as_self(),
             }
         }
     })
@@ -98,6 +99,14 @@ async fn direct_static_peer_tcp_udp_share_and_moved() {
     within(udp_a.send(&u_dest, Bytes::from_static(b"mesh-udp"))).await.unwrap();
     let (from, back_udp) = within(udp_a.recv()).await.unwrap();
     assert_eq!((from.host, &back_udp[..]), (u_dest.host, &b"mesh-udp"[..]));
+
+    // ping 真的送到那台设备去问。
+    let ask = Ask { hops: 64, seq: 7, data: Bytes::from_static(b"are you there") };
+    for there in ["10.10.0.2", "192.168.50.7"] {
+        let pong = within(mesh_a.ping(there.parse().unwrap(), &ask)).await.unwrap();
+        assert_eq!((pong.hops, &pong.data), (Some(64), &ask.data));
+    }
+    assert!(matches!(mesh_a.ping([1, 1, 1, 1].into(), &ask).await, Err(LineError::Target)));
 
     assert!(matches!(
         mesh_a.open(&Dest::parse("1.1.1.1:80").unwrap()).await,

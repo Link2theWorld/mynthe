@@ -29,7 +29,7 @@ pub(crate) enum Which {
 
 /// 为什么算不通。
 #[derive(Debug, thiserror::Error)]
-enum Missed {
+pub(crate) enum Missed {
     #[error(transparent)]
     Trouble(#[from] Trouble),
     #[error(transparent)]
@@ -38,6 +38,35 @@ enum Missed {
     Status(u16),
     #[error("太慢，没等到")]
     Slow,
+}
+
+/// 经一条路连着测速的网站，问一次量一次。
+pub(crate) struct Meter {
+    session: Session,
+    url: Url,
+}
+
+impl Meter {
+    pub async fn open(hub: &Hub, setup: &Setup, way: Way, probe: &Probe) -> Result<Self, Missed> {
+        let url = Url::parse(&probe.url)?;
+        let stream = hub.raw(setup, way, &url.dest).await?;
+        let session = Session::open(stream, &hub.tools.hello, &url).await?;
+        Ok(Self { session, url })
+    }
+
+    /// 一个来回要多久。
+    pub async fn once(&self, probe: &Probe) -> Result<Duration, Missed> {
+        let (method, url, headers, body) = ("HEAD", &self.url, &[][..], Bytes::new());
+        let ask = Ask { method, url, headers, body, most: MOST, clip: false };
+        let start = Instant::now();
+        let status = self.session.send(&ask).await?.status;
+        let good = probe.expect.is_empty() || probe.expect.iter().any(|e| e.contains(status));
+        if good { Ok(start.elapsed()) } else { Err(Missed::Status(status)) }
+    }
+
+    pub fn alive(&self) -> bool {
+        self.session.alive()
+    }
 }
 
 impl Hub {
@@ -86,29 +115,13 @@ impl Hub {
         way: Way,
         probe: &Probe,
     ) -> Result<Duration, Missed> {
-        let url = Url::parse(&probe.url)?;
-        let stream = self.raw(setup, way, &url.dest).await?;
-        let session = Session::open(stream, &self.tools.hello, &url).await?;
-        let ask = Ask {
-            method: "HEAD",
-            url: &url,
-            headers: &[],
-            body: Bytes::new(),
-            most: MOST,
-            clip: false,
-        };
-        let once = async || {
-            let start = Instant::now();
-            let status = session.send(&ask).await?.status;
-            let good = probe.expect.is_empty() || probe.expect.iter().any(|e| e.contains(status));
-            if good { Ok(start.elapsed()) } else { Err(Missed::Status(status)) }
-        };
-        let first = once().await?;
+        let meter = Meter::open(self, setup, way, probe).await?;
+        let first = meter.once(probe).await?;
         // 有的网站答完一次就断开，只好用头一次的时间；第二次没问成也不算不通。
-        if !session.alive() {
+        if !meter.alive() {
             return Ok(first);
         }
-        match once().await {
+        match meter.once(probe).await {
             Err(Missed::Web(_)) => Ok(first),
             second => second,
         }
@@ -141,6 +154,7 @@ pub(crate) async fn keep_testing(hub: Weak<Hub>) {
             crate::pour::trim();
         }
         let Some(hub) = hub.upgrade() else { return };
+        hub.pings.tidy();
         let Some(setup) = hub.now.get() else { continue };
         for (id, every) in setup.groups.timed() {
             if setup.groups.in_use(id, every) {

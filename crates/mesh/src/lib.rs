@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use line::{BoxFuture, Datagrams, Dial, Families, Line, LineError, Stream};
 use model::{Dest, MeshSpec};
-use stack::{Shape, Stack};
+use stack::{Ask, Pong, Shape, Stack};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
@@ -221,6 +221,24 @@ impl Line for Mesh {
 
     fn carries_datagrams(&self) -> bool {
         true
+    }
+
+    fn carries_pings(&self) -> bool {
+        true
+    }
+
+    fn ping<'a>(&'a self, to: IpAddr, ask: &'a Ask) -> BoxFuture<'a, Result<Pong, LineError>> {
+        Box::pin(async move {
+            if self.core.closed.load(Ordering::Acquire) {
+                return Err(LineError::Closed);
+            }
+            if !self.core.config.supports_ip(to) {
+                return Err(LineError::Target);
+            }
+            let peer = self.core.config.select_peer(to).ok_or(LineError::Target)?;
+            self.core.ensure_peer_ready(peer).await?;
+            self.stack.ping(to, ask).await.map_err(|_| LineError::Closed)
+        })
     }
 
     fn only_addresses(&self) -> Option<Families> {

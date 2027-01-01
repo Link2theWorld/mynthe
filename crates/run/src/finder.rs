@@ -29,7 +29,7 @@ pub(crate) struct Finder {
 impl Finder {
     /// 规则要用，马上查。查不到就是空的，绝不猜。
     pub async fn find(&self, how: Transport, from: Option<SocketAddr>) -> Option<Program> {
-        let from = from?;
+        let from = from.filter(|f| f.port() != 0)?;
         let _turn = self.turn.lock().await;
         let who = self.who.clone();
         tokio::task::spawn_blocking(move || who.find(how, from)).await.ok().flatten()

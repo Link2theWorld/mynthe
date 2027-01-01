@@ -13,7 +13,8 @@ use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
 use crate::engine::random_seed;
-use crate::packet::{build_udp_packets, is_unicast};
+use crate::packet::{build_udp_packets, is_unicast, set_hops};
+use crate::ping::{Echo, Pings};
 use crate::stream::WakeHub;
 
 /// 单个 `Port` 最多缓多少个未取走的 UDP 数据报。
@@ -32,6 +33,8 @@ pub struct UdpShared {
     ports: Mutex<UdpPorts>,
     tx_queue: Mutex<VecDeque<BytesMut>>,
     hub: Arc<WakeHub>,
+    /// 自己问出去的 `ping`。
+    pub pings: Pings,
 }
 
 struct UdpPorts {
@@ -49,6 +52,7 @@ impl UdpShared {
             ports: Mutex::new(UdpPorts { cursor: random_seed() as u16, map: HashMap::new() }),
             tx_queue: Mutex::new(VecDeque::new()),
             hub,
+            pings: Pings::default(),
         }
     }
 
@@ -60,6 +64,7 @@ impl UdpShared {
         self.closed.store(true, Ordering::Release);
         lock(&self.ports).map.clear();
         lock(&self.tx_queue).clear();
+        self.pings.clear();
     }
 
     pub fn own_ip(&self, v6: bool) -> Option<IpAddr> {
@@ -123,6 +128,24 @@ impl UdpShared {
         drop(q);
         self.hub.nudge();
         Ok(())
+    }
+
+    /// 发一个 `ping` 或者它的回音。队伍过半就不发了，不和数据报抢。
+    pub fn send_echo(&self, from: IpAddr, to: IpAddr, hops: u8, echo: &Echo<'_>) -> bool {
+        let id = self.next_v4_id.fetch_add(1, Ordering::Relaxed);
+        let mut pkts = Vec::new();
+        if self.is_closed() || !echo.build(from, to, self.mtu, id, &mut pkts) {
+            return false;
+        }
+        pkts.iter_mut().for_each(|pkt| set_hops(pkt, hops));
+        let mut q = lock(&self.tx_queue);
+        let fits = q.len() + pkts.len() <= UDP_TX_CAP / 2;
+        if fits {
+            q.extend(pkts);
+        }
+        drop(q);
+        self.hub.nudge();
+        fits
     }
 
     pub fn drain_tx(&self, out: &mut Vec<BytesMut>, limit: usize) {

@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use line::{Backlog, BoxFuture, Dial};
+use line::{Ask, Backlog, BoxFuture, Dial, Pong};
 use model::{Dest, Host};
 use names::Whose;
 use socket2::{Domain, Protocol, SockRef, Socket, TcpKeepalive, Type};
@@ -86,6 +86,17 @@ impl Dial for Dialer {
         let _ = socket.set_send_buffer_size(UDP_BUFFER);
         socket.bind(&SocketAddr::new(any, 0).into())?;
         UdpSocket::from_std(socket.into())
+    }
+
+    fn ping<'a>(&'a self, to: IpAddr, ask: &'a Ask) -> BoxFuture<'a, io::Result<Pong>> {
+        #[cfg(unix)]
+        return Box::pin(async move {
+            let kind = if to.is_ipv4() { Protocol::ICMPV4 } else { Protocol::ICMPV6 };
+            let open = |how| self.socket(SocketAddr::new(to, 0), how, kind);
+            system::echo::ask(open, to, ask).await
+        });
+        #[cfg(windows)]
+        return Box::pin(async move { system::echo::ask(self.exit.outlet(to)?, to, ask).await });
     }
 
     fn backlog(&self, tcp: &TcpStream) -> Option<Backlog> {

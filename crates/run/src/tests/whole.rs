@@ -44,7 +44,7 @@ impl Packets for Wire {
 }
 
 /// 插在假网卡上的“电脑”。丢掉就拔掉。
-struct Computer(Stack, AbortHandle);
+pub struct Computer(pub Stack, AbortHandle);
 
 impl Drop for Computer {
     fn drop(&mut self) {
@@ -56,7 +56,7 @@ impl Drop for Computer {
 const SOMEONE: &str = "192.0.2.53:53";
 
 impl Computer {
-    fn plug(engine: &Engine) -> Self {
+    pub fn plug(engine: &Engine) -> Self {
         let address = vec!["198.18.0.1/16".parse_own()];
         let spec = TunSpec { address, mtu: 1500, ..TunSpec::default() };
         let (a, b) = (mpsc::channel(4096), mpsc::channel(4096));
@@ -70,7 +70,7 @@ impl Computer {
     }
 
     /// 像系统那样问一个域名。
-    async fn look_up(&self, name: &str) -> IpAddr {
+    pub async fn look_up(&self, name: &str) -> IpAddr {
         let port = self.0.bind(false).unwrap();
         port.send(SOMEONE.parse().unwrap(), &question(name)).unwrap();
         let (from, answer) = hear(&port).await;
@@ -151,6 +151,9 @@ async fn nothing_leaves_for_the_cards_own_range() {
         assert_eq!(ask(inside).await, Err(Why::Loop), "{inside}");
     }
     assert_eq!(ask(outside).await, Ok(To::Direct));
+    // 替程序去 ping 的绕回来时，认得出不是程序发的。
+    assert!(hub.exit.is_from_card([198, 18, 0, 1].into()));
+    assert!(!hub.exit.is_from_card([192, 168, 1, 2].into()));
 }
 
 #[tokio::test]

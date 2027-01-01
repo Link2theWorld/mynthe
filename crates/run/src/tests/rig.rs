@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use hello::Hello;
-use line::{BoxFuture, BuildError, Datagrams, Dial, Families, Line, LineError, Parts, Stream};
+use line::{
+    Ask, BoxFuture, BuildError, Datagrams, Dial, Families, Line, LineError, Parts, Pong, Stream,
+};
 use model::{Dest, Host, Plan};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -24,7 +26,7 @@ use crate::exit::Exit;
 pub struct Counting(pub AtomicUsize);
 
 /// 计划里没写解析服务器时，拨号口不需要知道计划。
-fn outlet() -> Dialer {
+pub fn outlet() -> Dialer {
     Dialer::new(Arc::default(), Arc::new(Exit::new()))
 }
 
@@ -39,6 +41,10 @@ impl Dial for Counting {
     fn udp(&self, to: SocketAddr) -> io::Result<UdpSocket> {
         self.0.fetch_add(1, Ordering::SeqCst);
         outlet().udp(to)
+    }
+    fn ping<'a>(&'a self, to: IpAddr, ask: &'a Ask) -> BoxFuture<'a, io::Result<Pong>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { outlet().ping(to, ask).await })
     }
 }
 
