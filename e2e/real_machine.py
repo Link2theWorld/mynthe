@@ -18,6 +18,7 @@ HERE = pathlib.Path(__file__).resolve()
 WORK = HERE.parent.parent / ".work" / "real"
 DOOR, SINK, ASK = 18001, 20001, 20053  # 线路的服务端、“外面”、“外面”的域名服务器
 NAMES = "203.0.113.53"
+SLOW = 80  # “外面”答测速的请求时慢这么多毫秒，走线路的 ping 也该慢这么多
 FAR = "9.9.9"  # 只用来 ping：真的有人回的一段，规则让它走线路，所以真网卡上不该有去那里的包
 METHOD, PASSWORD = "aes-128-gcm", "test-password"
 CARD = "mynthe-test" if WIN else "utun77"
@@ -66,8 +67,11 @@ def connections(port):
     def greet(s):
         with s:
             try:
-                s.settimeout(10)
-                if s.recv(2000):
+                s.settimeout(60)
+                while (data := s.recv(2000))[:5] == b"HEAD ":  # 核心来量这条线路有多快
+                    time.sleep(SLOW / 1000)
+                    s.sendall(b"HTTP/1.1 204 No Content\r\n\r\n")
+                if data:
                     s.sendall("线路".encode())
             except OSError:
                 pass
@@ -355,15 +359,15 @@ def programs(machine):
 
 
 def ping(host, hops=None):
-    """ping 两次，交出头一个回音：用了几毫秒、TTL 是多少。没回音是 None。"""
+    """ping 三次，交出最后一个回音：用了几毫秒、TTL 是多少。没回音是 None。"""
     if WIN:
-        words = ["ping", "-4", "-n", "2", "-w", "2000", *(["-i", str(hops)] if hops else []), host]
+        words = ["ping", "-4", "-n", "3", "-w", "2000", *(["-i", str(hops)] if hops else []), host]
     else:
-        words = ["ping", "-n", "-c", "2", "-t", "4", *(["-m", str(hops)] if hops else []), host]
-    found = re.search(r"(?i)from " + re.escape(host) + r".*?(?:ttl=(\d+).*?time=([\d.]+)|time[=<]([\d.]+) ?ms ttl=(\d+))", run(*words, seconds=20))
+        words = ["ping", "-n", "-c", "3", "-t", "5", *(["-m", str(hops)] if hops else []), host]
+    found = re.findall(r"(?i)from " + re.escape(host) + r".*?(?:ttl=(\d+).*?time=([\d.]+)|time[=<]([\d.]+) ?ms ttl=(\d+))", run(*words, seconds=20))
     if not found:
         return None
-    ttl, took, took_win, ttl_win = found.groups()
+    ttl, took, took_win, ttl_win = found[-1]  # 头一次要先连上，慢一些
     return float(took or took_win), int(ttl or ttl_win)
 
 
@@ -387,7 +391,8 @@ def tell_pings(before, now):
         # 一样有回音或者一样没有；有的话，快慢差不多，TTL 一样，才是真的替它 ping 了。
         same = (a is None) == (b is None) and (a is None or b[1] == a[1] and b[0] > a[0] / 4)
         note(same, f"ping｜{place}：接管前 {said(a)}，接管后 {said(b)}")
-    note(now.get("走线路的") is not None, f"ping｜走线路的：{said(now.get('走线路的'))}")
+    far = now.get("走线路的")
+    note(far is not None and SLOW <= far[0] < SLOW * 4 and far[1] < 64, f"ping｜走线路的：{said(far)}，这条线路慢 {SLOW} 毫秒")
     for place in ("不存在的", "规则拒绝的", "走线路的，只许走两跳"):
         note(now.get(place) is None, f"ping｜{place}：{said(now.get(place))}，应该没回音")
 
@@ -441,14 +446,23 @@ via = {{ line = "线" }}
 when = {{ suffix = ["one.test"] }}
 to = {{ line = "线" }}
 [[rule]]
-when = {{ address = ["203.0.113.0/24", "2001:db8::/32", "{FAR}.0/24"] }}
+when = {{ address = ["203.0.113.0/24", "2001:db8::/32"] }}
 to = {{ line = "线" }}
+[[rule]]
+when = {{ address = ["{FAR}.0/24"] }}
+to = {{ group = "出口" }}
 [[rule]]
 when = {{ address = ["8.8.4.4/32"] }}
 to = "refuse"
 [[rule]]
 when = "always"
 to = "direct"
+[[group]]
+name = "出口"
+how = "pick"
+members = [{{ line = "线" }}]
+picked = {{ line = "线" }}
+probe = {{ url = "http://203.0.113.80/" }}
 [[line]]
 name = "线"
 kind = "ss"
