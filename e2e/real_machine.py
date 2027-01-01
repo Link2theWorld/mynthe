@@ -292,9 +292,20 @@ def tcp(host, port=443, prepare=None, v6=False):
         return s.recv(100).decode("utf-8", "replace")
 
 
+# 假的线路服务端记着每个来源头一次找的是谁，以后回话都说自己是那一个。真的程序会碰巧用到刚用过的端口，
+# 那样就收不到回话，看着像核心丢了包。所以每次都换一个没用过的端口。
+PORTS = iter(range(20100, 49000))
+
+
 def udp(host, port=443, data=b"hi", prepare=None):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.settimeout(3)
+        while True:
+            try:
+                s.bind(("0.0.0.0", next(PORTS)))
+                break
+            except OSError:
+                pass
         if prepare:
             prepare(s)
         s.connect((host, port))

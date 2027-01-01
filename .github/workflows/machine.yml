@@ -9,8 +9,8 @@ on:
         options: [takeover, names]
         default: takeover
       release:
-        description: The release to take over with
-        default: v0.1.0
+        description: A published release to test, such as v0.1.0. Empty builds this branch
+        default: ''
 permissions:
   contents: read
 env:
@@ -43,9 +43,43 @@ jobs:
       - if: runner.os == 'Windows'
         run: MYNTHE_TEST_MACHINE=1 cargo test --locked -p system --test names_real -- --ignored --test-threads=1
 
-  # Takes over all traffic of the machine with the published program and watches the real network card for leaks.
+  build:
+    if: inputs.what == 'takeover' && inputs.release == ''
+    name: Build for ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest }
+          - { os: windows-2025, exe: .exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install $RUST_TOOLCHAIN --profile minimal -c rustfmt && rustup default $RUST_TOOLCHAIN
+      - if: runner.os == 'Windows'
+        run: choco install nasm -y --no-progress && echo 'C:\Program Files\NASM' >> "$GITHUB_PATH" && echo 'RUSTFLAGS=-C target-feature=+crt-static' >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p mynthe --features standalone
+      - name: Pack
+        run: |
+          mkdir -p out/mynthe-now && cp 'target/release/mynthe${{ matrix.exe }}' out/mynthe-now/
+          if [ "$RUNNER_OS" = Windows ]; then
+            curl -fsSLo wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+            echo '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  wintun.zip' | sha256sum -c
+            7z x -y -bso0 wintun.zip && cp wintun/bin/amd64/wintun.dll out/mynthe-now/
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.os }}
+          path: out
+
+  # Takes over all traffic of the machine and watches the real network card for leaks.
   takeover:
-    if: inputs.what == 'takeover'
+    needs: build
+    if: ${{ !cancelled() && inputs.what == 'takeover' && needs.build.result != 'failure' }}
     name: Take over ${{ matrix.os }} (${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -62,17 +96,23 @@ jobs:
       PYTHONUTF8: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Get the published program and Xray
+      - if: inputs.release == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program-${{ matrix.os }}
+          path: .work/get
+      - name: Get the program and Xray
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ inputs.release }}
         run: |
           mkdir -p .work/get && cd .work/get
           if [ "$RUNNER_OS" = Windows ]; then ours=windows-x64.zip xray=Xray-windows-64.zip exe=.exe; else ours=macos-arm64.tar.gz xray=Xray-macos-arm64-v8a.zip exe=; fi
-          gh release download "$RELEASE" -p "*$ours"
+          if [ -n "$RELEASE" ]; then gh release download "$RELEASE" -p "*$ours"; fi
           gh release download v26.12.31 -R XTLS/Xray-core -p "$xray" -p "$xray.dgst"
           want=$(sed -n 's/^SHA2-256= *//p' *.dgst); got=$(openssl dgst -sha256 -r "$xray" | cut -d' ' -f1); test "$want" = "$got"
-          if [ "$RUNNER_OS" = Windows ]; then 7z x -y -bso0 mynthe-*.zip && 7z x -y -bso0 -oxray "$xray"; else tar xzf mynthe-*.tar.gz && unzip -q "$xray" -d xray; fi
+          if [ -n "$RELEASE" ]; then if [ "$RUNNER_OS" = Windows ]; then 7z x -y -bso0 mynthe-*.zip; else tar xzf mynthe-*.tar.gz; fi; fi
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y -bso0 -oxray "$xray"; else unzip -q "$xray" -d xray; chmod +x mynthe-*/mynthe; fi
           core=$(ls -d "$PWD"/mynthe-*/mynthe$exe); xray="$PWD/xray/xray$exe"
           if [ "$RUNNER_OS" = Windows ]; then core=$(cygpath -w "$core") xray=$(cygpath -w "$xray"); fi
           echo "CORE=$core" >> "$GITHUB_ENV"; echo "XRAY=$xray" >> "$GITHUB_ENV"
