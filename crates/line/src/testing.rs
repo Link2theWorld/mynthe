@@ -128,9 +128,15 @@ impl Server {
 pub use spare::port as free_port;
 
 /// 等一个 UDP 端口被服务端占上。机器忙的时候，官方程序要好几秒才开得起来。
+/// 不能用“占一下试试”的办法：正好占着的那一刻，官方程序就开不了，直接退出了。
 pub fn wait_udp(port: u16) {
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    socket.connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+    socket.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
     let start = Instant::now();
-    while std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
+    // 没人听的端口，系统会马上说“拒绝”；有人听就没有回音。
+    let refused = |e: io::Error| e.kind() == io::ErrorKind::ConnectionRefused;
+    while socket.send(&[0]).is_err_and(refused) || socket.recv(&mut [0]).is_err_and(refused) {
         assert!(start.elapsed() < Duration::from_secs(20), "UDP 端口 {port} 一直没开");
         std::thread::sleep(Duration::from_millis(20));
     }
