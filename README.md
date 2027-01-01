@@ -10,7 +10,7 @@ Mynthe is a network proxy core written in Rust. It sends each connection where y
 
 ## Quick start
 
-1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it.
+1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it. The Mac version is not signed yet, so on a Mac also run `xattr -d com.apple.quarantine mynthe` in that folder.
 2. Turn a Clash configuration into a Mynthe plan. The rule sets it needs are saved next to it.
 
    ```bash
@@ -95,7 +95,7 @@ Leave out `--features standalone` for a smaller program without the server and m
 <summary><b>Known limits</b></summary>
 
 - This is the first public release. Nobody outside the project has audited it.
-- Taking over all traffic with the virtual network card is tested on Linux. On Windows and macOS it has not been tested on real machines yet.
+- Taking over all traffic with the virtual network card is tested from end to end on Linux only. On Windows and macOS, only opening the card and changing the DNS settings have been tested.
 - Router mode does not carry `ping`.
 - TUIC, AnyTLS, SSR, Snell, the shadow-tls plugin and HTTPS interception are not supported.
 

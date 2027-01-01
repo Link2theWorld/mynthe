@@ -70,6 +70,7 @@ jobs:
           go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.6 build v2.11.9 --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@naive --output "../bin/caddy$EXE"
           git clone -q https://github.com/Link2theWorld/2simple.git && (cd 2simple && git checkout -q 02cc4a3c5e6d75f69dcd1321b47592329f714c75 && go build -tags testca -o "../../bin/2simple$EXE" ./cmd/2simple)
           chmod +x ../bin/*
+          echo "$GITHUB_WORKSPACE/.tools/bin" >> "$GITHUB_PATH"
       - if: runner.os == 'macOS'
         run: brew install openssl@3
       - run: bash e2e/make_certs.sh

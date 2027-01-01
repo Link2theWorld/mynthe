@@ -10,7 +10,7 @@ Mynthe 是用 Rust 写的网络代理核心。每条连接去哪里，照你写�
 
 ## 快速开始
 
-1. [下载](https://github.com/Link2theWorld/mynthe/releases)你的系统用的文件，解压。
+1. [下载](https://github.com/Link2theWorld/mynthe/releases)你的系统用的文件，解压。Mac 版还没有签名，要在那个文件夹里再运行一句 `xattr -d com.apple.quarantine mynthe`。
 2. 把 Clash 配置转成 Mynthe 的计划，要用的规则集会一起存好。
 
    ```bash
@@ -95,7 +95,7 @@ cargo build --release --locked -p mynthe --features standalone
 <summary><b>目前的不足</b></summary>
 
 - 这是第一个公开版本，还没有外面的人做过安全审计。
-- 用虚拟网卡接管整台电脑，在 Linux 上测过；Windows 和 macOS 还没在真机上试过。
+- 用虚拟网卡接管整台电脑，只在 Linux 上从头到尾测过；Windows 和 macOS 只测过开网卡和改域名设置。
 - 当软路由时不传 `ping`。
 - 不支持 TUIC、AnyTLS、SSR、Snell、shadow-tls 插件和解密 HTTPS。
 
