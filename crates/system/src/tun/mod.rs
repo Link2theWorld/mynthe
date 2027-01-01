@@ -17,6 +17,8 @@ mod plan;
 mod rtmsg;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_names;
 
 #[cfg(test)]
 mod tests;

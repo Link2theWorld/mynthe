@@ -1,8 +1,8 @@
 //! Windows 虚拟网卡（Wintun）与 IP Helper 路由实现。
 //!
 //! 管：仅从程序所在目录加载 `wintun.dll`、创建 Wintun 适配器、把跃点设成最小、
-//! 经 `windows-sys` IP Helper 安装/更新/收回路由，让系统先来问它域名，以及直接从 Wintun 环形缓冲批量收发报文。
-//! 不管：协议栈处理（在 `stack`）与网络变化监听（在 `net.rs`）。
+//! 经 `windows-sys` IP Helper 安装/更新/收回路由，以及直接从 Wintun 环形缓冲批量收发报文。
+//! 不管：域名查询（在 `windows_names.rs`）、协议栈处理（在 `stack`）与网络变化监听（在 `net.rs`）。
 //!
 //! 强杀安全说明（TerminateProcess）：
 //! Wintun 适配器是短暂设备，内核驱动将其生命周期绑定到本进程持有的句柄；所有由本模块安装的路由
@@ -10,13 +10,8 @@
 //! 程序被强杀时 Windows 关闭全部句柄，Wintun 驱动卸载适配器，TCP/IP 栈随之自动删除绑定到该 LUID 的
 //! 全部路由；原默认路由从未被改动，不会断网。
 
-use std::ffi::OsString;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::os::windows::ffi::OsStringExt;
-use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
@@ -41,13 +36,12 @@ use windows_sys::Win32::NetworkManagement::Ndis::{IfOperStatusNotPresent, NET_LU
 use windows_sys::Win32::Networking::WinSock::{
     AF_INET, AF_INET6, IpDadStatePreferred, MIB_IPPROTO_NETMGMT, NlroManual, SOCKADDR_INET,
 };
-
-use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAILABLE};
 
 use crate::tun::TunError;
 use crate::tun::gso::build_icmpv6_prohibited;
 use crate::tun::plan::{CheckedSpec, RoutePlan};
+use crate::tun::windows_names::Names;
 
 /// Wintun 环形缓冲容量（4 MiB，降低高吞吐下丢包概率）。
 const WINTUN_RING_CAPACITY: u32 = 0x40_0000;
@@ -72,6 +66,7 @@ pub(crate) struct PlatformTun {
 
 struct WindowsRouteState {
     installed: Vec<MIB_IPFORWARD_ROW2>,
+    names: Option<Names>,
 }
 
 // SAFETY: `MIB_IPFORWARD_ROW2` 为纯 C 值结构体（不含指针或线程局部状态），跨线程受 `Mutex` 保护安全。
@@ -123,7 +118,7 @@ impl PlatformTun {
         }
         set_min_metric(luid).map_err(|e| map_win_error("设置 Windows 虚拟网卡跃点失败", e))?;
 
-        let mut route_state = WindowsRouteState { installed: Vec::new() };
+        let mut route_state = WindowsRouteState { installed: Vec::new(), names: None };
         if !checked.routes.is_empty()
             && let Err(err) =
                 reconcile_routes(luid, if_index, &checked.routes, has_v6, &mut route_state)
@@ -132,15 +127,19 @@ impl PlatformTun {
             return Err(err);
         }
 
-        if let Some(server) = checked.names
-            && let Err(err) = set_names(if_index, server)
-        {
-            teardown_routes(&mut route_state);
-            return Err(map_win_error("接管 Windows 的域名查询失败", err));
-        }
-
         // SAFETY: `NET_LUID_LH` 联合体内的 `Value` 始终代表完整的 64 位 LUID 数值。
         let luid_value = unsafe { luid.Value };
+        // 路由先通，再让系统来问。
+        if let Some(server) = checked.names {
+            match Names::take(if_index, luid_value, &real_name, server) {
+                Ok(names) => route_state.names = Some(names),
+                Err(err) => {
+                    teardown_routes(&mut route_state);
+                    return Err(map_names_error(err));
+                }
+            }
+        }
+
         let io = Arc::new(WindowsPackets {
             dev,
             has_v6,
@@ -181,8 +180,9 @@ impl PlatformTun {
 
 impl Drop for PlatformTun {
     fn drop(&mut self) {
-        // 严格顺序：先删自己加的路由，再停 Wintun 会话，最后随字段析构关闭适配器。
+        // 严格顺序：先让系统照原样查域名，再删自己加的路由，再停 Wintun 会话，最后随字段析构关闭适配器。
         let mut guard = lock_unpoison(&self.state);
+        guard.names = None;
         teardown_routes(&mut guard);
         drop(guard);
         self.io.close();
@@ -284,31 +284,6 @@ fn set_min_metric(luid: NET_LUID_LH) -> io::Result<()> {
         updated = true;
     }
     if updated { Ok(()) } else { Err(io::Error::from_raw_os_error(ERROR_NOT_FOUND as i32)) }
-}
-
-/// 把查域名的地址设在虚拟网卡自己身上，它的跃点最小，系统先问它。别的网卡的设置不碰。
-/// 设置跟着网卡走：程序一没网卡就没，崩溃、被强行结束也不留下什么。
-///
-/// 系统自带的接口要 Windows 10 2004 以后才有，`netsh` 哪一版都有，所以用它。
-fn set_names(if_index: u32, server: Ipv4Addr) -> io::Result<()> {
-    let mut folder = [0u16; 260];
-    // SAFETY: 指针和长度是同一个数组的。返回写了多少个字，放不下时返回的比长度大。
-    let len = unsafe { GetSystemDirectoryW(folder.as_mut_ptr(), folder.len() as u32) };
-    let folder = folder
-        .get(..len as usize)
-        .filter(|f| !f.is_empty())
-        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    // 写全路径，不让别的文件夹里同名的程序顶替。
-    let netsh = PathBuf::from(OsString::from_wide(folder)).join("netsh.exe");
-    let done = Command::new(netsh)
-        .args(["interface", "ipv4", "set", "dnsservers"])
-        .arg(format!("name={if_index}"))
-        .arg(format!("address={server}"))
-        .args(["source=static", "register=none", "validate=no"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .output()?;
-    if done.status.success() { Ok(()) } else { Err(io::ErrorKind::Other.into()) }
 }
 
 fn reconcile_routes(
@@ -438,6 +413,16 @@ fn map_open_error(err: io::Error) -> TunError {
         Some(ERROR_ALREADY_EXISTS | ERROR_OBJECT_ALREADY_EXISTS) => TunError::Taken,
         Some(ERROR_MOD_NOT_FOUND | ERROR_FILE_NOT_FOUND) => TunError::Missing("wintun.dll"),
         _ => TunError::System("打开 Windows 虚拟网卡失败", err),
+    }
+}
+
+/// 系统的过滤引擎没开着，就拦不住别的网卡。有的“优化”软件会关掉它。
+fn map_names_error(err: io::Error) -> TunError {
+    match err.raw_os_error() {
+        Some(RPC_S_SERVER_UNAVAILABLE | EPT_S_NOT_REGISTERED) => {
+            TunError::Missing("Base Filtering Engine（BFE）服务没有运行")
+        }
+        _ => map_win_error("接管 Windows 的域名查询失败", err),
     }
 }
 

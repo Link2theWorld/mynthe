@@ -35,8 +35,23 @@ fn wait(there: bool) {
     }
 }
 
+/// 别的程序指名去问系统原来那台服务器，问不问得到。Windows 查一次会把每张网卡的都问一遍，
+/// 所以开着的时候要问不到，不然就漏了。Mac 只问排在最前的那台，不用拦。
+#[cfg(windows)]
+fn others_can_ask(old: &str) -> bool {
+    let ip = |word: &&str| word.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| !ip.is_loopback());
+    let server = old.split_whitespace().find(ip).expect("测试机没有域名服务器");
+    let words = ["-type=a", "-timeout=2", "-retry=1", "github.com", server];
+    let done = Command::new("nslookup").args(words).output().unwrap();
+    String::from_utf8_lossy(&done.stdout).contains("Name:")
+}
+
 /// 只接管一小段没人用的地址，测试机自己的联网不受影响。
 fn open() -> Tun {
+    try_open().unwrap()
+}
+
+fn try_open() -> Result<Tun, system::tun::TunError> {
     let name = if cfg!(windows) { "mynthe-names" } else { "utun" };
     Tun::open(&TunSpec {
         name: name.into(),
@@ -46,7 +61,6 @@ fn open() -> Tun {
         except: Vec::new(),
         take_names: true,
     })
-    .unwrap()
 }
 
 #[tokio::test]
@@ -61,8 +75,12 @@ async fn nothing_is_left_behind() {
     }
     wait(false);
     let before = asked();
+    #[cfg(windows)]
+    assert!(others_can_ask(&before), "测试机自己就查不了域名");
     let tun = open();
     wait(true);
+    #[cfg(windows)]
+    assert!(!others_can_ask(&before), "开着的时候还问得到原来那台");
     #[cfg(target_os = "macos")]
     {
         // 补充的那条排在最前，原来的一条不少。
@@ -78,6 +96,8 @@ async fn nothing_is_left_behind() {
     drop(tun);
     wait(false);
     assert_eq!(asked(), before, "关掉以后和原来不一样");
+    #[cfg(windows)]
+    assert!(others_can_ask(&before), "关掉以后还拦着");
 
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", "nothing_is_left_behind", "--nocapture"])
@@ -92,4 +112,15 @@ async fn nothing_is_left_behind() {
     child.wait().unwrap();
     wait(false);
     assert_eq!(asked(), before, "被强行结束以后和原来不一样");
+    #[cfg(windows)]
+    assert!(others_can_ask(&before), "被强行结束以后还拦着");
+
+    // 网卡没了，名字还登记在系统里，不能当成有人在用。
+    let again = open();
+    wait(true);
+    // 真有人在用的，不能抢。
+    #[cfg(windows)]
+    assert!(matches!(try_open(), Err(system::tun::TunError::Taken)));
+    drop(again);
+    wait(false);
 }
