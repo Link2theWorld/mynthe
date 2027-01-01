@@ -74,5 +74,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install openssl@3
       - run: bash e2e/make_certs.sh
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
       - run: cargo test --workspace --locked --no-fail-fast --features mynthe/standalone
       - run: cargo run --locked -p hello-check -- self
