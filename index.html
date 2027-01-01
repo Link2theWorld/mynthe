@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mynthe: a network proxy core written in Rust</title>
+<meta name="description" content="Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.">
+<link rel="canonical" href="https://link2theworld.github.io/mynthe/">
+<link rel="alternate" hreflang="en" href="https://link2theworld.github.io/mynthe/">
+<link rel="alternate" hreflang="zh-Hans" href="https://link2theworld.github.io/mynthe/zh/">
+<link rel="alternate" hreflang="x-default" href="https://link2theworld.github.io/mynthe/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mynthe">
+<meta property="og:title" content="Mynthe: a network proxy core written in Rust">
+<meta property="og:description" content="Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.">
+<meta property="og:url" content="https://link2theworld.github.io/mynthe/">
+<meta property="og:image" content="https://link2theworld.github.io/mynthe/share.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mynthe", "description": "Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.", "url": "https://link2theworld.github.io/mynthe/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.1.0", "downloadUrl": "https://github.com/Link2theWorld/mynthe/releases", "license": "https://link2theworld.github.io/mintnc/", "inLanguage": "en", "sameAs": "https://github.com/Link2theWorld/mynthe", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+</head>
+<body>
+<header class="wrap top">
+  <a class="name" href="./">Mynthe</a>
+  <nav><a href="https://github.com/Link2theWorld/mynthe">GitHub</a><a href="zh/" hreflang="zh-Hans" lang="zh-Hans">普通话</a></nav>
+</header>
+<main class="wrap">
+  <div class="hero">
+    <div class="say">
+      <h1>Every connection needs a rule</h1>
+      <p class="lede">Mynthe is a network proxy core written in Rust. It sends each connection where your rules say, and refuses whatever no rule covers.</p>
+      <p class="pick" id="pick">Choose a destination</p>
+      <div class="dest" role="group" aria-labelledby="pick">
+      <button type="button" aria-pressed="false" data-says="192.168.1.20 is on the home network. The first rule takes it, and it goes direct.">192.168.1.20</button>
+      <button type="button" aria-pressed="true" data-says="git.example.com passes the first rule. The second one takes it and sends it through WireGuard.">git.example.com</button>
+      <button type="button" aria-pressed="false" data-says="video.example.net passes two rules. The third one takes it and sends it through the fastest line.">video.example.net</button>
+      <button type="button" aria-pressed="false" data-says="No rule covers unknown.example.org, so Mynthe refuses the connection. It does not fall back to a direct one.">unknown.example.org</button>
+      </div>
+      <p class="result" id="result" aria-live="polite">git.example.com passes the first rule. The second one takes it and sends it through WireGuard.</p>
+    </div>
+    <ol class="sprig" id="sprig" aria-label="Rules, tried from top to bottom">
+      <li class="leaf right"><svg viewBox="0 0 340 128" aria-hidden="true"><path class="blade" d="M16.0 64Q27.6 40.2 39.2 31.5L48.2 29.6Q59.8 18.9 71.4 15.5L80.4 17.5Q92.0 7.8 103.6 6.8L112.6 11.0Q124.2 2.0 135.8 2.8L144.8 8.3Q156.4 0.4 168.0 2.5L177.0 9.0Q188.6 2.3 200.2 5.5L209.2 12.5Q220.8 7.5 232.4 11.6L241.4 18.7Q253.0 15.6 264.6 20.6L273.6 27.6Q285.2 27.1 296.8 33.1L305.8 40.0Q317.4 43.2 329.0 51.9L338.0 64.0L329.0 76.1Q317.4 84.8 305.8 88.0L296.8 94.9Q285.2 100.9 273.6 100.4L264.6 107.4Q253.0 112.4 241.4 109.3L232.4 116.4Q220.8 120.5 209.2 115.5L200.2 122.5Q188.6 125.7 177.0 119.0L168.0 125.5Q156.4 127.6 144.8 119.7L135.8 125.2Q124.2 126.0 112.6 117.0L103.6 121.2Q92.0 120.2 80.4 110.5L71.4 112.5Q59.8 109.1 48.2 98.4L39.2 96.5Q27.6 87.8 16.0 64.0Z"/><path class="veins" d="M-0 64H328M66 64L99 20M66 64L99 108M117 64L149 16M117 64L149 112M167 64L199 18M167 64L199 110M217 64L249 27M217 64L249 101M268 64L300 41M268 64L300 87"/></svg><div><b>Home network</b><span>Goes direct</span></div></li>
+      <li class="leaf left on"><svg viewBox="0 0 340 128" aria-hidden="true"><path class="blade" d="M324.0 64Q312.4 40.2 300.8 31.5L291.8 29.6Q280.2 18.9 268.6 15.5L259.6 17.5Q248.0 7.8 236.4 6.8L227.4 11.0Q215.8 2.0 204.2 2.8L195.2 8.3Q183.6 0.4 172.0 2.5L163.0 9.0Q151.4 2.3 139.8 5.5L130.8 12.5Q119.2 7.5 107.6 11.6L98.6 18.7Q87.0 15.6 75.4 20.6L66.4 27.6Q54.8 27.1 43.2 33.1L34.2 40.0Q22.6 43.2 11.0 51.9L2.0 64.0L11.0 76.1Q22.6 84.8 34.2 88.0L43.2 94.9Q54.8 100.9 66.4 100.4L75.4 107.4Q87.0 112.4 98.6 109.3L107.6 116.4Q119.2 120.5 130.8 115.5L139.8 122.5Q151.4 125.7 163.0 119.0L172.0 125.5Q183.6 127.6 195.2 119.7L204.2 125.2Q215.8 126.0 227.4 117.0L236.4 121.2Q248.0 120.2 259.6 110.5L268.6 112.5Q280.2 109.1 291.8 98.4L300.8 96.5Q312.4 87.8 324.0 64.0Z"/><path class="veins" d="M340 64H12M274 64L241 20M274 64L241 108M223 64L191 16M223 64L191 112M173 64L141 18M173 64L141 110M123 64L91 27M123 64L91 101M72 64L40 41M72 64L40 87"/></svg><div><b>git.example.com</b><span>Through WireGuard</span></div></li>
+      <li class="leaf right"><svg viewBox="0 0 340 128" aria-hidden="true"><path class="blade" d="M16.0 64Q27.6 40.2 39.2 31.5L48.2 29.6Q59.8 18.9 71.4 15.5L80.4 17.5Q92.0 7.8 103.6 6.8L112.6 11.0Q124.2 2.0 135.8 2.8L144.8 8.3Q156.4 0.4 168.0 2.5L177.0 9.0Q188.6 2.3 200.2 5.5L209.2 12.5Q220.8 7.5 232.4 11.6L241.4 18.7Q253.0 15.6 264.6 20.6L273.6 27.6Q285.2 27.1 296.8 33.1L305.8 40.0Q317.4 43.2 329.0 51.9L338.0 64.0L329.0 76.1Q317.4 84.8 305.8 88.0L296.8 94.9Q285.2 100.9 273.6 100.4L264.6 107.4Q253.0 112.4 241.4 109.3L232.4 116.4Q220.8 120.5 209.2 115.5L200.2 122.5Q188.6 125.7 177.0 119.0L168.0 125.5Q156.4 127.6 144.8 119.7L135.8 125.2Q124.2 126.0 112.6 117.0L103.6 121.2Q92.0 120.2 80.4 110.5L71.4 112.5Q59.8 109.1 48.2 98.4L39.2 96.5Q27.6 87.8 16.0 64.0Z"/><path class="veins" d="M-0 64H328M66 64L99 20M66 64L99 108M117 64L149 16M117 64L149 112M167 64L199 18M167 64L199 110M217 64L249 27M217 64L249 101M268 64L300 41M268 64L300 87"/></svg><div><b>Anything in example.net</b><span>Through the fastest line</span></div></li>
+      <li class="end"><div><b>No rule covers it</b><span>Refused</span></div></li>
+    </ol>
+  </div>
+
+  <section>
+  <h2>Start with a Clash configuration</h2>
+  <p>Download the program for your system, then turn an existing configuration into a Mynthe plan and run it.</p>
+  <div class="cmd"><pre tabindex="0"><code id="command">mynthe convert config.yaml plan
+mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done="Copied" hidden>Copy</button></div>
+  <p class="go"><a class="button" href="https://github.com/Link2theWorld/mynthe/releases/latest">Download Mynthe 0.1.0</a><a href="https://github.com/Link2theWorld/mynthe/blob/main/standalone/GUIDE.md">Read the setup guide</a></p>
+  </section>
+
+  <section>
+  <h2>What it speaks</h2>
+  <table>
+    <thead><tr><th scope="col">Protocol</th><th scope="col">Connects out</th><th scope="col">Accepts users</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">VLESS with REALITY</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Hysteria 2</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">NaiveProxy</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Shadowsocks 2022</th><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Shadowsocks, older ciphers</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">VMess</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">Trojan</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">WireGuard</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">2Simple</th><td class="yes">Yes</td><td class="no">No</td></tr>
+    </tbody>
+  </table>
+  <p>Programs on the same computer reach it through HTTP, SOCKS5 or a virtual network card. On Linux it also accepts transparent proxy traffic.</p>
+  </section>
+
+  <section>
+  <h2>Where it works</h2>
+  <dl>
+    <dt>In a desktop app</dt><dd>The app starts Mynthe and controls it over a local socket. It is being built for Myntra.</dd>
+    <dt>On your server</dt><dd>Your own devices connect with VLESS, Hysteria 2, NaiveProxy or Shadowsocks. Visitors cannot reach the server itself or its local network unless you allow it.</dd>
+    <dt>On a home router</dt><dd>Phones and TVs need no software. If Mynthe stops, they lose the connection instead of going direct.</dd>
+    <dt>Between your devices</dt><dd>A WireGuard mesh connects them like one local network. When two devices cannot connect directly, your own server relays the traffic and cannot read it.</dd>
+  </dl>
+  </section>
+
+
+  <section>
+  <h2>What to know first</h2>
+  <p>This is the first public release. Nobody outside the project has audited it.</p>
+  <p>TUIC, AnyTLS, SSR and Snell are not supported. Lines that use them are skipped and named, and the rest of the configuration still works.</p>
+  </section>
+
+  <section class="qa">
+  <h2>Questions</h2>
+  <h3>Is Mynthe open source?</h3>
+  <p>The source is public, but the license is not an open source license. MINTNC-1.0 lets people and eligible companies use, change and sell it. It excludes the state bodies and companies listed in the license.</p>
+  <h3>Does it contain code from mihomo, sing-box or Xray?</h3>
+  <p>No. It was written from public protocol documents and tested against the official programs.</p>
+  <h3>Can I keep my Clash dashboard?</h3>
+  <p>Yes. Dashboards such as yacd and zashboard connect to its web interface. It is off until you turn it on, and it needs a password.</p>
+  <h3>Where does the name come from?</h3>
+  <p>Minthe is the nymph in Greek myth who became the mint plant.</p>
+  </section>
+</main>
+<footer class="wrap"><p><a href="https://github.com/Link2theWorld/mynthe">Source code</a><a href="https://github.com/Link2theWorld/mynthe/discussions">Discussions</a><a href="https://link2theworld.github.io/mintnc/">MINTNC-1.0 license</a><a href="https://github.com/Link2theWorld/Myntra">Myntra</a></p></footer>
+<script src="sprig.js"></script>
+</body>
+</html>
