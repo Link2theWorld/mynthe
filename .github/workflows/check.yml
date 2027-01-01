@@ -68,7 +68,7 @@ jobs:
           want=$(grep "hysteria-${{ matrix.hysteria }}$" hashes.txt | cut -d' ' -f1); got=$(openssl dgst -sha256 -r 'hysteria-${{ matrix.hysteria }}' | cut -d' ' -f1); test "$want" = "$got"
           cp 'hysteria-${{ matrix.hysteria }}' "../bin/hysteria$EXE"
           go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.6 build v2.11.9 --with github.com/caddyserver/forwardproxy=github.com/klzgrad/forwardproxy@naive --output "../bin/caddy$EXE"
-          git clone -q --depth 1 https://github.com/Link2theWorld/2simple.git && (cd 2simple && go build -o "../../bin/2simple$EXE" ./cmd/2simple)
+          git clone -q https://github.com/Link2theWorld/2simple.git && (cd 2simple && git checkout -q 02cc4a3c5e6d75f69dcd1321b47592329f714c75 && go build -tags testca -o "../../bin/2simple$EXE" ./cmd/2simple)
           chmod +x ../bin/*
       - if: runner.os == 'macOS'
         run: brew install openssl@3
