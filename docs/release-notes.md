@@ -1,31 +1,26 @@
-This release closes several ways in which Mynthe could reveal what you asked it to hide. Please update, especially if you use a converted Clash configuration.
+Please update if you share the proxy port with other devices: a port opened to your network without a password now only answers this computer.
 
-**Fixed leaks**
+**Fixed**
 
-- **Hidden site names (ECH):** a line that asked for this was used without it, and nothing told you. The site name is now encrypted. Lines that cannot do it are skipped, and `convert` says so.
-- **Rule sets** without a download line were downloaded directly. They now follow your rules. If the line named for the download does not exist, nothing is downloaded.
-- **Name lookups:** if none of the DNS servers in your configuration could be used, for example because their line does not exist, Mynthe asked the system's DNS servers instead, where your network can see the names. Those lookups now fail.
+- **Shared ports need a password.** A port open to other devices without a user and password could be used by anyone on the same network. It now accepts only this computer, and Mynthe says why. Add `users` to let other devices in.
+- **A change that fails keeps the old configuration.** If a new port is taken or the virtual network card cannot be opened, the old configuration keeps running and open connections stay open.
+- **Fake addresses** no longer include the address of the virtual network card, so the first site you open works even when both use the same range.
+- An encrypted subscription that cannot be read is now reported as an error.
 
 **New**
 
-- A line can go through another line first (`dialer-proxy` in Clash configurations).
-- HTTP, SOCKS5 and direct lines.
-- **Ping:** with the virtual network card on, a ping now gets a real answer. Before, every address answered at once. Destinations that go direct are really pinged. Through most lines, the answer takes as long as a real round trip on that line. Refused and impossible addresses do not answer.
-
-**Better**
-
-- One rule that Mynthe does not know no longer makes the whole configuration unusable.
-- Rules for program names ignore upper and lower case.
-- Lines with the same settings and different names are all kept.
-- **Linux:** if another program removes the virtual network card, Mynthe notices and opens a new one. Before, it kept waiting.
-- **macOS:** a virtual network card without an IPv6 address now works, and IPv6 is refused at once.
-- **Windows:** with IPv6 off, programs switch to IPv4 at once instead of waiting a few seconds.
-- **Windows:** if the system gives the card another name than the plan asks for, Mynthe stops and says so.
+- **NaiveProxy over QUIC:** write `quic = true`, or use a `naive+quic://` link.
+- **Encrypted name lookups over QUIC:** `h3://` and `quic://` servers.
+- HTTP and SOCKS5 lines can be imported from share links.
+- **Automatic groups** test their lines at start, and one line can be fixed from the dashboard or with `picked`.
+- Subscriptions encrypted with age can be opened with a key or a passphrase.
+- The connection list shows traffic per line while a connection is open, and how long each step took.
+- Line lists show how much data is left and when they expire.
+- `mynthe --version`.
 
 **Changed**
 
-- Lists and rule sets that are links, or that sit in a linked folder inside the working folder, are no longer updated. Nothing outside the working folder gets written.
-- Line lists with a path outside the working folder are skipped, and `convert` says so.
+- Every error has a fixed code, so other programs can show it in their own words.
 
 **Which file:** `windows-x64` for Windows, `macos-arm64` for Macs with Apple silicon, `linux-x64` for most servers and PCs, `linux-arm64` for ARM machines. The Linux files need glibc 2.34 or newer, such as Debian 12 or Ubuntu 22.04.
 
@@ -33,34 +28,29 @@ This release closes several ways in which Mynthe could reveal what you asked it 
 
 ---
 
-这一版堵上了几处漏洞：你让 Mynthe 藏起来的东西，以前可能会露出去。请更新，用 Clash 配置转过来的更要更新。
+把代理端口开给别的设备用的，请更新：没设密码的端口，现在只有这台电脑自己能连。
 
-**堵上的漏洞**
+**修好的**
 
-- **隐藏网站名（ECH）：** 线路写了要隐藏，以前没有照做，也不告诉你。现在网站名会加密。做不到的线路会跳过，`convert` 会说明。
-- **规则集：** 没写从哪条线路下载的，以前直接去下载，现在照你的规则走。写明的线路不存在，就不下载。
-- **查域名：** 配置里写的域名服务器一台都用不了时（比如指定的线路不存在），以前会换成系统自带的去查，你的网络就看得到你查了什么。现在这样的查询会失败。
+- **共享端口要有密码。** 以前开给别的设备用、又没写账号密码的端口，同一个网络里谁都能用。现在只有本机能连，并说明原因。写上 `users`，别的设备就能连了。
+- **换配置没换成，旧的接着用。** 新端口被占着、虚拟网卡开不了的时候，旧配置照常跑，正在用的连接不断。
+- **假地址** 不再用到虚拟网卡自己的地址。两边写成同一段时，打开的第一个网站也正常了。
+- 加密的订阅解不开时，会当成错误报出来。
 
 **新增**
 
-- 一条线路可以先经过另一条线路再连出去（Clash 配置里的 `dialer-proxy`）。
-- HTTP、SOCKS5 和直连这三种线路。
-- **ping：** 开着虚拟网卡时，`ping` 现在给真的结果，以前是哪里都立刻有回音。直连的地方真的去 ping；走线路的，大多按这条线路真的来回一趟要多久来回；规则拒绝的和不存在的地址不回。
-
-**改进**
-
-- 有一条认不出来的规则，不再让整份配置都用不了。
-- 按程序名分流不分大小写。
-- 设置一样、名字不同的线路都会留下。
-- **Linux：** 虚拟网卡被别的程序删掉时，会发现并重新开一张，以前会一直等下去。
-- **macOS：** 虚拟网卡没有 IPv6 地址也能用，去 IPv6 的连接立刻拒绝。
-- **Windows：** 系统关掉 IPv6 时，程序会马上改走 IPv4，不用干等几秒。
-- **Windows：** 系统给网卡起的名字和计划里写的不一样时，会停下并说明。
+- **NaiveProxy 走 QUIC：** 写 `quic = true`，或者用 `naive+quic://` 链接。
+- **走 QUIC 的加密域名查询：** `h3://` 和 `quic://` 两种服务器。
+- HTTP、SOCKS5 线路的分享链接能导入。
+- **自动挑线路的组** 一启动就测一遍；能在面板里或者用 `picked` 固定用其中一条。
+- 用 age 加密的订阅，给钥匙或口令就能打开。
+- 连接还开着时，就能看到每条线路用了多少流量、每一步花了多久。
+- 线路名单会说明还剩多少流量、什么时候到期。
+- `mynthe --version`。
 
 **有变化的**
 
-- 工作文件夹里的名单、规则集，自己是链接或者放在链接文件夹里的，不再更新，免得写到外面去。
-- 线路名单的路径在工作文件夹外面的会跳过，`convert` 会说明。
+- 每种出错都有固定的代码，别的程序可以换成自己的话来说。
 
 **下哪个：** Windows 用 `windows-x64`，苹果芯片的 Mac 用 `macos-arm64`，一般的服务器和电脑用 `linux-x64`，ARM 机器用 `linux-arm64`。Linux 版要 glibc 2.34 以上，比如 Debian 12 或 Ubuntu 22.04 起。
 

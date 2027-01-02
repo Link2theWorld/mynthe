@@ -140,6 +140,58 @@ address = "127.0.0.1:7891"
 to = { line = "second" }
 ```
 
+Let other devices use the proxy on this computer. Write `open` and `users` together. Without `users`, only this computer can connect:
+
+```toml
+[[listen]]
+address = "0.0.0.0:7890"
+open = true
+users = [{ name = "home", password = "your-password" }]
+```
+
+Pick the fastest line of a group, but stay on one. The group only switches by itself when the `picked` line stops working. Leave `picked` out to always use the fastest:
+
+```toml
+[[group]]
+name = "auto"
+how = { fastest = {} }
+members = [{ line = "first" }, { line = "second" }]
+picked = { line = "second" }
+```
+
+Choose who answers name lookups. Encrypted servers start with `https://` or `tls://`, or with `h3://` or `quic://` to use QUIC. If a server is written as a domain name, `first` needs one that is written as an IP address, which is used to find it:
+
+```toml
+[names]
+first = ["guide"]
+ask = ["encrypted"]
+
+[[names.server]]
+name = "guide"
+address = "udp://1.1.1.1:53"
+via = "direct"
+
+[[names.server]]
+name = "encrypted"
+address = "h3://cloudflare-dns.com/dns-query"
+via = "direct"
+```
+
+Run a Naive line over QUIC. The server needs HTTP/3 turned on:
+
+```toml
+[[line]]
+name = "third"
+kind = "naive"
+server = "vpn.example.com"
+port = 443
+[line.settings]
+username = "your-name"
+password = "your-password"
+sni = "vpn.example.com"
+quic = true
+```
+
 On Windows, three environment variables set how the virtual network card appears to other programs: `MYNTHE_CARD_ID` (its GUID), `MYNTHE_CARD_ABOUT` (its description) and `MYNTHE_CARD_LOCK` (the name of the lock that keeps two copies from sharing one card).
 
 ## When something is wrong

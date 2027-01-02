@@ -137,6 +137,58 @@ address = "127.0.0.1:7891"
 to = { line = "第二跳" }
 ```
 
+让别的设备也能用这台电脑的代理。`open` 和 `users` 要一起写，少了 `users` 就只有本机能连：
+
+```toml
+[[listen]]
+address = "0.0.0.0:7890"
+open = true
+users = [{ name = "家里", password = "你的密码" }]
+```
+
+自动挑最快的一组，平时固定用其中一条。`picked` 那条不通了才自动换，不写就一直自动挑：
+
+```toml
+[[group]]
+name = "自动"
+how = { fastest = {} }
+members = [{ line = "第一跳" }, { line = "第二跳" }]
+picked = { line = "第二跳" }
+```
+
+域名找谁查。加密的有四种写法：`https://`、`tls://`，走 QUIC 的 `h3://`、`quic://`。服务器写的是域名时，`first` 里要有一台写 IP 的，先用它查出服务器在哪里：
+
+```toml
+[names]
+first = ["引路"]
+ask = ["加密"]
+
+[[names.server]]
+name = "引路"
+address = "udp://1.1.1.1:53"
+via = "direct"
+
+[[names.server]]
+name = "加密"
+address = "h3://cloudflare-dns.com/dns-query"
+via = "direct"
+```
+
+Naive 线路走 QUIC，服务器开着 HTTP/3 就能用：
+
+```toml
+[[line]]
+name = "第三跳"
+kind = "naive"
+server = "vpn.example.com"
+port = 443
+[line.settings]
+username = "你的名字"
+password = "你的密码"
+sni = "vpn.example.com"
+quic = true
+```
+
 Windows 上有三个环境变量，决定别的程序看到的虚拟网卡是什么样：`MYNTHE_CARD_ID` 是编号，`MYNTHE_CARD_ABOUT` 是描述，`MYNTHE_CARD_LOCK` 是锁的名字，有了锁，两个核心不会抢同一张网卡。
 
 ## 常见的问题
