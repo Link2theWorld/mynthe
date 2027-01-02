@@ -14,7 +14,7 @@ use h2::{Reason, RecvStream, SendStream};
 use http::StatusCode;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::head::padding_mode;
+use super::head::{padding_mode, pairs_of};
 use super::padding::{HEAD, Mode, Pad, Unpad};
 use crate::LineError;
 use crate::h2pool::{CHUNK, Opened, Seat, failure};
@@ -24,7 +24,7 @@ use crate::h2pool::{CHUNK, Opened, Seat, failure};
 pub struct Agreed(AtomicU8);
 
 impl Agreed {
-    fn get(&self) -> Option<Mode> {
+    pub fn get(&self) -> Option<Mode> {
         match self.0.load(Ordering::Relaxed) {
             1 => Some(Mode::Off),
             2 => Some(Mode::On),
@@ -32,7 +32,7 @@ impl Agreed {
         }
     }
 
-    fn set(&self, mode: Mode) {
+    pub fn set(&self, mode: Mode) {
         self.0.store(if mode == Mode::On { 2 } else { 1 }, Ordering::Relaxed);
     }
 }
@@ -123,7 +123,7 @@ impl NaiveStream {
             StatusCode::PROXY_AUTHENTICATION_REQUIRED => return self.fail(LineError::Auth),
             _ => return self.fail(LineError::Target),
         }
-        let mode = match padding_mode(response.headers()) {
+        let mode = match padding_mode(pairs_of(response.headers())) {
             Ok(mode) => mode,
             Err(e) => return self.fail(e),
         };
@@ -192,7 +192,7 @@ impl NaiveStream {
     }
 }
 
-fn random<const N: usize>() -> Result<[u8; N], LineError> {
+pub fn random<const N: usize>() -> Result<[u8; N], LineError> {
     let mut bytes = [0; N];
     hello::random(&mut bytes)?;
     Ok(bytes)

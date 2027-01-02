@@ -1,6 +1,6 @@
-//! 单台上游解析服务器的地址解析与查询分发（UDP、TCP、DoT、DoH 和 `system`）。
+//! 单台上游解析服务器的地址解析与查询分发（UDP、TCP、DoT、DoH、DoQ 和 `system`）。
 //!
-//! 管：五种服务器地址解析、UDP 校验/重试/TC 转 TCP、`system` 多地址竞速。
+//! 管：各种服务器地址解析、UDP 校验/重试/TC 转 TCP、`system` 多地址竞速。
 //! 不管：缓存、分组策略、CNAME 跟踪和假地址。
 
 use std::collections::HashMap;
@@ -22,6 +22,7 @@ use tokio::time::{Instant, sleep_until, timeout_at};
 use web::Url;
 
 use crate::conn::{DialEnv, DohPool, StreamPool, read_tcp_frame, tcp_frame};
+use crate::quic::{QuicPool, Speak};
 use crate::wire::{build_query, decode_reply, random_id};
 use crate::{NamesError, PATIENCE, Road};
 
@@ -33,6 +34,7 @@ pub(crate) enum Proto {
     Tcp(Dest, StreamPool),
     Tls(Dest, StreamPool),
     Https(Url, DohPool),
+    Quic(Dest, QuicPool),
     System,
 }
 
@@ -62,8 +64,16 @@ impl Upstream {
                 return Err(bad("DoH 必须使用 https"));
             }
             Proto::Https(url, DohPool::new())
+        } else if let Some(rest) = addr.strip_prefix("h3://") {
+            let url = Url::parse(&format!("https://{rest}"));
+            let url = url.map_err(|_| bad("HTTP/3 网址写得不对"))?;
+            Proto::Quic(url.dest.clone(), QuicPool::new(Speak::Http(url)))
+        } else if let Some(rest) = addr.strip_prefix("quic://") {
+            let dest = parse_host_port(rest, 853).ok_or_else(|| bad("DoQ 地址写得不对"))?;
+            let name = cert_name(&dest.host).into();
+            Proto::Quic(dest, QuicPool::new(Speak::Plain(name)))
         } else {
-            return Err(bad("只支持 udp://、tcp://、tls://、https:// 或 system"));
+            return Err(bad("只支持 udp://、tcp://、tls://、https://、h3://、quic:// 或 system"));
         };
         Ok(Self { address: addr.into(), via: spec.via, proto })
     }
@@ -73,6 +83,7 @@ impl Upstream {
         let host = match &self.proto {
             Proto::Udp(d) | Proto::Tcp(d, _) | Proto::Tls(d, _) => &d.host,
             Proto::Https(u, _) => &u.dest.host,
+            Proto::Quic(d, _) => &d.host,
             Proto::System => return None,
         };
         match host {
@@ -110,6 +121,11 @@ impl Upstream {
                 let targets = resolved_dests(&url.dest, ips.as_deref());
                 let env = DialEnv { road, hello, via: self.via, targets: &targets, deadline };
                 pool.ask(&env, url, query).await
+            }
+            Proto::Quic(dest, pool) => {
+                let targets = resolved_dests(dest, ips.as_deref());
+                let env = DialEnv { road, hello, via: self.via, targets: &targets, deadline };
+                pool.ask(&env, query).await
             }
             Proto::System => ask_system(road, self.via, query, deadline).await,
         }

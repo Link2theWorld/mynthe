@@ -113,11 +113,9 @@ pub(crate) fn parse_naive_yaml(
     notes: &mut Vec<Note>,
 ) -> Result<LineDraft, &'static str> {
     let (server, port) = read_server_port(val)?;
-    if let Some(proto) = val.get_any(&["proto", "protocol"]).and_then(Val::as_non_empty)
-        && proto.trim().eq_ignore_ascii_case("quic")
-    {
-        return Err("暂不支持 QUIC 传输的 Naive 线路");
-    }
+    let proto = val.get_any(&["proto", "protocol"]).and_then(Val::as_non_empty);
+    let quic = proto.is_some_and(|p| p.trim().eq_ignore_ascii_case("quic"))
+        || val.get("quic").and_then(Val::as_bool) == Some(true);
     let username = val.get("username").and_then(Val::as_non_empty).ok_or("Naive 缺少用户名")?;
     let password = val.get("password").and_then(Val::as_non_empty).ok_or("Naive 缺少密码")?;
     let explicit_sni = val.get_any(&["sni", "servername"]).and_then(Val::as_non_empty);
@@ -141,6 +139,9 @@ pub(crate) fn parse_naive_yaml(
     settings.insert("sni".into(), toml::Value::String(sni));
     if let Some(pin) = pin_sha256 {
         settings.insert("pin_sha256".into(), toml::Value::String(pin));
+    }
+    if quic {
+        settings.insert("quic".into(), true.into());
     }
     Ok(LineDraft {
         name: name.into(),

@@ -1,6 +1,6 @@
 //! Hysteria2 / Naive / WireGuard 分享链接、SIP008 JSON 与链接列表订阅构建。
 //!
-//! 管：`hysteria2://`/`hy2://`、`naive+https://`、`wireguard://`/`wg://` 链接解析，
+//! 管：`hysteria2://`/`hy2://`、`naive+https://`/`naive+quic://`、`wireguard://`/`wg://` 链接解析，
 //! SIP008 JSON 订阅解析，以及把纯线路列表包装成带“线路”手选组和 `always` 规则的 `Draft`。
 //! 不管：Clash YAML 全套结构（见 `clash.rs`）。
 
@@ -122,8 +122,12 @@ fn fill_hy2_uri_extras(
     Ok(())
 }
 
-/// 解析 `naive+https://username:password@host[:port]?sni=...#name`。
-pub(crate) fn parse_naive_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineDraft, ImportError> {
+/// 解析 `naive+https://username:password@host[:port]?sni=...#name`，和同样写法的 `naive+quic://`。
+pub(crate) fn parse_naive_uri(
+    body: &str,
+    quic: bool,
+    notes: &mut Vec<Note>,
+) -> Result<LineDraft, ImportError> {
     let (main, params, name) = split_uri_parts(body, "naive");
     let main_trimmed = main.trim_end_matches('/');
     let (cred, hostport) = main_trimmed.rsplit_once('@').ok_or(ImportError::Syntax { line: 1 })?;
@@ -162,6 +166,9 @@ pub(crate) fn parse_naive_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineD
     settings.insert("sni".into(), toml::Value::String(sni));
     if let Some(pin) = pin_sha256 {
         settings.insert("pin_sha256".into(), toml::Value::String(pin));
+    }
+    if quic {
+        settings.insert("quic".into(), true.into());
     }
     Ok(LineDraft {
         name: name.into(),

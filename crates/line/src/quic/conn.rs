@@ -1,27 +1,20 @@
-//! 底下那条 QUIC 连接：连上、登录、收数据报、没人用了就关。
+//! 底下那条 QUIC 连接：连上、收数据报、没人用了就关。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use hello::HelloError;
 use hello::trust::Trust;
 use model::{Dest, Secret};
 use pool::steps::{Step, time};
-use quinn::crypto::rustls::QuicClientConfig;
-use quinn::{
-    ClientConfig, Connection, ConnectionError, Endpoint, EndpointConfig, MtuDiscoveryConfig,
-    SendStream, TokioRuntime, TransportConfig, VarInt,
-};
-use tokio::sync::Mutex;
+use quinn::{Connection, MtuDiscoveryConfig, TransportConfig, VarInt};
+use three::{Client, Refusal};
 use tokio::time::{Instant, interval, sleep, timeout};
 
-use super::cover::SALT;
 use super::gate::{Gate, Hop};
-use super::login::{Limit, NUDGE, login};
-use super::pace::Rate;
-use super::tls::{self, Refusal};
-use super::udp::Sessions;
+use crate::hy2::cover::SALT;
+use crate::hy2::pace::Rate;
+use crate::hy2::udp::Sessions;
 use crate::{Dial, LineError};
 
 /// 还没量过来回时间时先当作这么多。零件自带的值大得多，头一个包丢了要等一秒才重发。
@@ -49,74 +42,47 @@ const WINDOW: u32 = 20 << 20;
 /// QUIC 包最大多少字节，加上混淆的 8 字节正好装进普通网络。
 const LARGEST: u16 = 1452;
 
-/// 从计划里读出来的设置。
+/// 去哪里、怎么去。
 pub struct Setup {
     pub server: Dest,
     pub dial: Arc<dyn Dial>,
     pub trust: Arc<Trust>,
     pub sni: Box<str>,
-    pub password: Secret,
+    /// 混淆用的密码。
     pub cover: Option<Secret>,
     pub hop: Option<Hop>,
-    /// 上下行带宽，字节每秒，零是没写。
-    pub up: u64,
-    pub down: u64,
     pub pin: Option<[u8; 32]>,
 }
 
 pub struct Conn {
-    pub quic: Connection,
+    pub client: Client,
     pub sessions: Sessions,
     pub datagrams: bool,
     /// 上次查过以后有没有人用过。
     pub used: AtomicBool,
     gate: Arc<Gate>,
-    control: Mutex<SendStream>,
 }
 
-pub async fn connect(setup: &Setup) -> Result<Arc<Conn>, LineError> {
-    timeout(CONNECT, dial(setup)).await.unwrap_or(Err(LineError::Timeout))
-}
-
-async fn dial(setup: &Setup) -> Result<Arc<Conn>, LineError> {
-    let server = setup.dial.locate(&setup.server).await.map_err(LineError::dial)?;
-    let gate = Gate::new(setup.dial.clone(), server, setup.cover.clone(), setup.hop.clone());
-    let gate = Arc::new(gate.map_err(LineError::dial)?);
-
-    let wrong = |_| LineError::Protocol("QUIC 的参数不对");
-    let (rate, refusal) = (Rate::default(), Refusal::default());
-    let speed = rate.0.clone();
-    let crypto = tls::config(setup.trust.clone(), setup.pin, refusal.clone())?;
-    let crypto = QuicClientConfig::try_from(crypto).map_err(|_| HelloError::Crypto)?;
-    let mut config = ClientConfig::new(Arc::new(crypto));
-    config.transport_config(Arc::new(transport(rate, setup.cover.is_some())));
-
-    let runtime = Arc::new(TokioRuntime);
-    let endpoint =
-        Endpoint::new_with_abstract_socket(EndpointConfig::default(), None, gate.clone(), runtime);
-    let endpoint = endpoint.map_err(LineError::dial)?;
-    let connecting = endpoint.connect_with(config, gate.at, &setup.sni).map_err(wrong)?;
-    let quic = time(Step::Secure, connecting).await.map_err(|e| reason(&e, &refusal))?;
-
-    let (answer, control) = login(&quic, &setup.password, setup.down).await?;
-    // 写了上行带宽才照着发，但不超过服务器肯收的。
-    speed.store(
-        match answer.limit {
-            Limit::Bytes(0) => setup.up,
-            Limit::Bytes(most) => setup.up.min(most),
-            Limit::Unknown => 0,
-        },
-        Ordering::Relaxed,
-    );
-    let conn = Arc::new(Conn {
-        quic,
-        sessions: Sessions::default(),
-        datagrams: answer.datagrams,
-        used: AtomicBool::new(true),
-        gate,
-        control: Mutex::new(control),
-    });
-    tokio::spawn(tend(Arc::downgrade(&conn), conn.quic.clone()));
+/// 连上、握好手，再用 `login` 登录。`login` 回能不能传数据报。等多久也管在里面。
+pub async fn connect<F>(setup: &Setup, rate: Rate, login: F) -> Result<Arc<Conn>, LineError>
+where
+    F: AsyncFnOnce(&Client) -> Result<bool, LineError>,
+{
+    let work = async {
+        let server = setup.dial.locate(&setup.server).await.map_err(LineError::dial)?;
+        let gate = Gate::new(setup.dial.clone(), server, setup.cover.clone(), setup.hop.clone());
+        let gate = Arc::new(gate.map_err(LineError::dial)?);
+        let refusal = Refusal::default();
+        let crypto = three::config(setup.trust.clone(), setup.pin, b"h3", refusal.clone())?;
+        let transport = transport(rate, setup.cover.is_some());
+        let quic = three::connect(gate.clone(), gate.at, &setup.sni, (crypto, &refusal), transport);
+        let client = Client::start(time(Step::Secure, quic).await?).await?;
+        let datagrams = login(&client).await?;
+        let (sessions, used) = (Sessions::default(), AtomicBool::new(true));
+        Ok(Arc::new(Conn { client, sessions, datagrams, used, gate }))
+    };
+    let conn: Arc<Conn> = timeout(CONNECT, work).await.unwrap_or(Err(LineError::Timeout))?;
+    tokio::spawn(tend(Arc::downgrade(&conn), conn.client.quic.clone()));
     Ok(conn)
 }
 
@@ -138,25 +104,15 @@ fn transport(rate: Rate, covered: bool) -> TransportConfig {
     config
 }
 
-fn reason(e: &ConnectionError, refusal: &Refusal) -> LineError {
-    if let Some(why) = refusal.get() {
-        return HelloError::Cert(*why).into();
-    }
-    match e {
-        ConnectionError::TimedOut => LineError::Timeout,
-        // TLS 的报警代号放在 0x100 以上（RFC 9001 第 4.8 节）。
-        ConnectionError::TransportError(e) => match u64::from(e.code) {
-            code @ 0x100..0x200 => HelloError::Alert(code as u8).into(),
-            _ => LineError::Protocol("QUIC 握手没成"),
-        },
-        ConnectionError::ConnectionClosed(_) => LineError::Protocol("服务器不肯握手"),
-        _ => LineError::Closed,
-    }
-}
-
 impl Conn {
+    /// 还连着。
+    pub fn alive(&self) -> bool {
+        self.client.quic.close_reason().is_none()
+    }
+
+    /// 还连着，也还收新的请求。
     pub fn open(&self) -> bool {
-        self.quic.close_reason().is_none()
+        self.client.open()
     }
 
     /// 还连着，而且没什么可疑的，可以放心用。
@@ -168,9 +124,9 @@ impl Conn {
     /// 一直问还在不在，有回音就是真，连接断了就是假。等多久由叫它的人定。
     pub async fn answers(&self) -> bool {
         // 数的是解开了的“收到”，别人冒充不了。
-        let acks = || self.quic.stats().frame_rx.acks;
+        let acks = || self.client.quic.stats().frame_rx.acks;
         let before = acks();
-        while self.open() && self.control.lock().await.write_all(&NUDGE).await.is_ok() {
+        while self.alive() && self.client.nudge().await.is_ok() {
             let next = Instant::now() + AGAIN;
             while Instant::now() < next {
                 if acks() != before {
@@ -193,13 +149,7 @@ impl Conn {
     }
 
     pub fn close(&self) {
-        self.quic.close(VarInt::from_u32(0), b"");
-    }
-}
-
-impl Drop for Conn {
-    fn drop(&mut self) {
-        self.close();
+        self.client.quic.close(VarInt::from_u32(0), b"");
     }
 }
 

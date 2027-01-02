@@ -16,9 +16,11 @@ use rustls::{ClientConfig, DigitallySignedStruct, Error, NamedGroup, SignatureSc
 /// 证书为什么没通过。QUIC 的报错里只剩一句话，所以另外记下来。
 pub type Refusal = Arc<OnceLock<CertError>>;
 
+/// `alpn` 是要说的协议，比如 `h3`。
 pub fn config(
     trust: Arc<Trust>,
     pin: Option<[u8; 32]>,
+    alpn: &[u8],
     refusal: Refusal,
 ) -> Result<ClientConfig, HelloError> {
     #[expect(deprecated, reason = "嫌 ring 没有抗量子的密钥交换才不推荐，下一行就补上了")]
@@ -32,7 +34,7 @@ pub fn config(
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(check))
         .with_no_client_auth();
-    config.alpn_protocols = vec![b"h3".to_vec()];
+    config.alpn_protocols = vec![alpn.to_vec()];
     Ok(config)
 }
 

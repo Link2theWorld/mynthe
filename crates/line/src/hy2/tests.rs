@@ -229,7 +229,7 @@ async fn shares_one_connection_and_recovers() {
         within(one).await.unwrap().unwrap();
     }
     assert_eq!(way.seen(), 1, "该合用一条连接");
-    let conn = line.conn().await.unwrap();
+    let conn = line.keeper.conn().await.unwrap();
     // 流都关了以后没有别人拿着它，后台才知道可以关掉。后台自己偶尔会拿一下。
     within(async {
         while Arc::strong_count(&conn) > 2 {
@@ -244,7 +244,7 @@ async fn shares_one_connection_and_recovers() {
     }
     conn.asleep(Duration::from_secs(60));
     within(echo(&*line, &dest)).await.unwrap();
-    assert!(Arc::ptr_eq(&conn, &line.conn().await.unwrap()));
+    assert!(Arc::ptr_eq(&conn, &line.keeper.conn().await.unwrap()));
 
     // 不通了就换一条，等的时间不长，程序察觉不到。
     first.kill();

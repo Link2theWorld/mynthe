@@ -246,14 +246,14 @@ fn plain_proxies_are_read() {
 #[test]
 fn a_resolver_that_cannot_be_asked_is_not_replaced_by_the_system() {
     let names = |list: &str| read(&format!("dns: {{enable: true, nameserver: [{list}]}}\n")).names;
-    for list in ["'https://192.0.2.9/dns-query#不支持'", "'192.0.2.9#没有'", "'quic://192.0.2.9'"]
+    for list in ["'https://192.0.2.9/dns-query#不支持'", "'192.0.2.9#没有'", "'rcode://refused'"]
     {
         let names = names(list);
         let asked: Vec<_> = names.server.iter().map(|s| (&*s.name, &s.via)).collect();
         assert_eq!(asked, [(&*names.ask[0], &Aim::Refuse)], "{list}");
     }
     // 别的还在的照用；路由器发下来的就是系统正在用的。
-    let two = names("'192.0.2.9#没有', 192.0.2.10, 'quic://192.0.2.9'");
+    let two = names("'192.0.2.9#没有', 192.0.2.10, 'rcode://refused'");
     let via: Vec<_> = two.server.iter().map(|s| s.via.clone()).collect();
     assert_eq!((via, two.ask.len()), (vec![Aim::Refuse, Aim::Direct], 2));
     assert_eq!(&*names("'dhcp://en0'").server[0].address, "system");

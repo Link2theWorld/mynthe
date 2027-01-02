@@ -197,6 +197,8 @@ struct NaiveSettings {
     password: Secret,
     sni: Box<str>,
     pin_sha256: Option<Box<str>>,
+    #[serde(default)]
+    quic: bool,
 }
 
 #[derive(Deserialize)]

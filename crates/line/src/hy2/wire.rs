@@ -8,37 +8,13 @@ use model::Dest;
 
 use crate::LineError;
 
+pub use three::wire::{number, put_number, put_sized, sized};
+
 /// 开一条连接的请求，帧编号由协议说明规定。
 const CONNECT: u64 = 0x401;
 const MAX_ADDRESS: usize = 2048;
 const MAX_MESSAGE: usize = 2048;
 const MAX_PADDING: usize = 4096;
-
-pub fn number(r: &mut Reader<'_>) -> Option<u64> {
-    let first = r.u8()?;
-    let rest = r.take((1 << (first >> 6)) - 1)?;
-    Some(rest.iter().fold(u64::from(first & 0x3f), |n, b| n << 8 | u64::from(*b)))
-}
-
-/// 读一个长度，再读这么多字节。
-pub fn sized<'a>(r: &mut Reader<'a>) -> Option<&'a [u8]> {
-    let len = number(r)?;
-    r.take(usize::try_from(len).ok()?)
-}
-
-pub fn put_number(out: &mut Vec<u8>, n: u64) {
-    match n {
-        0..0x40 => out.bytes(&[n as u8]),
-        0x40..0x4000 => out.bytes(&(n as u16 | 0x4000).to_be_bytes()),
-        0x4000..0x4000_0000 => out.bytes(&(n as u32 | 0x8000_0000).to_be_bytes()),
-        _ => out.bytes(&(n | 0xc000_0000_0000_0000).to_be_bytes()),
-    }
-}
-
-pub fn put_sized(out: &mut Vec<u8>, body: &[u8]) {
-    put_number(out, body.len() as u64);
-    out.bytes(body);
-}
 
 /// 随机长短的一段字母，让每次的报文不一样长。
 pub fn padding(least: u16, below: u16) -> Result<Vec<u8>, LineError> {

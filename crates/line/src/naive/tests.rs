@@ -7,6 +7,7 @@ use boring::x509::X509;
 use hello::{CertError, HelloError};
 use model::{Dest, Host};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 use tokio::time::{sleep, timeout};
 
 use crate::testing::{
@@ -42,22 +43,27 @@ async fn echo(line: &dyn Line, dest: &Dest, word: &str) {
     assert_eq!(back, word.as_bytes());
 }
 
+/// 走 TCP，和走 QUIC。
+const ROADS: [&str; 2] = ["", "quic = true\n"];
+
 #[tokio::test]
 async fn everything_works() {
-    let port = free_port();
-    let _server = caddy(port, "good", true).await;
-    let line = line("naive", port, &settings("pass"));
-    exercise(&*line).await;
-    line.close();
-    assert!(matches!(line.open(&target().await).await, Err(LineError::Closed)));
+    for road in ROADS {
+        let port = free_port();
+        let _server = caddy(port, "good", true).await;
+        let line = line("naive", port, &(settings("pass") + road));
+        exercise(&*line).await;
+        line.close();
+        assert!(matches!(line.open(&target().await).await, Err(LineError::Closed)));
+    }
 }
 
 #[tokio::test]
 async fn wrong_password_fails() {
-    for hide in [true, false] {
+    for (hide, road) in [(true, ROADS[0]), (false, ROADS[0]), (true, ROADS[1]), (false, ROADS[1])] {
         let port = free_port();
         let _server = caddy(port, "good", hide).await;
-        let line = line("naive", port, &settings("wrong"));
+        let line = line("naive", port, &(settings("wrong") + road));
         let mut s = open(&*line, &target().await).await;
         let error = within(s.read_u8()).await.unwrap_err();
         let error = error.into_inner().unwrap().downcast::<LineError>().unwrap();
@@ -74,10 +80,10 @@ async fn bad_certificates_are_refused() {
         ("other", CertError::WrongName),
         ("self", CertError::Untrusted),
     ];
-    for (certificate, expected) in cases {
+    for (road, (certificate, expected)) in ROADS.iter().flat_map(|r| cases.map(|c| (r, c))) {
         let port = free_port();
         let _server = caddy(port, certificate, true).await;
-        let line = line("naive", port, &settings("pass"));
+        let line = line("naive", port, &(settings("pass") + road));
         // 三个一起来，每个都要拿到真正的原因。
         let (a, b, c) = tokio::join!(line.open(&dest), line.open(&dest), line.open(&dest));
         for result in [a, b, c] {
@@ -97,8 +103,9 @@ async fn a_pinned_certificate_is_trusted() {
     let pin = X509::from_pem(&pem).unwrap().digest(MessageDigest::sha256()).unwrap();
     let pin: String = pin.iter().map(|b| format!("{b:02x}")).collect();
     let dest = target().await;
-    for (pin, good) in [(pin, true), ("ab".repeat(32), false)] {
-        let extra = format!("pin_sha256 = \"{pin}\"\n");
+    let cases = [(pin, true), ("ab".repeat(32), false)];
+    for (road, (pin, good)) in ROADS.iter().flat_map(|r| cases.clone().map(|c| (r, c))) {
+        let extra = format!("pin_sha256 = \"{pin}\"\n{road}");
         let line = line("naive", port, &(settings("pass") + &extra));
         match line.open(&dest).await {
             Ok(_) => assert!(good),
@@ -110,32 +117,37 @@ async fn a_pinned_certificate_is_trusted() {
 /// 这个服务端先答应再去连目标，所以连不上时表现为马上被断开。
 #[tokio::test]
 async fn unreachable_target_fails() {
-    let port = free_port();
-    let _server = caddy(port, "good", true).await;
-    let line = line("naive", port, &settings("pass"));
-    echo(&*line, &target().await, "ok").await;
-    let nobody = Dest::new(Host::parse("127.0.0.1").unwrap(), free_port());
-    let mut s = open(&*line, &nobody).await;
-    let _ = s.write_all(b"hello").await;
-    let mut rest = Vec::new();
-    let read = within(s.read_to_end(&mut rest)).await;
-    assert!(rest.is_empty() && (read.is_err() || matches!(read, Ok(0))));
+    for road in ROADS {
+        let port = free_port();
+        let _server = caddy(port, "good", true).await;
+        let line = line("naive", port, &(settings("pass") + road));
+        echo(&*line, &target().await, "ok").await;
+        let nobody = Dest::new(Host::parse("127.0.0.1").unwrap(), free_port());
+        let mut s = open(&*line, &nobody).await;
+        let _ = s.write_all(b"hello").await;
+        let mut rest = Vec::new();
+        let read = within(s.read_to_end(&mut rest)).await;
+        assert!(rest.is_empty() && (read.is_err() || matches!(read, Ok(0))));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_hundred_at_once() {
-    let port = free_port();
-    let _server = caddy(port, "good", true).await;
-    let line = line("naive", port, &settings("pass"));
-    let dest = target().await;
-    let all: Vec<_> = (0..200)
-        .map(|i| {
-            let (line, dest) = (line.clone(), dest.clone());
-            tokio::spawn(async move { echo(&*line, &dest, &format!("{i}-").repeat(i + 1)).await })
-        })
-        .collect();
-    for one in all {
-        one.await.unwrap();
+    for road in ROADS {
+        let port = free_port();
+        let _server = caddy(port, "good", true).await;
+        let line = line("naive", port, &(settings("pass") + road));
+        let dest = target().await;
+        let all: Vec<_> = (0..200)
+            .map(|i| {
+                let (line, dest) = (line.clone(), dest.clone());
+                let word = format!("{i}-").repeat(i + 1);
+                tokio::spawn(async move { echo(&*line, &dest, &word).await })
+            })
+            .collect();
+        for one in all {
+            one.await.unwrap();
+        }
     }
 }
 
@@ -166,7 +178,70 @@ async fn works_through_another_line() {
     let (_server, front) = front().await;
     let port = free_port();
     let _server = caddy(port, "good", true).await;
-    let line = line_over(&front, "naive", port, &settings("pass"));
-    exercise(&*line).await;
-    line.close();
+    for road in ROADS {
+        let line = line_over(&front, "naive", port, &(settings("pass") + road));
+        exercise(&*line).await;
+        line.close();
+    }
+}
+
+/// 走 QUIC 时服务器重新启动过，旧连接没人应声了，要自己发现、换一条。
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_server_is_noticed_over_quic() {
+    let port = free_port();
+    let mut server = caddy(port, "good", true).await;
+    let line = line("naive", port, &(settings("pass") + ROADS[1]));
+    let dest = target().await;
+    echo(&*line, &dest, "before").await;
+    server.kill();
+    let _server = caddy(port, "good", true).await;
+    let again = async {
+        loop {
+            let mut s = open(&*line, &dest).await;
+            let mut back = [0; 2];
+            let sent = s.write_all(b"Eok").await.is_ok() && s.flush().await.is_ok();
+            if sent && s.read_exact(&mut back).await.is_ok() {
+                break;
+            }
+        }
+    };
+    timeout(Duration::from_secs(8), again).await.expect("一直没换过来");
+}
+
+/// 走 QUIC 时服务器不再收了：已经发来的照样读得到；是密码不对就说密码不对。
+#[tokio::test(flavor = "multi_thread")]
+async fn writing_to_a_finished_stream_loses_nothing() {
+    let all = vec![7; 300_000];
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dest = Dest::from(listener.local_addr().unwrap());
+    let reply = all.clone();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let _ = (s.read_u8().await, s.write_all(&reply).await);
+        }
+    });
+    let port = free_port();
+    let _server = caddy(port, "good", false).await;
+    for (password, good) in [("pass", true), ("wrong", false)] {
+        let line = line("naive", port, &(settings(password) + ROADS[1]));
+        let mut s = open(&*line, &dest).await;
+        s.write_all(b"?").await.ok();
+        let broken = async {
+            loop {
+                sleep(Duration::from_millis(50)).await;
+                if let Err(e) = s.write_all(b"more").await {
+                    break e;
+                }
+            }
+        };
+        let error = within(broken).await;
+        let mut got = Vec::new();
+        let read = within(s.read_to_end(&mut got)).await;
+        if good {
+            assert!(got == all, "{} {read:?}", got.len());
+        } else {
+            let error = error.into_inner().unwrap().downcast::<LineError>().unwrap();
+            assert!(matches!(*error, LineError::Auth), "{error}");
+        }
+    }
 }

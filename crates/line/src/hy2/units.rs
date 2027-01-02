@@ -4,8 +4,8 @@ use hello::wire::Reader;
 use model::Dest;
 
 use super::cover::{cover, uncover};
-use super::gate::Ports;
 use super::wire::{self, Packet, Reply};
+use crate::quic::gate::Ports;
 use crate::testing::{NAME, pattern, try_line};
 
 #[test]

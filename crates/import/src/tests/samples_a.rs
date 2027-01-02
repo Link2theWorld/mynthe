@@ -96,7 +96,7 @@ fn sample_04_trojan_and_cert_policy() {
 #[test]
 fn sample_05_hy2_and_naive_udp() {
     let imp = import_ok(include_bytes!("../samples/05_hy2_and_naive_udp.yaml"));
-    assert_eq!(imp.draft.line.len(), 3);
+    assert_eq!(imp.draft.line.len(), 4);
     let hy2 = &imp.draft.line[0];
     assert_eq!(&*hy2.kind, "hy2");
     assert_eq!(hy2.settings["ports"].as_str(), Some("20000-20100,30000"));
@@ -110,8 +110,10 @@ fn sample_05_hy2_and_naive_udp() {
     assert_eq!(naive_same.udp_via.as_deref(), Some("HY2-主节点"));
     assert!(imp.draft.line[2].udp_via.is_none());
 
+    assert!(!imp.draft.line[2].settings.contains_key("quic"));
+    assert_eq!(imp.draft.line[3].settings["quic"].as_bool(), Some(true));
+
     assert!(has_note(&imp.notes, Level::Changed, "Hysteria2"));
-    assert!(has_note(&imp.notes, Level::Dropped, "QUIC"));
 }
 
 #[test]

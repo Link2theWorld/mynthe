@@ -14,6 +14,7 @@ mod hy2;
 mod naive;
 mod proxy;
 mod pulse;
+mod quic;
 mod shell;
 mod single;
 mod ss;

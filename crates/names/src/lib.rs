@@ -9,6 +9,7 @@ mod conn;
 mod engine;
 mod fake;
 mod fixed;
+mod quic;
 mod seal;
 mod server;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use bytes::Bytes;
 use hello::Hello;
 use model::{Dest, Fake, Names, To};
 use pool::{BoxFuture, Stream};
+use three::Path;
 use tokio::sync::{broadcast, watch as tokio_watch};
 
 pub use fake::Kept;
@@ -43,6 +45,11 @@ pub trait Road: Send + Sync {
     /// 实现时每次用不同的本机端口，只收目标发来的包。
     fn ask<'a>(&'a self, via: To, to: &'a Dest, query: Bytes) -> BoxFuture<'a, io::Result<Bytes>>;
 
+    /// 开一个只和 `to` 来回发包的口子，给走 QUIC 的解析用。
+    fn packets<'a>(&'a self, _via: To, _to: &'a Dest) -> BoxFuture<'a, io::Result<Path>> {
+        Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
+    }
+
     /// 系统正在用的解析服务器，给写成 `system` 的用。
     fn system(&self) -> Vec<SocketAddr>;
 }
@@ -60,6 +67,8 @@ pub struct Checks {
     pub believe: Option<AddressCheck>,
     pub never: Option<AddressCheck>,
     pub doubt_names: Option<NameCheck>,
+    /// 虚拟网卡自己的地址。不当假地址发出去，不然系统会当成是找本机的。
+    pub own: Vec<IpAddr>,
 }
 
 /// 替谁查的，决定问哪几台。
@@ -173,6 +182,13 @@ impl Resolver {
     /// 清掉缓存。假地址的对应表不清。
     pub fn clear(&self) {
         self.inner.clear();
+    }
+
+    /// 网卡后来才有的：它自己的地址从此不当假地址发，发过的收回来。
+    pub fn avoid(&self, own: &[IpAddr]) {
+        if let Some(fake) = &self.inner.fake {
+            fake.avoid(own);
+        }
     }
 
     pub fn keep(&self) -> Kept {

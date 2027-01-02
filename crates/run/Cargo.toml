@@ -30,6 +30,7 @@ socket2 = "0.6"
 stack.workspace = true
 system.workspace = true
 thiserror.workspace = true
+three.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "time", "rt", "sync", "macros"] }
 

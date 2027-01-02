@@ -120,6 +120,11 @@ impl Unpad {
     }
 
     /// 对方说完了的时候，是不是正好停在两块之间。
+    /// 带填充的几块都收完了，后面是原样的内容。
+    pub fn finished(&self) -> bool {
+        self.blocks == 0
+    }
+
     pub fn between_blocks(&self) -> bool {
         self.blocks == 0 || self.have == 0
     }

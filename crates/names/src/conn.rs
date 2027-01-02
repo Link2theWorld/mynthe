@@ -24,9 +24,9 @@ use crate::Road;
 use crate::wire::{MIN_DNS_LEN, build_query, decode_reply, random_id};
 
 /// DNS 报文最大长度（RFC 1035 第 4.2.2 节：2 字节长度前缀）。
-const MAX_DNS_MSG: usize = u16::MAX as usize;
+pub(crate) const MAX_DNS_MSG: usize = u16::MAX as usize;
 /// DoH 媒体类型（RFC 8484 第 4.1 节）。
-const DOH_MIME: &str = "application/dns-message";
+pub(crate) const DOH_MIME: &str = "application/dns-message";
 /// 单条长连接待写出队列上限。
 const WRITE_QUEUE: usize = 64;
 

@@ -1,6 +1,7 @@
 //! `names` 测试共用脚手架：假 `Road`、可编程假 DNS 服务器（UDP/TCP/DoT/DoH/system）。
 
 mod answer_fake;
+mod quic;
 mod resolve;
 mod seal;
 mod transport;

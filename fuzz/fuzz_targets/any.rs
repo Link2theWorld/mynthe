@@ -19,6 +19,7 @@ fn all() -> Vec<Entry> {
         route::FUZZ,
         web::FUZZ,
         system::FUZZ,
+        three::FUZZ,
         system::tun::FUZZ,
         stack::FUZZ,
         import::FUZZ,

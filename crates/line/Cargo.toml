@@ -24,6 +24,7 @@ blake2.workspace = true
 quinn.workspace = true
 quinn-proto.workspace = true
 quinn-udp.workspace = true
+three.workspace = true
 rustls.workspace = true
 # WireGuard 用
 boringtun.workspace = true

@@ -11,6 +11,7 @@ use std::task::{Context, Poll, ready};
 
 use bytes::Bytes;
 use model::Dest;
+use three::{Room, Tunnel};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
@@ -67,29 +68,6 @@ impl Through {
         self.back.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// 等到有地方放下一个要发的。
-    pub fn room(&self) -> impl Future<Output = io::Result<()>> + Send + Sync + 'static {
-        let out = self.out.clone();
-        async move { out.reserve().await.map(drop).map_err(|_| gone()) }
-    }
-
-    pub fn try_send(&self, data: &[u8]) -> io::Result<()> {
-        let slot = self.out.try_reserve().map_err(|e| match e {
-            mpsc::error::TrySendError::Full(()) => io::ErrorKind::WouldBlock.into(),
-            mpsc::error::TrySendError::Closed(()) => gone(),
-        })?;
-        slot.send(Bytes::copy_from_slice(data));
-        Ok(())
-    }
-
-    pub fn poll_recv(&self, cx: &mut Context<'_>) -> Poll<io::Result<Bytes>> {
-        let mut back = self.back();
-        if let Some(next) = back.next.take() {
-            return Poll::Ready(Ok(next));
-        }
-        back.queue.poll_recv(cx).map(|got| got.ok_or_else(gone))
-    }
-
     pub async fn recv(&self) -> io::Result<Bytes> {
         poll_fn(|cx| self.poll_recv(cx)).await
     }
@@ -98,6 +76,30 @@ impl Through {
         let got = ready!(self.poll_recv(cx))?;
         self.back().next = Some(got);
         Poll::Ready(Ok(()))
+    }
+}
+
+impl Tunnel for Through {
+    fn room(&self) -> Room {
+        let out = self.out.clone();
+        Box::pin(async move { out.reserve().await.map(drop).map_err(|_| gone()) })
+    }
+
+    fn try_send(&self, data: &[u8]) -> io::Result<()> {
+        let slot = self.out.try_reserve().map_err(|e| match e {
+            mpsc::error::TrySendError::Full(()) => io::ErrorKind::WouldBlock.into(),
+            mpsc::error::TrySendError::Closed(()) => gone(),
+        })?;
+        slot.send(Bytes::copy_from_slice(data));
+        Ok(())
+    }
+
+    fn poll_recv(&self, cx: &mut Context<'_>) -> Poll<io::Result<Bytes>> {
+        let mut back = self.back();
+        if let Some(next) = back.next.take() {
+            return Poll::Ready(Ok(next));
+        }
+        back.queue.poll_recv(cx).map(|got| got.ok_or_else(gone))
     }
 }
 

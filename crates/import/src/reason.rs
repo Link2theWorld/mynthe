@@ -18,15 +18,7 @@ const REASONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("protocol_missing", &["线路缺少协议类型，已跳过"]),
-    (
-        "protocol_unsupported",
-        &[
-            "不支持 {} 协议",
-            "不支持该线路协议",
-            "不支持旧版 {} 协议",
-            "暂不支持 QUIC 传输的 Naive 协议",
-        ],
-    ),
+    ("protocol_unsupported", &["不支持 {} 协议", "不支持该线路协议", "不支持旧版 {} 协议"]),
     ("server_missing", &["缺少服务器地址", "Hysteria2 缺少服务器"]),
     ("server_invalid", &["服务器地址格式不对"]),
     ("port_invalid", &["端口不对", "Hysteria2 缺少端口", "Hysteria2 的端口范围格式不对"]),
@@ -154,7 +146,6 @@ const REASONS: &[(&str, &[&str])] = &[
     ("settings_invalid", &["写得不对，已跳过：{}"]),
     ("fingerprint_fixed", &["握手固定模拟 Chrome，已忽略{}浏览器指纹{}"]),
     ("udp_paired", &["Naive 线路不能传数据报，已自动改用同服务器的 Hysteria2 线路传数据报"]),
-    ("naive_quic_unsupported", &["暂不支持 QUIC 传输的 Naive 线路"]),
     ("link_too_long", &["单条分享链接过长，已跳过"]),
     ("link_invalid", &["分享链接格式不对或缺少必要字段，已跳过"]),
     ("link_unknown", &["认不出这条分享链接的格式，已跳过"]),
@@ -276,13 +267,10 @@ const REASONS: &[(&str, &[&str])] = &[
     // 查域名。
     ("resolver_certificate_checked", &[crate::code::RESOLVER_CERTIFICATE]),
     ("resolver_way_missing", &[crate::code::RESOLVER_WAY]),
+    ("resolver_unsupported", &["暂不支持 rcode 类型的解析服务器，已跳过"]),
     (
-        "resolver_unsupported",
-        &[
-            "暂不支持 HTTP/3 域名解析，已忽略 prefer-h3",
-            "暂不支持 HTTP/3（h3）解析服务器，已跳过",
-            "暂不支持 quic/h3/rcode 类型的解析服务器，已跳过",
-        ],
+        "prefer_http3_ignored",
+        &["prefer-h3 只是优先用 HTTP/3，已忽略，照样用 HTTP/2 去问；一定要用的话写成 h3://"],
     ),
     (
         "resolver_invalid",

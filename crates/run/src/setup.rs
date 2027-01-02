@@ -106,20 +106,43 @@ pub(crate) struct Tools {
     /// 跨计划复用的域名查询观察通道。
     pub asked: broadcast::Sender<Arc<Asked>>,
     pub build: Build,
+    /// 手机上交进来的那张网卡自己的地址，计划里没有。
+    pub card: Mutex<Vec<IpAddr>>,
+}
+
+impl Tools {
+    pub fn card(&self) -> MutexGuard<'_, Vec<IpAddr>> {
+        self.card.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Setup {
     /// 全部建好、查过才返回。`before` 里没变的线路直接拿来用，正开着的连接不受影响。
     pub fn new(plan: Plan, before: Option<&Self>, tools: &Tools) -> Result<Self, SetupError> {
-        let Plan { send, limits, geo, names, rules, sets, groups, lines, mesh, peek, ways, .. } =
-            plan;
+        let Plan {
+            send,
+            limits,
+            geo,
+            names,
+            rules,
+            sets,
+            groups,
+            lines,
+            mesh,
+            peek,
+            ways,
+            tun,
+            ..
+        } = plan;
         let book = Book::open(&geo, &sets, before.map(|b| &b.book))?;
         let rules = Rules::build(rules, &book)?;
         let inside = mesh.as_ref().map(|m| Inside::new(m, &names));
         let resolver = if names.server.is_empty() {
             None
         } else {
-            let checks = checks(&names, &book)?;
+            let own = tun.iter().flat_map(|t| t.address.iter().map(|own| own.ip));
+            let own = own.chain(tools.card().iter().copied()).collect();
+            let checks = Checks { own, ..checks(&names, &book)? };
             let kept = before.and_then(|b| b.resolver.as_ref()).map(Resolver::keep);
             let (road, hello, asked) =
                 (tools.road.clone(), tools.hello.clone(), tools.asked.clone());
@@ -217,6 +240,7 @@ fn checks(names: &model::Names<To>, book: &Book) -> Result<Checks, RouteError> {
         believe: doubt.map(|d| addresses(&d.believe)).transpose()?.flatten(),
         never: doubt.map(|d| addresses(&d.never)).transpose()?.flatten(),
         doubt_names: doubt.map(|d| some(&d.names)).transpose()?.flatten(),
+        own: Vec::new(),
     })
 }
 

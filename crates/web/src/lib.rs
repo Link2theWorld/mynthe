@@ -113,6 +113,21 @@ impl Url {
         Ok(Self { tls, dest, path })
     }
 
+    /// `Host` 或 `:authority` 的值，默认端口省略（RFC 9110 第 7.2 节）。
+    pub fn authority(&self) -> String {
+        let default = if self.tls { 443 } else { 80 };
+        if self.dest.port == default { self.dest.host.to_string() } else { self.dest.to_string() }
+    }
+
+    /// 证书核对用的名字：域名直接用，IP 用不带方括号的文字。
+    pub fn cert_name(&self) -> String {
+        match &self.dest.host {
+            Host::Name(name) => name.to_string(),
+            Host::V4(ip) => ip.to_string(),
+            Host::V6(ip) => ip.to_string(),
+        }
+    }
+
     /// 跳转时用：`to` 可以是完整的网址，也可以只写路径（RFC 3986 第 5.2 节）。
     pub fn join(&self, to: &str) -> Result<Self, WebError> {
         let to = to.split_once('#').map_or(to, |(before, _)| before);
@@ -250,21 +265,6 @@ pub(crate) fn validate_ask(ask: &Ask<'_>) -> Result<(), WebError> {
     Ok(())
 }
 
-/// 生成 `Host` 或 `:authority` 的值，默认端口省略（RFC 9110 第 7.2 节）。
-pub(crate) fn authority_header(url: &Url) -> String {
-    let default = if url.tls { 443 } else { 80 };
-    if url.dest.port == default { url.dest.host.to_string() } else { url.dest.to_string() }
-}
-
-/// 证书核对用的名字：域名直接用，IP 用不带方括号的文字。
-fn cert_name(host: &Host) -> String {
-    match host {
-        Host::Name(name) => name.to_string(),
-        Host::V4(ip) => ip.to_string(),
-        Host::V6(ip) => ip.to_string(),
-    }
-}
-
 /// 这些方法即使正文为空，也写明 `Content-Length: 0`（RFC 9110 第 8.6 节）。
 pub(crate) fn needs_content_length(ask: &Ask<'_>) -> bool {
     !ask.body.is_empty()
@@ -279,7 +279,7 @@ impl Session {
         if !url.tls {
             return Ok(Self { inner: Kind::Http1(h1::Conn1::new(stream)) });
         }
-        let name = cert_name(&url.dest.host);
+        let name = url.cert_name();
         let tls = hello.browser()?.connect(&name, stream).await?;
         if tls.ssl().selected_alpn_protocol() == Some(b"h2") {
             Ok(Self { inner: Kind::Http2(h2::Conn2::open(tls).await?) })

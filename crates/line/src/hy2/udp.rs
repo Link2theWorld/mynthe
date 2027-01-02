@@ -10,8 +10,8 @@ use model::Dest;
 use quinn::SendDatagramError;
 use tokio::sync::mpsc;
 
-use super::conn::Conn;
 use super::wire::Packet;
+use crate::quic::Conn;
 use crate::{BoxFuture, Datagrams, LineError};
 
 type Arrived = (Dest, Bytes);
@@ -151,7 +151,7 @@ impl Channel {
         let address = to.to_string();
         let address = address.as_bytes();
         // 拆不开的（装完地址就没地方了、片数超过 255）只能丢掉。
-        let most = self.conn.quic.max_datagram_size().unwrap_or(0);
+        let most = self.conn.client.quic.max_datagram_size().unwrap_or(0);
         let room = most.saturating_sub(Packet::overhead(address)).max(1);
         let Ok(parts) = u8::try_from(data.len().div_ceil(room)) else { return Ok(()) };
         let id = if parts > 1 { self.count.fetch_add(1, Ordering::Relaxed) } else { 0 };
@@ -159,7 +159,7 @@ impl Channel {
             let packet = Packet { session: self.id, id, part, parts, address, data };
             // 只有连接断了才算错，别的当丢包。
             if let Err(SendDatagramError::ConnectionLost(_)) =
-                self.conn.quic.send_datagram(packet.write().into())
+                self.conn.client.quic.send_datagram(packet.write().into())
             {
                 return Err(LineError::Closed);
             }

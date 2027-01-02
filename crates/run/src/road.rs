@@ -7,10 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use bytes::Bytes;
-use line::{BoxFuture, Datagrams, Line};
+use line::{BoxFuture, Datagrams, Line, Through};
 use model::{Dest, Host, LineId, To, Transport, Way};
 use names::Road;
 use pool::{Buf, Stream};
+use three::Path;
 use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
@@ -227,6 +228,26 @@ impl Road for Paths {
                     let ask =
                         || async { self.shared(id, line).await?.ask(to, query.clone()).await };
                     hub.exit.redo(ask).await
+                }
+            }
+        })
+    }
+
+    fn packets<'a>(&'a self, via: To, to: &'a Dest) -> BoxFuture<'a, io::Result<Path>> {
+        Box::pin(async move {
+            let (hub, setup, way) = self.way(via, to, Transport::Udp).await?;
+            match setup.for_datagrams(way) {
+                Way::Refuse(why) => Err(failed(why)),
+                Way::Direct => {
+                    let ip = to.host.ip().ok_or(io::ErrorKind::InvalidInput)?;
+                    let to = SocketAddr::new(ip, to.port);
+                    Path::own(hub.tools.dial.udp(to)?, to)
+                }
+                Way::Line(id) => {
+                    let line = setup.line(id).ok_or(io::ErrorKind::NotFound)?.clone();
+                    let to = to.clone();
+                    let open = async move { Ok((line.datagrams().await.map_err(failed)?, to)) };
+                    Ok(Path::Over(Box::new(Through::new(Box::pin(open)))))
                 }
             }
         })

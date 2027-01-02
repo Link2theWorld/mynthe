@@ -15,6 +15,7 @@ use boringtun::x25519::{PublicKey, StaticSecret};
 use bytes::BytesMut;
 use model::Dest;
 use stack::{Packets, Shape, Stack};
+use three::Tunnel as _;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, timeout};

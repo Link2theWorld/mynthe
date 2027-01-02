@@ -73,14 +73,26 @@ fn padding() -> Result<HeaderValue, LineError> {
 }
 
 /// 新的服务器会明说用哪一种；旧的只要带了 `padding` 就是支持。
-pub fn padding_mode(headers: &HeaderMap) -> Result<Mode, LineError> {
-    let mut chosen = headers.get_all(CHOSEN).iter();
-    match (chosen.next().map(HeaderValue::as_bytes), chosen.next()) {
-        (Some(b"1"), None) => Ok(Mode::On),
-        (Some(b"0"), None) => Ok(Mode::Off),
-        (None, _) => Ok(if headers.contains_key(PADDING) { Mode::On } else { Mode::Off }),
+pub fn padding_mode<'a>(
+    headers: impl Iterator<Item = (&'a [u8], &'a [u8])>,
+) -> Result<Mode, LineError> {
+    let (mut chosen, mut padded) = ([None; 2], false);
+    for (name, value) in headers {
+        if name == CHOSEN.as_str().as_bytes() {
+            chosen = [chosen[0].or(Some(value)), chosen[0].map(|_| value)];
+        }
+        padded |= name == PADDING.as_str().as_bytes();
+    }
+    match chosen {
+        [Some(b"1"), None] => Ok(Mode::On),
+        [Some(b"0"), None] => Ok(Mode::Off),
+        [None, _] => Ok(if padded { Mode::On } else { Mode::Off }),
         _ => Err(LineError::Protocol("不认识的填充方式")),
     }
+}
+
+pub fn pairs_of(headers: &HeaderMap) -> impl Iterator<Item = (&[u8], &[u8])> {
+    headers.iter().map(|(name, value)| (name.as_str().as_bytes(), value.as_bytes()))
 }
 
 #[cfg(test)]
@@ -133,7 +145,7 @@ mod tests {
             for (name, value) in pairs {
                 headers.append(name.clone(), HeaderValue::from_static(value));
             }
-            padding_mode(&headers).ok()
+            padding_mode(pairs_of(&headers)).ok()
         };
         assert_eq!(mode(&[]), Some(Mode::Off));
         assert_eq!(mode(&[(PADDING, "xx")]), Some(Mode::On));

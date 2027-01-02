@@ -15,11 +15,14 @@ hello.workspace = true
 hickory-proto.workspace = true
 model.workspace = true
 pool.workspace = true
+quinn.workspace = true
 thiserror.workspace = true
+three.workspace = true
 tokio = { workspace = true, features = ["io-util", "time", "rt", "sync", "macros"] }
 web.workspace = true
 
 [dev-dependencies]
 boring.workspace = true
 tokio-boring.workspace = true
+rustls.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }

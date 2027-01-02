@@ -11,9 +11,9 @@ use bytes::{Buf, Bytes};
 use quinn::{RecvStream, SendStream};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::conn::Conn;
 use super::wire;
 use crate::LineError;
+use crate::quic::Conn;
 
 pub struct HyStream {
     send: SendStream,

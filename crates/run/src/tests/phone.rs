@@ -51,7 +51,11 @@ async fn sockets_from_before_the_vpn_are_replaced_once_it_is_up() {
     let (answer, hello) = (Arc::new(AtomicU8::new(1)), Arc::new(Hello::load(None).unwrap()));
     let phone = Arc::new(Phone::new(Box::new(Vpn(answer.clone()))));
     let build: fn(Parts) -> Result<Arc<dyn Line>, BuildError> = |_| Ok(Arc::new(Still));
-    let plan = plan("[send]\nall = {line=\"通\"}");
+    let plan = plan(
+        "[send]\nall = {line=\"通\"}\n[names]\nask = [\"a\"]\n\
+         server = [{name=\"a\", address=\"udp://192.0.2.1:53\", via=\"direct\"}]\n\
+         fake = {v4=\"10.117.0.0/24\"}",
+    );
     let engine = Engine::with(plan, hello, Some(phone.clone()), |d| Arc::new(d), build).await;
     let engine = engine.unwrap();
     let address = vec![model::Own { ip: [10, 117, 0, 1].into(), bits: 30 }];
@@ -66,6 +70,13 @@ async fn sockets_from_before_the_vpn_are_replaced_once_it_is_up() {
     engine.take_card(&spec).await.unwrap();
     let after = MOVED.load(SeqCst);
     assert!(after > before, "VPN 起来以前开的要换掉");
+
+    // 假地址从网卡自己的地址后面开始发，网卡自己那个不发。
+    let setup = engine.hub.now.get().unwrap();
+    let mut query = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00".to_vec();
+    query.extend_from_slice(b"\x01a\x07example\x00\x00\x01\x00\x01");
+    let answer_to = setup.resolver.as_ref().unwrap().answer(&query).await.unwrap();
+    assert!(answer_to.ends_with(&[10, 117, 0, 2]), "{answer_to:?}");
 
     // 都保护过的，再换一张网卡也不折腾线路。
     let _late = open();

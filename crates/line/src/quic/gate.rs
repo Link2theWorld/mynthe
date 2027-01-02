@@ -4,24 +4,22 @@
 //! 旧的再留一轮，收路上还没到的包。对 QUIC 来说服务器的地址一直没变。
 
 use std::io::{self, IoSliceMut};
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::ops::RangeInclusive;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
 use std::time::Duration;
 
-use bytes::Bytes;
 use model::{Dest, Secret};
 use quinn::{AsyncUdpSocket, UdpPoller};
-use quinn_udp::{RecvMeta, Transmit, UdpSocketState};
-use tokio::io::Interest;
-use tokio::net::UdpSocket;
+use quinn_udp::{RecvMeta, Transmit};
+use three::{Path, Room};
 use tokio::time::{Instant, Sleep, sleep};
 
-use super::cover::{SALT, cover, uncover};
+use crate::hy2::cover::{SALT, cover, uncover};
 use crate::pulse::Pulse;
-use crate::{Dial, Through, UdpWire};
+use crate::{Dial, UdpWire};
 
 /// 一次最多把几个包合在一起发。
 const TOGETHER: usize = 32;
@@ -52,84 +50,6 @@ impl Ports {
 pub struct Hop {
     pub ports: Ports,
     pub every: Duration,
-}
-
-/// 穿过别的线路时不知道服务器的地址，QUIC 又非要一个，就给它这个。不会真的往那里发。
-const UNKNOWN: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
-
-/// 现在用的口子。
-enum Path {
-    /// 真的套接字，和它发去的地方。
-    Own(Own),
-    /// 从另一条线路里穿过去。
-    Over(Through),
-}
-
-struct Own {
-    socket: UdpSocket,
-    state: UdpSocketState,
-    to: SocketAddr,
-}
-
-impl Path {
-    fn send(&self, transmit: &Transmit<'_>) -> io::Result<()> {
-        match self {
-            Self::Own(own) => own.send(transmit),
-            Self::Over(through) => through.try_send(transmit.contents),
-        }
-    }
-
-    fn poll_recv(
-        &self,
-        cx: &mut Context<'_>,
-        bufs: &mut [IoSliceMut<'_>],
-        meta: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        let through = match self {
-            Self::Own(own) => return own.poll_recv(cx, bufs, meta),
-            Self::Over(through) => through,
-        };
-        let mut count = 0;
-        for (buf, meta) in bufs.iter_mut().zip(meta) {
-            let data: Bytes = match through.poll_recv(cx) {
-                Poll::Ready(Ok(data)) => data,
-                _ if count > 0 => break,
-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                Poll::Pending => return Poll::Pending,
-            };
-            count += 1;
-            let len = data.len().min(buf.len());
-            if let (Some(room), Some(data)) = (buf.get_mut(..len), data.get(..len)) {
-                room.copy_from_slice(data);
-            }
-            *meta = RecvMeta { len, stride: len, ..RecvMeta::default() };
-        }
-        Poll::Ready(Ok(count))
-    }
-}
-
-impl Own {
-    fn send(&self, transmit: &Transmit<'_>) -> io::Result<()> {
-        // 除了“现在发不了”，别的错都当丢包，由 QUIC 重发。`UdpSocketState::send` 就是这么做的。
-        let send = || self.state.send((&self.socket).into(), transmit);
-        self.socket.try_io(Interest::WRITABLE, send)
-    }
-
-    fn poll_recv(
-        &self,
-        cx: &mut Context<'_>,
-        bufs: &mut [IoSliceMut<'_>],
-        meta: &mut [RecvMeta],
-    ) -> Poll<io::Result<usize>> {
-        loop {
-            ready!(self.socket.poll_recv_ready(cx))?;
-            let recv = || self.state.recv((&self.socket).into(), bufs, meta);
-            match self.socket.try_io(Interest::READABLE, recv) {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-                done => return Poll::Ready(done),
-            }
-        }
-    }
 }
 
 struct Paths {
@@ -166,8 +86,8 @@ impl Gate {
         hop: Option<Hop>,
     ) -> io::Result<Self> {
         let now = Arc::new(path(&*dial, &server, hop.as_ref())?);
-        let known = server.host.ip().filter(|_| matches!(*now, Path::Own(_)));
-        let at = SocketAddr::new(known.unwrap_or(UNKNOWN.into()), server.port);
+        let known = server.host.ip().filter(|_| now.to().is_some());
+        let at = SocketAddr::new(known.unwrap_or(Path::UNKNOWN.into()), server.port);
         let alarm = Box::pin(sleep(hop.as_ref().map_or(Duration::ZERO, |h| h.every)));
         let paths = Mutex::new(Paths { now, old: None, alarm, waiting: None });
         Ok(Self {
@@ -221,11 +141,8 @@ fn path(dial: &dyn Dial, server: &Dest, hop: Option<&Hop>) -> io::Result<Path> {
     let port = hop.and_then(|h| h.ports.pick(u32::from_ne_bytes(random)));
     let to = Dest::new(server.host.clone(), port.unwrap_or(server.port));
     Ok(match dial.udp_wire(&to)? {
-        UdpWire::Own(socket, to) => {
-            let state = UdpSocketState::new((&socket).into())?;
-            Path::Own(Own { socket, state, to })
-        }
-        UdpWire::Over(through) => Path::Over(through),
+        UdpWire::Own(socket, to) => Path::own(socket, to)?,
+        UdpWire::Over(through) => Path::Over(Box::new(through)),
     })
 }
 
@@ -237,10 +154,7 @@ impl AsyncUdpSocket for Gate {
     fn try_send(&self, t: &Transmit<'_>) -> io::Result<()> {
         let path = self.now();
         self.pulse.sent();
-        let to = match &*path {
-            Path::Own(own) => own.to,
-            Path::Over(_) => self.at,
-        };
+        let to = path.to().unwrap_or(self.at);
         let mut out = Transmit { destination: to, src_ip: None, ..*t };
         let Some(password) = &self.password else { return path.send(&out) };
         let mut covered = lock(&self.covered);
@@ -282,53 +196,32 @@ impl AsyncUdpSocket for Gate {
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        match &*self.now() {
-            Path::Own(own) => own.socket.local_addr(),
-            Path::Over(_) => Ok((Ipv4Addr::UNSPECIFIED, 0).into()),
-        }
+        self.now().local_addr()
     }
 
     fn max_transmit_segments(&self) -> usize {
-        match &*self.now() {
-            Path::Own(own) => own.state.max_gso_segments().min(TOGETHER),
-            Path::Over(_) => 1,
-        }
+        self.now().most_sent().min(TOGETHER)
     }
 
     fn max_receive_segments(&self) -> usize {
-        match &*self.now() {
-            Path::Own(own) => own.state.gro_segments(),
-            Path::Over(_) => 1,
-        }
+        self.now().most_received()
     }
 
     fn may_fragment(&self) -> bool {
-        // 里面那条能装多大的包问不出来，就一直用最小的，不去试更大的。
-        match &*self.now() {
-            Path::Own(own) => own.state.may_fragment(),
-            Path::Over(_) => true,
-        }
+        self.now().may_fragment()
     }
 }
 
 struct Poller {
     gate: Arc<Gate>,
     /// 正等着前一条线路腾地方。
-    room: Option<Pin<Box<dyn Future<Output = io::Result<()>> + Send + Sync>>>,
+    room: Option<Room>,
 }
 
 impl UdpPoller for Poller {
     fn poll_writable(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let me = &mut *self;
-        match &*me.gate.now() {
-            Path::Own(own) => own.socket.poll_send_ready(cx),
-            Path::Over(through) => {
-                let room = me.room.get_or_insert_with(|| Box::pin(through.room()));
-                let ready = ready!(room.as_mut().poll(cx));
-                me.room = None;
-                Poll::Ready(ready)
-            }
-        }
+        me.gate.now().poll_room(&mut me.room, cx)
     }
 }
 

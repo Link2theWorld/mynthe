@@ -261,7 +261,9 @@ fn naive_and_wireguard_links_five_plus_variants() {
             assert!(!has_note(&notes, Level::Changed, "核对"));
         }
     }
-    assert!(matches!(link("naive+quic://u:p@nv.example:443#q"), Err(ImportError::Unsupported(_))));
+    let (line, _) = link("naive+quic://u:p@nv.example:443#q").unwrap();
+    assert_line_settings_schema(&line);
+    assert_eq!(line.settings["quic"].as_bool(), Some(true));
     // 自己签的证书：写了指纹，没有域名、说不核对都行。
     let pin = "ab".repeat(32);
     let (line, notes) =

@@ -118,7 +118,8 @@ impl Engine {
         let (road, health) = (paths.clone(), Arc::new(Health::new()));
         let gateway = Arc::default();
         let asked = broadcast::channel(1024).0;
-        let tools = Tools { hello, dial, road, health, gateway, asked, build };
+        let card = Mutex::default();
+        let tools = Tools { hello, dial, road, health, gateway, asked, build, card };
         let (hub, unnamed) = Hub::new(now, tools, exit);
         let finder = hub.who.clone();
         let hub = Arc::new(hub);

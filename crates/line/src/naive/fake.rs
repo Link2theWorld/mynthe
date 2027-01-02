@@ -163,7 +163,7 @@ async fn a_leaving_server_gets_no_new_streams() {
     let _first = keep(server);
     sleep(Duration::from_millis(50)).await;
     let (_second, _new) = within(async { tokio::join!(fake.serve(), open(&line, &DEST)) }).await;
-    assert_eq!(line.pool.count(), 1);
+    assert_eq!(line.pool().count(), 1);
     send.send_data("still here".into(), true).unwrap();
     let mut back = String::new();
     within(old.read_to_string(&mut back)).await.unwrap();
@@ -190,7 +190,7 @@ async fn nothing_is_left_behind() {
             "关闭线路" => line.close(),
             _ => {
                 within(gone).await.unwrap();
-                assert_eq!(line.pool.count(), 0);
+                assert_eq!(line.pool().count(), 0);
                 continue;
             }
         }
@@ -301,14 +301,14 @@ async fn a_silent_connection_is_dropped() {
     sleep(quick * 2).await;
     let _second = open(&line, &DEST).await;
     sleep(quick * 2).await;
-    assert_eq!(line.pool.count(), 1);
+    assert_eq!(line.pool().count(), 1);
     // 服务端不再处理任何东西，但也不断开。
     quiet.notify_one();
     sleep(quick * 2).await;
     let _third = open(&line, &DEST).await;
     let error = within(old.read_u8()).await;
     assert!(error.is_err());
-    assert_eq!(line.pool.count(), 0);
+    assert_eq!(line.pool().count(), 0);
 }
 
 /// 只有一个网页在等，没有别的新网页来：没回音也要自己去问，不能一直等。
@@ -326,7 +326,7 @@ async fn an_unanswered_stream_is_not_left_waiting() {
         s.read_u8().await
     };
     assert!(within(wait).await.is_err());
-    assert_eq!(line.pool.count(), 0);
+    assert_eq!(line.pool().count(), 0);
 }
 
 /// 电脑睡了一觉：程序自己的计时没走，也要知道隔了很久，来新的流时先问一声。
@@ -338,7 +338,7 @@ async fn waking_up_asks_first() {
     let (server, mut old) = tokio::join!(fake.serve(), open(&line, &DEST));
     let _server = server;
     let asleep = Duration::from_secs(3600);
-    let conn = line.pool.conns.lock().unwrap()[0].clone();
+    let conn = line.pool().conns.lock().unwrap()[0].clone();
     // 路上可能还有晚到的包，会把“睡着”冲掉，那就再来一次。
     while conn.pulse.silence() < asleep {
         conn.pulse.rewind(asleep);
@@ -358,27 +358,27 @@ async fn new_streams_avoid_a_broken_road() {
     let (first, _old) = tokio::join!(fake.serve(), open(&line, &DEST));
     let _first = keep(first);
     let road = |left: usize| {
-        let pulse = line.pool.conns.lock().unwrap()[0].pulse.clone();
+        let pulse = line.pool().conns.lock().unwrap()[0].pulse.clone();
         pulse.follow(Some(Box::new(move || Some(left))));
         pulse.rewind(Duration::from_secs(3));
     };
     road(0);
     let _second = open(&line, &DEST).await;
-    assert_eq!(line.pool.count(), 1, "都确认过，只是安静");
+    assert_eq!(line.pool().count(), 1, "都确认过，只是安静");
     road(1 << 30);
     let (second, _third) = within(async { tokio::join!(fake.serve(), open(&line, &DEST)) }).await;
-    assert_eq!(line.pool.count(), 2);
+    assert_eq!(line.pool().count(), 2);
     drop(keep(second));
 
     let broken = fake.line(Timing::default());
     let (only, _old) = tokio::join!(fake.serve(), open(&broken, &DEST));
     let _only = keep(only);
     drop(fake);
-    let pulse = broken.pool.conns.lock().unwrap()[0].pulse.clone();
+    let pulse = broken.pool().conns.lock().unwrap()[0].pulse.clone();
     pulse.follow(Some(Box::new(|| Some(1 << 30))));
     pulse.rewind(Duration::from_secs(3));
     let _waits = within(open(&broken, &DEST)).await;
-    assert_eq!(broken.pool.count(), 1);
+    assert_eq!(broken.pool().count(), 1);
 }
 
 /// 只有旧的流在等，没有新的来：路断了要先连好新的，再让它报错；整个断网时新的也连不上，它接着等。
@@ -395,14 +395,14 @@ async fn a_broken_road_is_left_once_there_is_another() {
     // 四秒从下面这几行算起，所以先按下表。那边只记到毫秒，会差一点点。
     let start = tokio::time::Instant::now();
     for line in [&line, &cut] {
-        let pulse = line.pool.conns.lock().unwrap()[0].pulse.clone();
+        let pulse = line.pool().conns.lock().unwrap()[0].pulse.clone();
         pulse.follow(Some(Box::new(|| Some(1 << 30))));
     }
     let (second, told) = within(async { tokio::join!(fake.serve(), old.read_u8()) }).await;
     let took = start.elapsed();
     let fair = Duration::from_millis(3950)..Duration::from_secs(10);
     assert!(told.is_err() && fair.contains(&took), "{took:?}");
-    assert_eq!(line.pool.count(), 1, "报错的时候新的已经能用了");
+    assert_eq!(line.pool().count(), 1, "报错的时候新的已经能用了");
     drop(keep(second));
     assert!(timeout(Duration::from_secs(3), waits.read_u8()).await.is_err(), "断网时不该报错");
 }

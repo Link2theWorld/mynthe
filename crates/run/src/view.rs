@@ -340,6 +340,11 @@ impl Engine {
 
     /// 手机上，界面把网卡交来了（先放进 `Phone`）：从它上面收，回来时已经能转发。
     pub async fn take_card(&self, spec: &TunSpec) -> Result<(), TunError> {
+        let own: Vec<_> = spec.address.iter().map(|own| own.ip).collect();
+        if let Some(resolver) = self.setup().as_ref().and_then(|s| s.resolver.as_ref()) {
+            resolver.avoid(&own);
+        }
+        *self.hub.tools.card() = own;
         let taken = self.whole.open(spec).await?;
         if taken && self.phone().is_some_and(|p| p.take_loose()) {
             self.hub.moved(true);

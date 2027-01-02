@@ -35,6 +35,19 @@ impl LineError {
     }
 }
 
+impl From<three::ThreeError> for LineError {
+    fn from(e: three::ThreeError) -> Self {
+        use three::ThreeError;
+        match e {
+            ThreeError::Io(e) => Self::Dial(e),
+            ThreeError::Hello(e) => Self::Hello(e),
+            ThreeError::Timeout => Self::Timeout,
+            ThreeError::Closed => Self::Closed,
+            ThreeError::Protocol(why) => Self::Protocol(why),
+        }
+    }
+}
+
 impl From<LineError> for io::Error {
     fn from(e: LineError) -> Self {
         io::Error::other(e)

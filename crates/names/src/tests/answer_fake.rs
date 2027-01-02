@@ -104,6 +104,43 @@ async fn fake_ip_pool_recycling_and_kept() {
     assert_eq!(&*r_diff.real_name(IpAddr::V6(v6)).unwrap(), "one.example");
 }
 
+/// 网卡自己的地址不当假地址发：系统会以为是找本机的，那个网站就打不开。
+#[tokio::test]
+async fn the_cards_own_address_is_never_handed_out() {
+    let road = FakeRoad::new();
+    let build = |own: &[&str], kept| {
+        let checks =
+            Checks { own: own.iter().map(|ip| ip.parse().unwrap()).collect(), ..Checks::default() };
+        let spec = fake_spec("198.18.0.0/29", Some("fc00::/125"), false, "udp://10.7.0.1:53");
+        Resolver::build(spec, checks, road.clone(), test_hello(), kept)
+    };
+    let ip = |last| Ipv4Addr::new(198, 18, 0, last);
+    let r = build(&["198.18.0.1", "198.18.0.3", "fc00::1", "192.0.2.1"], None).unwrap();
+    let mut got = Vec::new();
+    for name in ["a.example", "b.example", "c.example", "d.example", "e.example"] {
+        got.push(ask_fake_v4(&r, name).await);
+    }
+    // 满了以后回收最久没用的，也轮不到网卡自己的。
+    assert_eq!(got, [ip(2), ip(4), ip(5), ip(6), ip(2)]);
+    assert_eq!(r.real_name(IpAddr::V4(ip(1))), Err(NameError::UnknownFake));
+    let asked = r.answer(&make_query_bytes("a.example", RecordType::AAAA)).await.unwrap();
+    let RData::AAAA(AAAA(v6)) = Message::from_bytes(&asked).unwrap().answers[0].data else {
+        panic!("该是 IPv6");
+    };
+    assert_eq!(v6, "fc00::2".parse::<Ipv6Addr>().unwrap());
+
+    // 后来才开网卡：地址正好发出去过，就收回来，那个域名换一个，别的不变。
+    let later = build(&["198.18.0.4"], Some(r.keep())).unwrap();
+    assert_eq!(later.real_name(IpAddr::V4(ip(4))), Err(NameError::UnknownFake));
+    assert_eq!(&*later.real_name(IpAddr::V4(ip(5))).unwrap(), "c.example");
+    assert_ne!(ask_fake_v4(&later, "b.example").await, ip(4));
+
+    // 一个能发的都不剩就说清楚。
+    let all: Vec<String> = (1..7).map(|last| ip(last).to_string()).collect();
+    let all: Vec<&str> = all.iter().map(|ip| &**ip).collect();
+    assert!(build(&all, None).is_err());
+}
+
 #[tokio::test]
 async fn fake_ip_except_and_only_these() {
     let road = FakeRoad::new();

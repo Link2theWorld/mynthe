@@ -16,7 +16,7 @@ use pool::Stream;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::{Answer, Ask, WebError, authority_header, needs_content_length};
+use crate::{Answer, Ask, WebError, needs_content_length};
 
 /// 单条流的初始接收窗口。
 const STREAM_WINDOW: u32 = 256 << 10;
@@ -160,7 +160,7 @@ fn build_request(ask: &Ask<'_>) -> Result<Request<()>, WebError> {
         .map_err(|_| WebError::Protocol("请求方法不对"))?;
     let uri = Uri::builder()
         .scheme(if ask.url.tls { "https" } else { "http" })
-        .authority(authority_header(ask.url))
+        .authority(ask.url.authority())
         .path_and_query(&*ask.url.path)
         .build()
         .map_err(|_| WebError::Url)?;

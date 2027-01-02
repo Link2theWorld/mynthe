@@ -1,7 +1,7 @@
 //! Clash `dns` 段落主入口与解析服务器地址规整。
 //!
 //! 管：`enable` 开关、双重 `ipv6` 判定、解析服务器地址规整与 `#去处`/`respect-rules`、
-//! 剔除不支持的 `quic://`/`dhcp://`/`h3` 并提示空项。
+//! 剔除不支持的写法并提示空项。
 //! 不管：`nameserver-policy`/`fallback`/`fake-ip`/`hosts` 细节（见 `dns_policy.rs`）。
 
 use std::collections::{HashMap, HashSet};
@@ -47,7 +47,7 @@ pub(crate) fn parse_dns_and_hosts(
         notes.push(dns_note(
             "prefer-h3",
             Level::Ignored,
-            "暂不支持 HTTP/3 域名解析，已忽略 prefer-h3",
+            "prefer-h3 只是优先用 HTTP/3，已忽略，照样用 HTTP/2 去问；一定要用的话写成 h3://",
         ));
     }
 
@@ -179,6 +179,7 @@ fn parse_dns_server(
     let (addr_part, frag) = raw.split_once('#').map_or((raw, ""), |(a, b)| (a.trim(), b.trim()));
 
     let mut explicit_via: Option<Aim> = None;
+    let mut http3 = false;
     if !frag.is_empty() {
         for piece in frag.split('&') {
             let p = piece.trim();
@@ -188,14 +189,7 @@ fn parse_dns_server(
             if let Some((k, v)) = p.split_once('=') {
                 let kl = k.trim().to_ascii_lowercase();
                 let vl = v.trim().to_ascii_lowercase();
-                if kl == "h3" && matches!(vl.as_str(), "true" | "1") {
-                    notes.push(dns_note(
-                        section,
-                        Level::Dropped,
-                        "暂不支持 HTTP/3（h3）解析服务器，已跳过",
-                    ));
-                    return None;
-                }
+                http3 |= kl == "h3" && matches!(vl.as_str(), "true" | "1");
                 if kl == "skip-cert-verify" && matches!(vl.as_str(), "true" | "1") {
                     notes.push(dns_note(section, Level::Changed, RESOLVER_CERTIFICATE));
                 }
@@ -215,16 +209,8 @@ fn parse_dns_server(
     if matches!(&*lower, "system" | "system://") || lower.starts_with("dhcp://") {
         return Some(("system".into(), via));
     }
-    if lower.starts_with("quic://")
-        || lower.starts_with("h3://")
-        || lower.starts_with("rcode://")
-        || lower.contains("h3=true")
-    {
-        notes.push(dns_note(
-            section,
-            Level::Dropped,
-            "暂不支持 quic/h3/rcode 类型的解析服务器，已跳过",
-        ));
+    if lower.starts_with("rcode://") {
+        notes.push(dns_note(section, Level::Dropped, "暂不支持 rcode 类型的解析服务器，已跳过"));
         return None;
     }
 
@@ -237,7 +223,11 @@ fn parse_dns_server(
         notes.push(dns_note(section, Level::Dropped, why));
         return None;
     };
-    Some((normalized, via))
+    let address = match normalized.strip_prefix("https://").filter(|_| http3) {
+        Some(rest) => format!("h3://{rest}"),
+        None => normalized,
+    };
+    Some((address, via))
 }
 
 fn normalize_dns_url(addr: &str, require_ip: bool) -> Option<String> {
@@ -250,15 +240,15 @@ fn normalize_dns_url(addr: &str, require_ip: bool) -> Option<String> {
                 let port = p.unwrap_or(53);
                 Some(format!("{scheme}://{host_str}:{port}"))
             }
-            "tls" => {
+            "tls" | "quic" => {
                 let (h, p) = split_host_port(rest)?;
                 let host_str = check_dns_host(h, require_ip)?;
                 match p {
-                    Some(port) => Some(format!("tls://{host_str}:{port}")),
-                    None => Some(format!("tls://{host_str}")),
+                    Some(port) => Some(format!("{scheme}://{host_str}:{port}")),
+                    None => Some(format!("{scheme}://{host_str}")),
                 }
             }
-            "https" => {
+            "https" | "h3" => {
                 let (authority, path) = match rest.find('/') {
                     Some(idx) => rest.split_at_checked(idx)?,
                     None => (rest, "/dns-query"),
@@ -266,7 +256,7 @@ fn normalize_dns_url(addr: &str, require_ip: bool) -> Option<String> {
                 let (h, p) = split_host_port(authority)?;
                 let host_str = check_dns_host(h, require_ip)?;
                 let port_part = p.map_or(String::new(), |n| format!(":{n}"));
-                Some(format!("https://{host_str}{port_part}{path}"))
+                Some(format!("{scheme}://{host_str}{port_part}{path}"))
             }
             _ => None,
         }

@@ -78,6 +78,23 @@ fn sample_14_dns_full_fakeip_doubt() {
     assert!(names.server.iter().any(|s| &*s.address == "system"));
 }
 
+/// fallback 一台都用不了，清空后 doubt 为 None 且记清空说明。
+#[test]
+fn a_fallback_with_nothing_usable_is_dropped() {
+    let text = "proxies: [{name: a, type: ss, server: 192.0.2.1, port: 1, \
+                cipher: aes-128-gcm, password: a}]\n\
+                dns: {enable: true, nameserver: [192.0.2.1], \
+                fallback: ['rcode://refused', 'ftp://a.example/x']}\n";
+    let imp = import_ok(text.as_bytes());
+    assert!(imp.draft.names.doubt.is_none());
+    assert!(has_note(&imp.notes, Level::Dropped, "rcode"));
+    assert!(has_note(&imp.notes, Level::Dropped, "已经没有可用服务器"));
+}
+
+fn address<'a>(names: &'a model::Names<Aim>, name: &str) -> &'a str {
+    &names.server.iter().find(|s| *s.name == *name).unwrap().address
+}
+
 #[test]
 fn sample_15_dns_respect_rules_and_drops() {
     let imp = import_ok(include_bytes!("../samples/15_dns_respect_rules_and_drops.yaml"));
@@ -85,18 +102,24 @@ fn sample_15_dns_respect_rules_and_drops() {
     // 仅顶层 ipv6 为真、dns.ipv6 为假，必须为假。
     assert!(!names.ipv6);
     assert_eq!(names.first.len(), 1);
-    assert_eq!(names.ask.len(), 1);
+    assert_eq!(names.ask.len(), 3);
+    let asked: Vec<_> = names.ask.iter().map(|n| address(names, n)).collect();
+    let want = [
+        "https://ok.dns.example/dns-query",
+        "quic://q.dns.example:853",
+        "h3://h3.dns.example/dns-query",
+    ];
+    assert_eq!(asked, want);
     // respect-rules 为真，没写 `#` 的 nameserver 走 MATCH 的“出口组”。
     let ask_srv = names.server.iter().find(|s| s.name == names.ask[0]).unwrap();
     assert_eq!(ask_srv.via, Aim::Group("出口组".into()));
-    // fallback 全部是 quic / h3，清空后 doubt 为 None 且记清空说明。
-    assert!(names.doubt.is_none());
+    let doubt = names.doubt.as_ref().unwrap();
+    let asked: Vec<_> = doubt.ask.iter().map(|n| address(names, n)).collect();
+    assert_eq!(asked, ["quic://only-quic.example", "h3://bad-h3.example/dns-query"]);
     // 路由器发下来的那几台，就是系统正在用的。
     let direct = names.server.iter().find(|s| s.name == names.for_direct[0]).unwrap();
     assert_eq!(&*direct.address, "system");
     assert!(has_note(&imp.notes, Level::Ignored, "prefer-h3"));
-    assert!(has_note(&imp.notes, Level::Dropped, "quic/h3"));
-    assert!(has_note(&imp.notes, Level::Dropped, "已经没有可用服务器"));
     assert!(has_note(&imp.notes, Level::Dropped, "default-nameserver"));
 }
 

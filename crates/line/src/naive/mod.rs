@@ -1,12 +1,13 @@
-//! Naive 线路：很多条连接合在一条 HTTP/2 连接里，每条是一个 `CONNECT` 请求。
+//! Naive 线路：很多条连接合在一条 HTTP/2 或 HTTP/3 连接里，每条是一个 `CONNECT` 请求。
 //!
-//! 管：握手后的 HTTP/2 连接、请求头、开头几块内容的填充。
+//! 管：握手后的 HTTP/2 连接和走 QUIC 时的流、请求头、开头几块内容的填充。
 //! 不管：浏览器握手（在 `hello`）、数据报（这个协议没有）。
 //!
 //! 照 NaiveProxy 的说明写，拿不准的地方看了它的源码（BSD-3-Clause），没有照抄。
 
 mod head;
 pub mod padding;
+mod quic;
 mod stream;
 
 #[cfg(test)]
@@ -22,11 +23,14 @@ use hello::browser::{Alpn, Want};
 use hello::template::hex;
 use model::{Dest, Host, Secret};
 use serde::Deserialize;
+use three::Client;
 
 use self::head::Card;
 use self::stream::{Agreed, NaiveStream};
 use crate::h2pool::{Connector, Pool, Timing};
+use crate::hy2::pace::Rate;
 use crate::pulse::Pulse;
+use crate::quic::{Keeper, Setup, connect};
 use crate::shell::Below;
 use crate::{BoxFuture, BuildError, Kind, Line, LineError, Parts, Stream};
 
@@ -40,6 +44,9 @@ struct Settings {
     sni: Box<str>,
     /// 写了就只认指纹是它的那一张证书，自己签的也行。
     pin_sha256: Option<Box<str>>,
+    /// 走 QUIC（HTTP/3），不走 TCP。服务器也要开着才行。
+    #[serde(default)]
+    quic: bool,
 }
 
 fn build(parts: Parts) -> Result<Arc<dyn Line>, BuildError> {
@@ -58,6 +65,19 @@ fn make(parts: Parts, timing: Timing) -> Result<Naive, BuildError> {
         found => found.flatten(),
     };
     let (server, sni, dial, hello) = (parts.server, settings.sni, parts.dial, parts.hello);
+    if settings.quic {
+        let trust = hello.trust().map_err(|_| BuildError::Crypto)?;
+        let (cover, hop) = (None, None);
+        let setup = Arc::new(Setup { server, dial, trust, sni, cover, hop, pin });
+        let connect = move || {
+            let setup = setup.clone();
+            let ready = async |_: &Client| Ok(false);
+            let work = async move { connect(&setup, Rate::default(), ready).await };
+            Box::pin(work) as BoxFuture<'_, _>
+        };
+        let road = Road::Quic(Keeper::new(Box::new(connect)));
+        return Ok(Naive { card, agreed: Arc::default(), road });
+    }
     let connector: Connector = Arc::new(move || {
         let (server, sni, dial, hello) = (server.clone(), sni.clone(), dial.clone(), hello.clone());
         Box::pin(async move {
@@ -72,29 +92,60 @@ fn make(parts: Parts, timing: Timing) -> Result<Naive, BuildError> {
             Ok((Box::new(tls) as Stream, pulse))
         })
     });
-    Ok(Naive { card, agreed: Arc::default(), pool: Pool::new(connector, timing) })
+    Ok(Naive { card, agreed: Arc::default(), road: Road::Tcp(Pool::new(connector, timing)) })
 }
 
 struct Naive {
     card: Card,
     agreed: Arc<Agreed>,
-    pool: Arc<Pool>,
+    road: Road,
+}
+
+#[cfg(test)]
+impl Naive {
+    fn pool(&self) -> &Arc<Pool> {
+        match &self.road {
+            Road::Tcp(pool) => pool,
+            Road::Quic(_) => panic!("走 QUIC 的没有这个"),
+        }
+    }
+}
+
+enum Road {
+    Tcp(Arc<Pool>),
+    Quic(Arc<Keeper>),
 }
 
 impl Line for Naive {
     fn open<'a>(&'a self, dest: &'a Dest) -> BoxFuture<'a, Result<Stream, LineError>> {
         Box::pin(async move {
-            let opened = self.pool.open(false, || self.card.connect(dest)).await?;
-            Ok(Box::new(NaiveStream::new(opened, self.agreed.clone())) as Stream)
+            let agreed = self.agreed.clone();
+            Ok(match &self.road {
+                Road::Tcp(pool) => {
+                    let opened = pool.open(false, || self.card.connect(dest)).await?;
+                    Box::new(NaiveStream::new(opened, agreed)) as Stream
+                }
+                Road::Quic(keeper) => {
+                    Box::new(quic::open(keeper, &self.card, dest, agreed).await?) as Stream
+                }
+            })
         })
     }
 
     fn moved(&self) -> bool {
-        self.pool.leave();
-        false
+        match &self.road {
+            Road::Tcp(pool) => {
+                pool.leave();
+                false
+            }
+            Road::Quic(keeper) => keeper.moved(),
+        }
     }
 
     fn close(&self) {
-        self.pool.close();
+        match &self.road {
+            Road::Tcp(pool) => pool.close(),
+            Road::Quic(keeper) => keeper.close(),
+        }
     }
 }

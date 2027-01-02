@@ -59,7 +59,8 @@ impl<T> Default for Names<T> {
 pub struct NameServer<T> {
     /// 上面几项用它来指。
     pub name: Box<str>,
-    /// `udp://1.1.1.1:53`、`tcp://…`、`tls://主机[:853]`、`https://主机/dns-query`，
+    /// `udp://1.1.1.1:53`、`tcp://…`、`tls://主机[:853]`、`https://主机/dns-query`、
+    /// `h3://主机/dns-query`（HTTP/3）、`quic://主机[:853]`，
     /// 或者 `system`，问系统正在用的那几台。
     pub address: Box<str>,
     /// 走哪条路去问。必须写明，没有默认。

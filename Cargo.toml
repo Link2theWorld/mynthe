@@ -29,6 +29,7 @@ route = { path = "crates/route" }
 names = { path = "crates/names" }
 import = { path = "crates/import" }
 web = { path = "crates/web" }
+three = { path = "crates/three" }
 stack = { path = "crates/stack" }
 system = { path = "crates/system" }
 control = { path = "crates/control" }

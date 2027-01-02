@@ -51,12 +51,15 @@ pub(crate) struct Pool {
     by_name: HashMap<Arc<str>, u16>,
     head: u16,
     tail: u16,
+    /// 不能发的那几个。它们的槽位空着，名字是空的，也不排队。
+    own: Vec<u16>,
 }
 
 impl FakeSet {
     pub(crate) fn build(
         spec: &Fake,
         except: Option<NameCheck>,
+        own: &[IpAddr],
         kept: Option<Kept>,
     ) -> Result<Self, NamesError> {
         let bad = |why| NamesError { at: 0, why };
@@ -84,11 +87,12 @@ impl FakeSet {
             Some(k) => (k.v4, k.v6),
             None => (None, None),
         };
-        let v4 = reuse_or_new(kept_v4, v4_net, v4_cap);
-        let v6 = v6_net.and_then(|net| {
-            let cap = usable_count(net)?;
-            Some(reuse_or_new(kept_v6, net, cap))
-        });
+        let full = || bad("假地址段里除了网卡自己的地址，没有别的可用");
+        let v4 = reuse_or_new(kept_v4, v4_net, v4_cap, own).ok_or_else(full)?;
+        let v6 = match v6_net.and_then(|net| Some((net, usable_count(net)?))) {
+            Some((net, cap)) => Some(reuse_or_new(kept_v6, net, cap, own).ok_or_else(full)?),
+            None => None,
+        };
         Ok(Self { v4_net, v4, v6_net, v6, except, only_these: spec.only_these })
     }
 
@@ -150,6 +154,12 @@ impl FakeSet {
         }
     }
 
+    pub(crate) fn avoid(&self, own: &[IpAddr]) {
+        for pool in [Some(&self.v4), self.v6.as_ref()].into_iter().flatten() {
+            lock_pool(pool).avoid(own);
+        }
+    }
+
     pub(crate) fn keep(&self) -> Kept {
         Kept { v4: Some(self.v4.clone()), v6: self.v6.clone(), asked: None }
     }
@@ -160,13 +170,17 @@ impl FakeSet {
     }
 }
 
-fn reuse_or_new(prev: Option<Arc<Mutex<Pool>>>, net: Net, cap: u16) -> Arc<Mutex<Pool>> {
-    if let Some(pool) = prev
-        && lock_pool(&pool).net == net
-    {
-        return pool;
-    }
-    Arc::new(Mutex::new(Pool::new(net, cap)))
+/// 段没变就接着用原来的。除了 `own` 一个都不剩时是空的。
+fn reuse_or_new(
+    prev: Option<Arc<Mutex<Pool>>>,
+    net: Net,
+    cap: u16,
+    own: &[IpAddr],
+) -> Option<Arc<Mutex<Pool>>> {
+    let pool = prev.filter(|pool| lock_pool(pool).net == net);
+    let pool = pool.unwrap_or_else(|| Arc::new(Mutex::new(Pool::new(net, cap))));
+    let some = lock_pool(&pool).avoid(own);
+    some.then_some(pool)
 }
 
 fn lock_pool(m: &Mutex<Pool>) -> MutexGuard<'_, Pool> {
@@ -196,7 +210,25 @@ fn usable_count(net: Net) -> Option<u16> {
 
 impl Pool {
     fn new(net: Net, cap: u16) -> Self {
-        Self { net, cap, slots: Vec::new(), by_name: HashMap::new(), head: NONE, tail: NONE }
+        let (slots, by_name, own) = (Vec::new(), HashMap::new(), Vec::new());
+        Self { net, cap, slots, by_name, head: NONE, tail: NONE, own }
+    }
+
+    /// 以后不发这几个，已经发出去的收回来。回还有没有别的可发。
+    fn avoid(&mut self, own: &[IpAddr]) -> bool {
+        let mut own: Vec<u16> = own.iter().filter_map(|ip| self.idx_of(*ip)).collect();
+        own.sort_unstable();
+        own.dedup();
+        for &idx in &own {
+            let Some(slot) = self.slots.get_mut(usize::from(idx)) else { continue };
+            let name = std::mem::take(&mut slot.name);
+            if !name.is_empty() {
+                self.by_name.remove(&name);
+                self.unlink(idx);
+            }
+        }
+        self.own = own;
+        self.own.len() < usize::from(self.cap)
     }
 
     fn ip_at(&self, idx: u16) -> IpAddr {
@@ -232,6 +264,11 @@ impl Pool {
             return self.ip_at(idx);
         }
         let name: Arc<str> = Arc::from(lower_name);
+        while self.slots.len() < usize::from(self.cap)
+            && self.own.iter().any(|&own| usize::from(own) == self.slots.len())
+        {
+            self.slots.push(Slot { name: Arc::default(), prev: NONE, next: NONE });
+        }
         if self.slots.len() < usize::from(self.cap) {
             let idx = u16::try_from(self.slots.len()).unwrap_or(0);
             self.slots.push(Slot { name: name.clone(), prev: NONE, next: NONE });
@@ -253,6 +290,9 @@ impl Pool {
     fn lookup(&mut self, ip: IpAddr) -> Option<Arc<str>> {
         let idx = self.idx_of(ip)?;
         let name = self.slots.get(usize::from(idx))?.name.clone();
+        if name.is_empty() {
+            return None;
+        }
         self.move_to_front(idx);
         Some(name)
     }
@@ -274,9 +314,13 @@ impl Pool {
     }
 
     fn move_to_front(&mut self, idx: u16) {
-        if self.head == idx {
-            return;
+        if self.head != idx {
+            self.unlink(idx);
+            self.push_front(idx);
         }
+    }
+
+    fn unlink(&mut self, idx: u16) {
         let Some((prev, next)) = self.slots.get(usize::from(idx)).map(|s| (s.prev, s.next)) else {
             return;
         };
@@ -294,7 +338,6 @@ impl Pool {
         } else {
             self.tail = prev;
         }
-        self.push_front(idx);
     }
 
     /// 估算本池实际占用内存（结构体、槽位数组、哈希表桶与每条 `Arc<str>` 堆块）。

@@ -14,7 +14,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 use crate::chunk::{ChunkDecoder, trim_ows};
-use crate::{Answer, Ask, WebError, authority_header, needs_content_length};
+use crate::{Answer, Ask, WebError, needs_content_length};
 
 /// 回应头最多允许多少项。
 const MAX_HEADERS: usize = 64;
@@ -117,7 +117,7 @@ fn build_request(ask: &Ask<'_>) -> Vec<u8> {
     out.push(b' ');
     out.extend_from_slice(ask.url.path.as_bytes());
     out.extend_from_slice(b" HTTP/1.1\r\nHost: ");
-    out.extend_from_slice(authority_header(ask.url).as_bytes());
+    out.extend_from_slice(ask.url.authority().as_bytes());
     out.extend_from_slice(b"\r\n");
     for (name, value) in ask.headers {
         if name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("content-length") {
