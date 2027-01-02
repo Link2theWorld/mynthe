@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mynthe", "description": "Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.", "url": "https://link2theworld.github.io/mynthe/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.1.1", "downloadUrl": "https://github.com/Link2theWorld/mynthe/releases", "license": "https://link2theworld.github.io/mintnc/", "inLanguage": "en", "sameAs": "https://github.com/Link2theWorld/mynthe", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mynthe", "description": "Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.", "url": "https://link2theworld.github.io/mynthe/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.1.2", "downloadUrl": "https://github.com/Link2theWorld/mynthe/releases", "license": "https://link2theworld.github.io/mintnc/", "inLanguage": "en", "sameAs": "https://github.com/Link2theWorld/mynthe", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
 </head>
 <body>
 <header class="wrap top">
@@ -54,7 +54,7 @@
   <p>Download the program for your system, then turn an existing configuration into a Mynthe plan and run it.</p>
   <div class="cmd"><pre tabindex="0"><code id="command">mynthe convert config.yaml plan
 mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done="Copied" hidden>Copy</button></div>
-  <p class="go"><a class="button" href="https://github.com/Link2theWorld/mynthe/releases/latest">Download Mynthe 0.1.1</a><a href="https://github.com/Link2theWorld/mynthe/blob/main/standalone/GUIDE.md">Read the setup guide</a></p>
+  <p class="go"><a class="button" href="https://github.com/Link2theWorld/mynthe/releases/latest">Download Mynthe 0.1.2</a><a href="https://github.com/Link2theWorld/mynthe/blob/main/standalone/GUIDE.md">Read the setup guide</a></p>
   </section>
 
   <section>
@@ -71,6 +71,8 @@ mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done=
       <tr><th scope="row">Trojan</th><td class="yes">Yes</td><td class="no">No</td></tr>
       <tr><th scope="row">WireGuard</th><td class="yes">Yes</td><td class="no">No</td></tr>
       <tr><th scope="row">2Simple</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">HTTP</th><td class="yes">Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">SOCKS5</th><td class="yes">Yes</td><td class="no">No</td></tr>
     </tbody>
   </table>
   <p>Programs on the same computer reach it through HTTP, SOCKS5 or a virtual network card. On Linux it also accepts transparent proxy traffic.</p>
@@ -90,12 +92,6 @@ mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done=
   <h2>Compared with Concord and mihomo</h2>
   <p>The charts include the results where Mynthe is not the lowest. Versions, hardware and the steps to repeat the test are in the repository. <a href="https://github.com/Link2theWorld/mynthe/tree/main/e2e">Repeat the test</a></p>
   <picture><source media="(prefers-color-scheme: dark)" srcset="compare-dark.svg"><img src="compare-light.svg" alt="Nine bar charts comparing Mynthe, Concord and mihomo, in that order. Memory at start (MB, VLESS): 11.7, 21.8, 47.1. Memory, 1,000 idle connections (MB, VLESS): 23.6, 38.4, 157. Peak memory, 8 downloads (MB, VLESS): 14.3, 26.1, 50.4. CPU, 8 downloads at once (CPU seconds, VLESS): 0.23, 0.50, 0.27. CPU, 8 downloads at once (CPU seconds, Hysteria 2): 8.8, 9.5, 10.5. CPU, 500 small requests (CPU seconds, VLESS): 0.24, 0.21, 0.43. Time, 8 downloads at once (seconds, VLESS): 1.85, 1.98, 1.84. Time to recover from a dead line (seconds, Hysteria 2): 2.5, 30.0, 30.0. Time, 5 MB upload, 3% packet loss (seconds, WireGuard): 2.6, 15.0, 80.7." loading="lazy" width="1200" height="1156"></picture>
-  </section>
-
-  <section>
-  <h2>What to know first</h2>
-  <p>Nobody outside the project has audited it.</p>
-  <p>TUIC, AnyTLS, SSR and Snell are not supported. Lines that use them are skipped and named, and the rest of the configuration still works.</p>
   </section>
 
   <section class="qa">

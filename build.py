@@ -4,7 +4,7 @@ import html, json, math, pathlib, sys
 
 BASE = "https://link2theworld.github.io/mynthe/"
 REPO = "https://github.com/Link2theWorld/mynthe"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 here = pathlib.Path(__file__).resolve().parent
 
 EN = dict(
@@ -24,7 +24,7 @@ EN = dict(
           "No rule covers {d}, so Mynthe refuses the connection. It does not fall back to a direct one."],
     speaks="What it speaks", th=["Protocol", "Connects out", "Accepts users"], yes="Yes", no="No",
     protos=[("VLESS with REALITY", 1, 1), ("Hysteria 2", 1, 1), ("NaiveProxy", 1, 1), ("Shadowsocks 2022", 1, 1),
-            ("Shadowsocks, older ciphers", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0)],
+            ("Shadowsocks, older ciphers", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
     speaks_p="Programs on the same computer reach it through HTTP, SOCKS5 or a virtual network card. On Linux it also accepts transparent proxy traffic.",
     jobs="Where it works",
     rows=[("In a desktop app", "The app starts Mynthe and controls it over a local socket. It is being built for Myntra."),
@@ -37,9 +37,6 @@ EN = dict(
     start="Start with a Clash configuration", start_p="Download the program for your system, then turn an existing configuration into a Mynthe plan and run it.",
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="Copy", done="Copied",
     get="Download Mynthe " + VERSION, more="Read the setup guide",
-    limits="What to know first",
-    limits_p=["Nobody outside the project has audited it.",
-              "TUIC, AnyTLS, SSR and Snell are not supported. Lines that use them are skipped and named, and the rest of the configuration still works."],
     faq="Questions",
     qa=[("Is Mynthe open source?", "The source is public, but the license is not an open source license. MINTNC-1.0 lets people and eligible companies use, change and sell it. It excludes the state bodies and companies listed in the license."),
         ("Does it contain code from mihomo, sing-box or Xray?", "No. It was written from public protocol documents and tested against the official programs."),
@@ -64,7 +61,7 @@ ZH = dict(
           "没有规则写到 {d}，Mynthe 拒绝这条连接，不会改成直接连。"],
     speaks="支持哪些协议", th=["协议", "连出去", "给别人连"], yes="支持", no="不支持",
     protos=[("VLESS（带 REALITY）", 1, 1), ("Hysteria 2", 1, 1), ("NaiveProxy", 1, 1), ("Shadowsocks 2022", 1, 1),
-            ("Shadowsocks 旧的加密方式", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0)],
+            ("Shadowsocks 旧的加密方式", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
     speaks_p="本机的软件可以走 HTTP、SOCKS5 或者虚拟网卡进来。Linux 上还能当透明代理。",
     jobs="用在哪里",
     rows=[("放在电脑软件里", "软件启动 Mynthe，用本机的通道控制它。它是为 Myntra 做的。"),
@@ -77,9 +74,6 @@ ZH = dict(
     start="从 Clash 配置开始", start_p="先下载你的系统用的程序，再把现有的配置转成 Mynthe 的计划，然后运行。",
     cmds=["mynthe convert config.yaml plan", "mynthe run plan/plan.toml"], copy="复制", done="已复制",
     get="下载 Mynthe " + VERSION, more="看使用说明",
-    limits="先知道这些",
-    limits_p=["还没有外面的人做过安全审计。",
-              "不支持 TUIC、AnyTLS、SSR 和 Snell。配置里有这些线路时会跳过，并告诉你是哪几条，其余的照常用。"],
     faq="常见问题",
     qa=[("Mynthe 是开源的吗？", "源码是公开的，但用的不是开源许可。MINTNC-1.0 允许个人和符合条件的公司使用、修改、出售，许可里列出的政府机构和公司不能用。"),
         ("里面有 mihomo、sing-box 或 Xray 的代码吗？", "没有。照公开的协议说明写成，再和官方程序对着测。"),
@@ -198,11 +192,6 @@ def page(t):
   </section>
 
 {measured}
-  <section>
-  <h2>{e(t["limits"])}</h2>
-{chr(10).join(f"  <p>{e(x)}</p>" for x in t["limits_p"])}
-  </section>
-
   <section class="qa">
   <h2>{e(t["faq"])}</h2>
 {chr(10).join(f"  <h3>{e(q)}</h3>{chr(10)}  <p>{e(a)}</p>" for q, a in t["qa"])}

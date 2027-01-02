@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mynthe", "description": "Mynthe 是用 Rust 写的网络代理核心，支持 VLESS REALITY、Hysteria 2、NaiveProxy、Shadowsocks 和 WireGuard，能读 Clash 配置，可以当客户端、服务器和软路由。没写规则的连接一律拒绝。", "url": "https://link2theworld.github.io/mynthe/zh/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.1.1", "downloadUrl": "https://github.com/Link2theWorld/mynthe/releases", "license": "https://link2theworld.github.io/mintnc/", "inLanguage": "zh-Hans", "sameAs": "https://github.com/Link2theWorld/mynthe", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Mynthe", "description": "Mynthe 是用 Rust 写的网络代理核心，支持 VLESS REALITY、Hysteria 2、NaiveProxy、Shadowsocks 和 WireGuard，能读 Clash 配置，可以当客户端、服务器和软路由。没写规则的连接一律拒绝。", "url": "https://link2theworld.github.io/mynthe/zh/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Linux, macOS, Windows", "softwareVersion": "0.1.2", "downloadUrl": "https://github.com/Link2theWorld/mynthe/releases", "license": "https://link2theworld.github.io/mintnc/", "inLanguage": "zh-Hans", "sameAs": "https://github.com/Link2theWorld/mynthe", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
 </head>
 <body>
 <header class="wrap top">
@@ -54,7 +54,7 @@
   <p>先下载你的系统用的程序，再把现有的配置转成 Mynthe 的计划，然后运行。</p>
   <div class="cmd"><pre tabindex="0"><code id="command">mynthe convert config.yaml plan
 mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done="已复制" hidden>复制</button></div>
-  <p class="go"><a class="button" href="https://github.com/Link2theWorld/mynthe/releases/latest">下载 Mynthe 0.1.1</a><a href="https://github.com/Link2theWorld/mynthe/blob/main/standalone/GUIDE_zh.md">看使用说明</a></p>
+  <p class="go"><a class="button" href="https://github.com/Link2theWorld/mynthe/releases/latest">下载 Mynthe 0.1.2</a><a href="https://github.com/Link2theWorld/mynthe/blob/main/standalone/GUIDE_zh.md">看使用说明</a></p>
   </section>
 
   <section>
@@ -71,6 +71,8 @@ mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done=
       <tr><th scope="row">Trojan</th><td class="yes">支持</td><td class="no">不支持</td></tr>
       <tr><th scope="row">WireGuard</th><td class="yes">支持</td><td class="no">不支持</td></tr>
       <tr><th scope="row">2Simple</th><td class="yes">支持</td><td class="no">不支持</td></tr>
+      <tr><th scope="row">HTTP</th><td class="yes">支持</td><td class="no">不支持</td></tr>
+      <tr><th scope="row">SOCKS5</th><td class="yes">支持</td><td class="no">不支持</td></tr>
     </tbody>
   </table>
   <p>本机的软件可以走 HTTP、SOCKS5 或者虚拟网卡进来。Linux 上还能当透明代理。</p>
@@ -90,12 +92,6 @@ mynthe run plan/plan.toml</code></pre><button id="copy" type="button" data-done=
   <h2>和 Concord、mihomo 对比</h2>
   <p>Mynthe 不是最低的项目也画在里面。版本、机器和重做一遍的步骤都在仓库里。 <a href="https://github.com/Link2theWorld/mynthe/tree/main/e2e">自己重做一遍</a></p>
   <picture><source media="(prefers-color-scheme: dark)" srcset="../compare-zh-dark.svg"><img src="../compare-zh-light.svg" alt="九格柱状图，依次是 Mynthe、Concord、mihomo。刚启动时的内存（兆，VLESS）：11.7、21.8、47.1。一千条空闲连接的内存（兆，VLESS）：23.6、38.4、157。八个同时下载的最高内存（兆，VLESS）：14.3、26.1、50.4。八个同时下载的处理器（处理器用时，秒，VLESS）：0.23、0.50、0.27。八个同时下载的处理器（处理器用时，秒，Hysteria 2）：8.8、9.5、10.5。五百个小请求的处理器（处理器用时，秒，VLESS）：0.24、0.21、0.43。八个同时下载的用时（秒，VLESS）：1.85、1.98、1.84。线路忽然断了，多久恢复（秒，Hysteria 2）：2.5、30.0、30.0。丢包 3% 时上传 5 兆的用时（秒，WireGuard）：2.6、15.0、80.7。" loading="lazy" width="1200" height="1156"></picture>
-  </section>
-
-  <section>
-  <h2>先知道这些</h2>
-  <p>还没有外面的人做过安全审计。</p>
-  <p>不支持 TUIC、AnyTLS、SSR 和 Snell。配置里有这些线路时会跳过，并告诉你是哪几条，其余的照常用。</p>
   </section>
 
   <section class="qa">
