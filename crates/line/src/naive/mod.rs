@@ -50,7 +50,8 @@ struct Settings {
 }
 
 fn build(parts: Parts) -> Result<Arc<dyn Line>, BuildError> {
-    Ok(Arc::new(make(parts, Timing::default())?))
+    let timing = Timing::on(&*parts.dial);
+    Ok(Arc::new(make(parts, timing)?))
 }
 
 fn make(parts: Parts, timing: Timing) -> Result<Naive, BuildError> {

@@ -186,7 +186,16 @@ impl Book {
 
 impl Rules {
     pub fn build(rules: Vec<Rule<To>>, book: &Book) -> Result<Self, RouteError> {
-        compile_rules(rules, &book.geo, &book.sets, true)
+        Self::build_slowly(rules, book, || ())
+    }
+
+    /// 同 `build`。每编一万多条叫一声 `breathe`：规则编一条放掉一条，好把内存早点还给系统。
+    pub fn build_slowly(
+        rules: Vec<Rule<To>>,
+        book: &Book,
+        breathe: fn(),
+    ) -> Result<Self, RouteError> {
+        compile_rules(rules, &book.geo, &book.sets, true, breathe)
     }
 
     pub fn is_empty(&self) -> bool {

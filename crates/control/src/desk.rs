@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use hello::Hello;
-use model::{Aim, Draft, FORMAT, PlanError, WebSpec};
+use model::{Aim, Doors, Draft, FORMAT, PlanError, WebSpec};
 use run::{Engine, Phone, StartError, Swap};
 use tokio::sync::{Mutex as Turn, broadcast};
 
@@ -230,7 +230,25 @@ impl Desk {
 
     /// 换上新计划。计划里写明选了谁的听计划的；没写的，用以前亲手选过的。
     /// 网页接口地址变了时先开新口子再切计划，开不了就整份失败、旧的原样。
-    pub async fn apply(self: &Arc<Self>, mut draft: Draft) -> Result<(), DeskError> {
+    pub async fn apply(self: &Arc<Self>, draft: Draft) -> Result<(), DeskError> {
+        self.put(draft, false).await
+    }
+
+    /// 装好，但是关着：不开口子，也不自己联网。
+    pub async fn lay(self: &Arc<Self>, draft: Draft) -> Result<(), DeskError> {
+        self.put(draft, true).await
+    }
+
+    /// 计划不变，只把口子开起来。一个都没有的是关着，也不再自己联网。
+    pub async fn open_doors(&self, doors: Option<Doors>) -> Result<(), DeskError> {
+        let _turn = self.turn.lock().await;
+        let resting = doors.is_none();
+        let mut doors = doors.unwrap_or_default();
+        doors.check(self.engine.has_names())?;
+        Ok(self.engine.open(doors, resting).await?)
+    }
+
+    async fn put(self: &Arc<Self>, mut draft: Draft, resting: bool) -> Result<(), DeskError> {
         let _turn = self.turn.lock().await;
         for group in draft.group.iter_mut().filter(|g| g.how.takes_pick() && g.picked.is_none()) {
             group.picked = self.picks().get(&group.name).cloned();
@@ -261,7 +279,10 @@ impl Desk {
         });
         let fresh = fresh.transpose().map_err(DeskError::Web)?;
 
-        self.engine.apply(plan).await?;
+        match resting {
+            true => self.engine.lay(plan).await?,
+            false => self.engine.apply(plan).await?,
+        }
         // 从这里开始不会再失败。
         if next_web.is_some() {
             self.engine.show_programs();

@@ -27,6 +27,7 @@ use crate::moves::{Ways, failure_kind};
 use crate::overhear;
 use crate::ping::Pings;
 use crate::relay::relay;
+use crate::room::Room;
 use crate::setup::{Now, Setup, Tools};
 use crate::udp;
 
@@ -38,7 +39,7 @@ pub(crate) const TRIES: usize = 3;
 const NEXT_ADDRESS: Duration = Duration::from_millis(250);
 /// 最多试几个地址。
 const ADDRESSES: usize = 6;
-const MB: usize = 1 << 20;
+pub(crate) const MB: usize = 1 << 20;
 /// 同时测几条线路。
 const PROBES: usize = 16;
 
@@ -74,6 +75,9 @@ pub(crate) struct Hub {
     pub ways: watch::Sender<Ways>,
     /// 取回来的名单只许写进这个文件夹。空的是不管。
     pub inside: Mutex<Option<PathBuf>>,
+    room: Room,
+    /// 装好了但是关着：不自己联网，定时测速、更新名单都不做。
+    pub resting: AtomicBool,
     /// 核心停掉或丢掉时变真，让所有挂着的定时任务马上退出。
     pub stop: watch::Sender<bool>,
 }
@@ -114,6 +118,8 @@ impl Hub {
             planned,
             ways,
             inside: Mutex::default(),
+            room: Room::default(),
+            resting: AtomicBool::new(false),
             stop,
         };
         (hub, waiting)
@@ -127,7 +133,14 @@ impl Hub {
     pub fn enter(&self) -> Option<Guest> {
         let limits = &self.now.get()?.limits;
         let guest = self.flows.enter(limits.connections)?;
-        (pool::lent() <= limits.buffers_mb * MB).then_some(guest)
+        let fits = pool::lent() <= limits.buffers_mb * MB;
+        (fits && (self.exit.phone.is_none() || self.room.has_some(self))).then_some(guest)
+    }
+
+    /// 手机上内存最多用多少字节，到了就不收新的连接。
+    #[cfg(test)]
+    pub fn keep_under(&self, most: usize) {
+        self.room.keep_under(most);
     }
 
     /// 本机程序要连一个目标：定去向、开线路、回话、转发到完。

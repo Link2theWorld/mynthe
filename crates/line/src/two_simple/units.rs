@@ -135,7 +135,7 @@ fn headers_and_token_match_chrome_and_original() {
 
 #[test]
 fn initial_h2_preface_matches_chrome() {
-    let start = initial_hello();
+    let start = initial_hello(CONN_WINDOW);
     let mut want = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x18\x04\x00\x00\x00\x00\x00".to_vec();
     for (id, value) in [(1u16, 65_536u32), (2, 0), (4, STREAM_WINDOW), (6, 262_144)] {
         want.extend(id.to_be_bytes());
@@ -335,12 +335,12 @@ fn rhythm_and_shaper_emit_custom_frames() {
     assert!(!rhythms().is_empty());
     assert!(parse_rhythms(&[1, 0, 1]).is_none());
 
-    let shaper = Shaper::new(initial_hello());
+    let shaper = Shaper::new(initial_hello(CONN_WINDOW));
     shaper.frame(0, vec![0, 0, 4, 1, 4, 0, 0, 0, 1, 0x82, 0x87, 0x84, 0x83]);
     let waker = Waker::noop();
     let (recs, _) = shaper.take(Instant::now(), waker);
     assert!(recs.len() >= 2);
-    assert_eq!(recs[0], initial_hello());
+    assert_eq!(recs[0], initial_hello(CONN_WINDOW));
     // 第一拍里带 0xfb 请回应帧或 0xfa 填充帧。
     let has_custom = recs[1..]
         .iter()

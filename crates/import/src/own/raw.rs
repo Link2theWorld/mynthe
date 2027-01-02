@@ -1,6 +1,6 @@
-//! 整份配置用的原始形态转换、`LineFace`/`GroupFace`/`RuleFace` 辅助与组手选解析。
+//! 整份配置用的原始形态转换、`LineFace`/`GroupFace` 辅助与组手选解析。
 //!
-//! 管：`Val` 转 `serde_json`、`LineDraft` 兜底原始定义、通配符转正则、规则快速拆段与面表累积、
+//! 管：`Val` 转 `serde_json`、`LineDraft` 兜底原始定义、通配符转正则、规则快速拆段、
 //! `GroupFace` 字段提取以及 `given.picks` 安全解析。
 //! 不管：端口/嗅探/网页接口（见 `doors.rs`）、虚拟网卡（见 `tun.rs`）和线路名单（见 `source.rs`）。
 
@@ -11,7 +11,7 @@ use model::{Aim, Group, How, LineDraft};
 use serde_json::{Map, Number, Value};
 
 use crate::book::LineBook;
-use crate::own::{GroupFace, LineFace, RuleFace};
+use crate::own::{GroupFace, LineFace};
 use crate::text::clean_name;
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
@@ -102,29 +102,9 @@ pub(crate) fn assign_group_picks(
 const TELLABLE: [&str; 6] =
     ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "PROCESS-NAME"];
 
-/// 一条一条收规则原来的样子。
-#[derive(Default)]
-pub(crate) struct RuleFaceList(Vec<RuleFace>);
-
-impl RuleFaceList {
-    pub(crate) fn may_join(kind: &str) -> bool {
-        TELLABLE.contains(&kind)
-    }
-
-    /// `joined`：和前面那条合在一起了。
-    pub(crate) fn push(&mut self, (kind, payload, target): (&str, &str, &str), joined: bool) {
-        let at = self.0.last().map_or(0, |last| last.at + u32::from(!joined));
-        self.0.push(RuleFace {
-            at,
-            kind: kind.into(),
-            payload: payload.into(),
-            target: target.into(),
-        });
-    }
-
-    pub(crate) fn finish(self) -> Vec<RuleFace> {
-        self.0
-    }
+/// 这一种合在一起以后，还分得出对上的是哪一条。
+pub(crate) fn may_join(kind: &str) -> bool {
+    TELLABLE.contains(&kind)
 }
 
 /// 不含括号的普通规则用栈上数组拆段，免去二十万次 `Vec` 堆分配。
@@ -260,7 +240,8 @@ pub(crate) fn wildcard_to_regex(pattern: &str) -> String {
 }
 
 /// 从 `LineBook` 里整理出给界面看的 `LineFace` 列表，次序与配置一致。
-pub(crate) fn build_line_faces(book: &LineBook) -> Vec<LineFace> {
+/// 原样是拿走的，不另留一份。
+pub(crate) fn build_line_faces(book: &mut LineBook) -> Vec<LineFace> {
     let need_fallback = book.entries.iter().any(|e| e.raw.is_none());
     let by_name: HashMap<&str, &LineDraft> = if need_fallback {
         book.lines.iter().map(|l| (&*l.name, l)).collect()
@@ -269,9 +250,9 @@ pub(crate) fn build_line_faces(book: &LineBook) -> Vec<LineFace> {
     };
 
     let mut out = Vec::with_capacity(book.entries.len());
-    for entry in &book.entries {
-        let raw = match &entry.raw {
-            Some(map) => (**map).clone(),
+    for entry in &mut book.entries {
+        let raw = match entry.raw.take() {
+            Some(map) => *map,
             None => by_name.get(&*entry.canonical).map(|l| draft_to_raw(l)).unwrap_or_default(),
         };
         out.push(LineFace {

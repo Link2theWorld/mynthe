@@ -113,7 +113,10 @@ pub(crate) fn stack(packets: Arc<dyn Packets>, spec: &TunSpec, hub: &Hub) -> (St
     let connections =
         hub.now.get().map_or(model::Limits::default().connections, |s| s.limits.connections);
     let own = spec.address.iter().map(|a| a.ip).collect();
-    Stack::start(Shape { own, mtu: spec.mtu, accept: true, connections }, packets)
+    Stack::start(
+        Shape { own, mtu: spec.mtu, accept: true, connections, sparing: hub.tools.dial.sparing() },
+        packets,
+    )
 }
 
 /// 收包的停了就说一声，是出了意外才停的也一样。

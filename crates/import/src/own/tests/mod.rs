@@ -17,12 +17,13 @@ pub(super) fn given() -> Given {
         parts: BTreeMap::new(),
         picks: BTreeMap::new(),
         fits: None,
+        breathe: None,
     }
 }
 
 /// 规则原来的样子一共指到了几条。
 pub(super) fn faced(own: &Own) -> usize {
-    own.rules.last().map_or(0, |last| last.at as usize + 1)
+    own.rules.iter().last().map_or(0, |last| last.at + 1)
 }
 
 pub(super) fn read_ok(yaml: &str) -> Own {

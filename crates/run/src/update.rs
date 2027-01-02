@@ -300,7 +300,7 @@ pub(crate) async fn keep_updating(hub: Weak<Hub>) {
     loop {
         let Some(strong) = hub.upgrade() else { return };
         let changed = strong.planned.clone();
-        if let Some(setup) = strong.now.get().filter(|_| !strong.exit.is_down()) {
+        if let Some(setup) = strong.now.get().filter(|_| strong.may_call_out()) {
             let mut work = JoinSet::new();
             for set in &setup.sets {
                 let Some(from) = &set.update else { continue };

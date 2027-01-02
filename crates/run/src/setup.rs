@@ -122,7 +122,7 @@ impl Setup {
     pub fn new(plan: Plan, before: Option<&Self>, tools: &Tools) -> Result<Self, SetupError> {
         let Plan {
             send,
-            limits,
+            mut limits,
             geo,
             names,
             rules,
@@ -135,8 +135,11 @@ impl Setup {
             tun,
             ..
         } = plan;
+        if tools.dial.sparing() {
+            crate::room::squeeze(&mut limits);
+        }
         let book = Book::open(&geo, &sets, before.map(|b| &b.book))?;
-        let rules = Rules::build(rules, &book)?;
+        let rules = Rules::build_slowly(rules, &book, system::tidy)?;
         let inside = mesh.as_ref().map(|m| Inside::new(m, &names));
         let resolver = if names.server.is_empty() {
             None

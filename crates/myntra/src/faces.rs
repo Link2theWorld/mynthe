@@ -1,12 +1,11 @@
 //! 名字对照：界面说的是配置里原来的名字，核心里用的是整理过的。
 //!
 //! 管：两边互相找，还有每条规则原来的样子（界面要照原样显示）。
-//! 规则可能有几十万条，所以挤在一块连续的文字里放。
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 
-use import::own::{GroupFace, LineFace, Own, RuleFace, Source};
+use import::own::{GroupFace, LineFace, Own, RuleFace, RuleFaces, Source};
 use model::Aim;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -57,7 +56,7 @@ impl Faces {
             aims.entry(name.clone()).or_insert(aim);
             lines.push(Line { name, source, raw });
         }
-        let rules = Rules::pack(&std::mem::take(&mut own.rules));
+        let rules = Rules(std::mem::take(&mut own.rules));
         let sources = std::mem::take(&mut own.sources);
         Self { lines, groups, sources, rules, aims, line_at, group_at }
     }
@@ -108,16 +107,9 @@ pub struct RuleView<'a> {
     pub target: &'a str,
 }
 
-/// 挤在一起的规则。种类和去处来来回回就那几个，只存一份。
+/// 全部规则原来的样子，种类换成界面上的叫法。
 #[derive(Default)]
-pub struct Rules {
-    words: Vec<Box<str>>,
-    text: Box<str>,
-    /// 种类、去处在 `words` 里的第几个，内容到 `text` 的哪里为止。
-    rows: Box<[(u16, u16, u32)]>,
-    /// 核心里的每一条是从原来的第几条开始的。几条同样的合成一条时，它们挨在一起。
-    starts: Box<[u32]>,
-}
+pub struct Rules(RuleFaces);
 
 /// 一条连接拿来对规则的几样东西。
 pub struct Clue<'a> {
@@ -166,48 +158,21 @@ fn within(ip: IpAddr, base: IpAddr, bits: u32) -> bool {
 }
 
 impl Rules {
-    fn pack(rules: &[RuleFace]) -> Self {
-        let mut at = HashMap::new();
-        let mut words: Vec<Box<str>> = Vec::new();
-        let mut word = |text: &str| {
-            *at.entry(text.to_owned()).or_insert_with(|| {
-                words.push(text.into());
-                u16::try_from(words.len() - 1).unwrap_or(u16::MAX)
-            })
-        };
-        let mut text = String::new();
-        let mut rows = Vec::with_capacity(rules.len());
-        let mut starts = Vec::new();
-        for RuleFace { at, kind, payload, target } in rules {
-            if usize::try_from(*at).is_ok_and(|at| at >= starts.len()) {
-                starts.push(u32::try_from(rows.len()).unwrap_or(u32::MAX));
-            }
-            text.push_str(payload);
-            let end = u32::try_from(text.len()).unwrap_or(u32::MAX);
-            rows.push((word(shown(kind)), word(target), end));
-        }
-        Self { words, text: text.into(), rows: rows.into(), starts: starts.into() }
-    }
-
     pub fn get(&self, at: usize) -> Option<RuleView<'_>> {
-        let (kind, target, end) = *self.rows.get(at)?;
-        let start = at.checked_sub(1).and_then(|b| self.rows.get(b)).map_or(0, |row| row.2);
-        let word = |at: u16| self.words.get(usize::from(at)).map_or("", |w| &**w);
-        let payload = self.text.get(start as usize..end as usize).unwrap_or_default();
-        Some(RuleView { at, kind: word(kind), payload, target: word(target) })
+        let RuleFace { kind, payload, target, .. } = self.0.get(at)?;
+        Some(RuleView { at, kind: shown(kind), payload, target })
     }
 
     /// 核心说是它的第几条对上的，原来是哪一条。认不出就说是合在一起的第一条。
     pub fn hit(&self, rule: u32, clue: &Clue<'_>) -> Option<RuleView<'_>> {
-        let rule = usize::try_from(rule).ok()?;
-        let from = *self.starts.get(rule)? as usize;
-        let to = self.starts.get(rule + 1).map_or(self.rows.len(), |to| *to as usize);
-        let fits = |r: &RuleView<'_>| to - from == 1 || clue.fits(*r);
-        (from..to).filter_map(|at| self.get(at)).find(fits).or_else(|| self.get(from))
+        let mut rows = self.0.rows_of(usize::try_from(rule).ok()?)?;
+        let (first, alone) = (rows.start, rows.len() == 1);
+        let fits = |r: &RuleView<'_>| alone || clue.fits(*r);
+        rows.find_map(|at| self.get(at).filter(fits)).or_else(|| self.get(first))
     }
 
     pub fn iter(&self) -> impl Iterator<Item = RuleView<'_>> {
-        (0..self.rows.len()).filter_map(|at| self.get(at))
+        (0..self.0.len()).filter_map(|at| self.get(at))
     }
 }
 
@@ -273,20 +238,14 @@ mod tests {
 
     #[test]
     fn packed_rules_come_back_the_same() {
-        let face = |at, kind: &str, payload: &str, target: &str| RuleFace {
-            at,
-            kind: kind.into(),
-            payload: payload.into(),
-            target: target.into(),
-        };
-        let rules = Rules::pack(&[
-            face(0, "DOMAIN-SUFFIX", "a.example", "选择"),
-            face(0, "DOMAIN-SUFFIX", "b.example", "选择"),
-            face(1, "RULE-SET", "名单", "DIRECT"),
-            face(2, "IP-CIDR", "192.0.2.0/25", "DIRECT"),
-            face(2, "IP-CIDR6", "2001:db8::/32", "DIRECT"),
-            face(3, "MATCH", "", "选择"),
-        ]);
+        let mut faces = RuleFaces::default();
+        faces.push(("DOMAIN-SUFFIX", "a.example", "选择"), false);
+        faces.push(("DOMAIN-SUFFIX", "b.example", "选择"), true);
+        faces.push(("RULE-SET", "名单", "DIRECT"), false);
+        faces.push(("IP-CIDR", "192.0.2.0/25", "DIRECT"), false);
+        faces.push(("IP-CIDR6", "2001:db8::/32", "DIRECT"), true);
+        faces.push(("MATCH", "", "选择"), false);
+        let rules = Rules(faces.finish());
         let all: Vec<_> = rules.iter().map(|r| (r.kind, r.payload, r.target)).collect();
         let want = [
             ("DomainSuffix", "a.example", "选择"),

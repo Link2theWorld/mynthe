@@ -232,7 +232,7 @@ impl Far {
         let _inside = runtime.enter();
         let card = card();
         let own = vec![[10, 117, 0, 1].into()];
-        let shape = Shape { own, mtu: 1500, accept: false, connections: 1000 };
+        let shape = Shape { own, mtu: 1500, accept: false, connections: 1000, sparing: false };
         let stack = Stack::start(shape, card.clone()).0;
         drop(_inside);
         Self { near, mark: which(near), card, stack, runtime }

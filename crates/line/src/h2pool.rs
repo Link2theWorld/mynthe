@@ -20,7 +20,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use crate::pulse::Pulse;
 use crate::shell::Above;
 use crate::single::Single;
-use crate::{BoxFuture, LineError, Stream};
+use crate::{BoxFuture, Dial, LineError, Stream};
 
 /// HTTP/2 设置（RFC 9113 第 6.5.2 节）。顺序和种类和 Chrome 一样，窗口调大免得跨洋限速。
 const HEADER_TABLE: u32 = 65_536;
@@ -29,6 +29,8 @@ const MAX_HEADER_LIST: u32 = 262_144;
 pub const STREAM_WINDOW: u32 = 16 << 20;
 /// 一条连接上所有的流合计。
 pub const CONNECTION_WINDOW: u32 = 64 << 20;
+/// 内存紧时这两样和 Chrome 一模一样。
+const SPARING: [u32; 2] = [6 << 20, 15 << 20];
 /// 还没收到服务器的设置时，先按能放这么多条流算（RFC 9113 第 5.1.2 节建议不低于 100）。
 const FIRST_STREAMS: usize = 100;
 /// 每次最多发这么多。加上 HTTP/2 的九字节帧头，正好装满一条 16 KB 的加密记录。
@@ -57,13 +59,25 @@ pub struct Timing {
     pub stale: Duration,
     /// 问了以后最多等多久。
     pub patience: Duration,
+    /// 内存紧：窗口不放大。
+    pub sparing: bool,
+}
+
+impl Timing {
+    pub fn on(dial: &dyn Dial) -> Self {
+        Self { sparing: dial.sparing(), ..Self::default() }
+    }
+
+    fn windows(&self) -> [u32; 2] {
+        if self.sparing { SPARING } else { [STREAM_WINDOW, CONNECTION_WINDOW] }
+    }
 }
 
 impl Default for Timing {
     /// 前两个和 Chrome 一样；加上等回音的时间合计 15 秒内发现死连接。
     fn default() -> Self {
         let [idle, stale, patience] = [300, 10, 5].map(Duration::from_secs);
-        Self { idle, stale, patience }
+        Self { idle, stale, patience, sparing: false }
     }
 }
 
@@ -184,12 +198,13 @@ impl Pool {
             return Err(LineError::Closed);
         }
         let (io, pulse) = (self.connector)().await?;
+        let [one, all] = self.timing.windows();
         let (send, wire) = Builder::new()
             .header_table_size(HEADER_TABLE)
             .enable_push(false)
-            .initial_window_size(STREAM_WINDOW)
+            .initial_window_size(one)
             .max_header_list_size(MAX_HEADER_LIST)
-            .initial_connection_window_size(CONNECTION_WINDOW)
+            .initial_connection_window_size(all)
             .initial_max_send_streams(FIRST_STREAMS)
             .handshake(Above::new(io))
             .await

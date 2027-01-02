@@ -43,6 +43,8 @@ const CHECKS_SPARING: u32 = 1;
 /// 来回 200 毫秒时一条流也能跑到每秒 40 兆字节。
 const STREAM_WINDOW: u32 = 8 << 20;
 const WINDOW: u32 = 20 << 20;
+/// 内存紧时，和 Chrome 一模一样。
+const WINDOWS_SPARING: [u32; 2] = [6 << 20, 15 << 20];
 /// QUIC 包最大多少字节，加上混淆的 8 字节正好装进普通网络。
 const LARGEST: u16 = 1452;
 
@@ -80,12 +82,12 @@ where
         let gate = Arc::new(gate.map_err(LineError::dial)?);
         let refusal = Refusal::default();
         let crypto = three::config(setup.trust.clone(), setup.pin, b"h3", refusal.clone())?;
-        let quiet = if setup.dial.sparing() { KEEP_ALIVE_SPARING } else { KEEP_ALIVE };
-        let transport = transport(rate, setup.cover.is_some(), quiet);
+        let transport = transport(rate, setup.cover.is_some(), setup.dial.sparing());
         let quic = three::connect(gate.clone(), gate.at, &setup.sni, (crypto, &refusal), transport);
         let client = Client::start(time(Step::Secure, quic).await?).await?;
         let datagrams = login(&client).await?;
         let (sessions, used) = (Sessions::default(), AtomicBool::new(true));
+        let quiet = quiet(setup.dial.sparing());
         Ok(Arc::new(Conn { client, sessions, datagrams, used, quiet, gate }))
     };
     let conn: Arc<Conn> = timeout(CONNECT, work).await.unwrap_or(Err(LineError::Timeout))?;
@@ -94,19 +96,24 @@ where
     Ok(conn)
 }
 
-fn transport(rate: Rate, covered: bool, quiet: Duration) -> TransportConfig {
+fn quiet(sparing: bool) -> Duration {
+    if sparing { KEEP_ALIVE_SPARING } else { KEEP_ALIVE }
+}
+
+fn transport(rate: Rate, covered: bool, sparing: bool) -> TransportConfig {
+    let [one, all] = if sparing { WINDOWS_SPARING } else { [STREAM_WINDOW, WINDOW] };
     let mut config = TransportConfig::default();
     let mut sizes = MtuDiscoveryConfig::default();
     sizes.upper_bound(if covered { LARGEST - SALT as u16 } else { LARGEST });
     config
         .max_idle_timeout(Some(VarInt::from_u32(SILENCE.as_millis() as u32).into()))
-        .keep_alive_interval(Some(quiet))
+        .keep_alive_interval(Some(quiet(sparing)))
         .initial_rtt(FIRST_GUESS)
         // 服务器只会开几条单向流说说自己的设置，放着不读也不会满。
         .max_concurrent_bidi_streams(VarInt::from_u32(0))
         .max_concurrent_uni_streams(VarInt::from_u32(3))
-        .stream_receive_window(VarInt::from_u32(STREAM_WINDOW))
-        .receive_window(VarInt::from_u32(WINDOW))
+        .stream_receive_window(VarInt::from_u32(one))
+        .receive_window(VarInt::from_u32(all))
         .mtu_discovery_config(Some(sizes))
         .congestion_controller_factory(Arc::new(rate));
     config

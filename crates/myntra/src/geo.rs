@@ -150,6 +150,7 @@ mod tests {
             parts: BTreeMap::new(),
             picks: BTreeMap::new(),
             fits: None,
+            breathe: None,
         };
         let own = import::own::read(text.as_bytes(), &given).unwrap();
         let mut draft = own.draft;

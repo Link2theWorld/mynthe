@@ -108,6 +108,7 @@ async fn bench_bulk(label: &str, bytes: usize, one_way_delay: Duration) -> io::R
             mtu: 1500,
             accept: false,
             connections: 64,
+            sparing: false,
         },
         wa,
     );
@@ -117,6 +118,7 @@ async fn bench_bulk(label: &str, bytes: usize, one_way_delay: Duration) -> io::R
             mtu: 1500,
             accept: true,
             connections: 64,
+            sparing: false,
         },
         wb,
     );
@@ -191,6 +193,7 @@ async fn bench_idle_10k() -> io::Result<()> {
             mtu: 1500,
             accept: false,
             connections: 12_000,
+            sparing: false,
         },
         wa,
     );
@@ -200,6 +203,7 @@ async fn bench_idle_10k() -> io::Result<()> {
             mtu: 1500,
             accept: true,
             connections: 12_000,
+            sparing: false,
         },
         wb,
     );

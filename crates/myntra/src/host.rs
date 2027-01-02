@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::SystemTime;
 
 use control::{Desk, DeskError, News};
-use model::{Draft, How};
+use model::{Doors, How};
 use run::StartError;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ use crate::bulk;
 use crate::faces::Faces;
 use crate::geo::Wanted;
 use crate::ledger::Ledger;
+use crate::opening::{What, doors, rest};
 use crate::patch::{Look, Patch};
 use crate::phone::{Given, Pace};
 use crate::prepare::{Packed, Ready, Text, digest, lan_needs_login, prepare};
@@ -76,6 +77,9 @@ pub struct Loaded {
     /// 还缺哪些地区数据。
     pub wanted: Vec<Wanted>,
     log: Option<Box<str>>,
+    /// 要开的口子。关着时先留在这里，开的时候不用把整份配置重读一遍。
+    /// 空的是还有别的东西要跟着开，只能重来。
+    doors: Option<Doors>,
     /// 读的时候，线路名单那几个文件是什么样。
     lists: Vec<Option<(SystemTime, u64)>>,
 }
@@ -336,8 +340,22 @@ impl Host {
         if self.running() == on {
             return Ok(());
         }
-        if self.now().is_some() {
-            self.again(on).await?;
+        if let Some(now) = self.now() {
+            match &now.doors {
+                Some(_) if !on => {
+                    self.desk.open_doors(None).await.map_err(|e| refused(&e))?;
+                    self.settle(false, Vec::new(), true);
+                }
+                Some(doors) => {
+                    let mut doors = doors.clone();
+                    if self.desk.engine().phone().is_some() {
+                        doors.tun = free(&self.card).as_ref().map(|c| c.spec.clone());
+                    }
+                    let faults = self.open(What::Doors(doors)).await?;
+                    self.settle(true, faults, true);
+                }
+                None => drop(self.again(on).await?),
+            }
         } else {
             // 没有配置也能“开”：什么口子都没有，谁来都拒绝。为什么没有配置，接着写在状态里。
             self.settle(on, self.state().faults, false);
@@ -382,12 +400,17 @@ impl Host {
             // 手机上网卡由界面开，配置里写的不算。
             draft.tun = free(&self.card).as_ref().map(|c| c.spec.clone());
         }
-        if !on {
+        let doors = doors(&draft);
+        let faults = if on {
+            self.open(What::Draft(draft.into())).await?
+        } else {
             rest(&mut draft);
-        }
-        let faults = self.open(draft).await?;
+            self.desk.lay(draft).await.map_err(|e| refused(&e))?;
+            Vec::new()
+        };
         let picks = Mutex::new(picks);
-        let loaded = Loaded { text, faces, picks, warnings, digest, look, wanted, log, lists };
+        let loaded =
+            Loaded { text, faces, picks, warnings, digest, look, wanted, log, doors, lists };
         let loaded = Arc::new(loaded);
         *self.now.write().unwrap_or_else(PoisonError::into_inner) = Some(loaded.clone());
         self.settle(on, faults, true);
@@ -416,25 +439,40 @@ impl Host {
         });
     }
 
+    async fn put(&self, what: What) -> Result<(), DeskError> {
+        match what {
+            What::Draft(draft) => self.desk.apply(*draft).await,
+            What::Doors(doors) => self.desk.open_doors(Some(doors)).await,
+        }
+    }
+
     /// 换上。哪个口子开不了就拿掉它再试，并记下来。
     ///
     /// 正在用的时候不这样：拿掉一个口子，从那里上网的程序就断了。开不全就整份不换，旧的接着用。
     /// 本来就开不了的那个不算，不然它一直占着，别的设置也改不了。
-    async fn open(&self, mut draft: Draft) -> Result<Vec<Fault>, Bad> {
+    async fn open(&self, mut what: What) -> Result<Vec<Fault>, Bad> {
         let working = self.now().is_some() && self.running();
         let known = self.state().faults;
         let had_tun = self.now().is_some_and(|n| n.look.tun.is_some()) && self.running();
         let mut faults = Vec::new();
         while faults.len() < MOST_FAULTS {
-            let Err(e) = self.desk.apply(draft.clone()).await else { return Ok(faults) };
+            let (listen, tun, web) = what.doors();
+            // 没有可以拿掉再试的，就不用另留一份：大配置的一份不小。
+            let once =
+                listen.is_empty() && web.is_none_or(|w| w.is_none()) && (tun.is_none() || had_tun);
+            if once {
+                return self.put(what).await.map(|()| faults).map_err(|e| refused(&e));
+            }
+            let Err(e) = self.put(what.clone()).await else { return Ok(faults) };
+            let (listen, tun, web) = what.doors();
             let fault = match &e {
-                DeskError::Start(StartError::Listen(at, why)) if *at <= draft.listen.len() => {
-                    let gone = draft.listen.remove(at.saturating_sub(1));
+                DeskError::Start(StartError::Listen(at, why)) if *at <= listen.len() => {
+                    let gone = listen.remove(at.saturating_sub(1));
                     Fault::new("mixed", gone.address.to_string(), why)
                 }
                 // 原来的虚拟网卡还在接管全机：新的开不了就保持原样，不能变成没人接管。
                 DeskError::Start(StartError::Tun(why)) if !had_tun => {
-                    let name = draft.tun.take().map(|t| t.name).unwrap_or_default();
+                    let name = tun.take().map(|t| t.name).unwrap_or_default();
                     let mut fault =
                         Fault::new("tun", name.into(), &io::Error::other(why.to_string()));
                     if why.denied() {
@@ -444,7 +482,7 @@ impl Host {
                     fault
                 }
                 DeskError::Web(why) => {
-                    let at = draft.web.take().map(|w| w.address.to_string());
+                    let at = web.and_then(Option::take).map(|w| w.address.to_string());
                     Fault::new("controller", at.unwrap_or_default(), why)
                 }
                 _ => return Err(refused(&e)),
@@ -517,16 +555,6 @@ impl Host {
 /// 整份不换，原来的接着用。
 fn refused(why: &DeskError) -> Bad {
     Bad::Rejected(vec![Issue::new(why)])
-}
-
-/// 关着的时候：不开任何口子，也不自己联网（定时测速、更新名单）。
-fn rest(draft: &mut Draft) {
-    draft.listen.clear();
-    draft.take.clear();
-    draft.serve.clear();
-    (draft.mesh, draft.tun, draft.web) = (None, None, None);
-    draft.group.iter_mut().filter_map(|g| g.probe.as_mut()).for_each(|p| p.every_s = 0);
-    draft.set.iter_mut().for_each(|s| s.update = None);
 }
 
 impl Fault {

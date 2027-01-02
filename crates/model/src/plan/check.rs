@@ -7,8 +7,8 @@ use super::doors::shut_unguarded;
 use super::group::{GroupSpec, Picked};
 use super::line::{LineDraft, LineSpec, also, line_id};
 use super::{
-    Aim, Draft, FORMAT, Group, Listen, NameServer, Names, Plan, PlanError, Rule, Send, ServeSpec,
-    SetSpec, TakeSpec, TunSpec, Update, WebSpec,
+    Aim, Doors, Draft, FORMAT, Group, Listen, NameServer, Names, Plan, PlanError, Rule, Send,
+    ServeSpec, SetSpec, TakeSpec, TunSpec, Update, WebSpec,
 };
 use crate::{Dest, GroupId, Host, LineId, To};
 
@@ -132,6 +132,17 @@ impl Draft {
             groups,
             lines,
         })
+    }
+}
+
+impl Doors {
+    /// 和整份计划里的查得一样。`names` 是写了解析服务器没有。
+    pub fn check(&mut self, names: bool) -> Result<(), PlanError> {
+        shut_unguarded(&mut self.listen);
+        check_listen(&self.listen, &[], &[])?;
+        let Some(tun) = &self.tun else { return Ok(()) };
+        let bad = check_tun(tun).err().or((!names).then_some(NO_RESOLVER));
+        bad.map_or(Ok(()), |why| Err(PlanError::At { what: "张虚拟网卡", at: 1, why }))
     }
 }
 

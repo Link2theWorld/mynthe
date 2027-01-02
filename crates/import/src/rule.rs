@@ -16,17 +16,21 @@ use crate::condition::{
     split_pattern, split_top_level_commas,
 };
 use crate::group::{GroupBook, resolve_target_aim};
-use crate::own::RuleFace;
-use crate::own::raw::{RuleFaceList, RuleParts, ascii_upper_cow, split_rule_parts};
+use crate::lines::Lines;
+use crate::own::RuleFaces;
+use crate::own::raw::{RuleParts, ascii_upper_cow, may_join, split_rule_parts};
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
 
 /// 规则解析产出：合并好的规则表、可选的原样展示表，以及 `MATCH`/`FINAL` 去处。
 pub(crate) struct ParsedRules {
     pub rules: Vec<Rule<Aim>>,
-    pub faces: Vec<RuleFace>,
+    pub faces: RuleFaces,
     pub match_target: Option<Aim>,
 }
+
+/// 理多少条规则叫一声 `Given::breathe`。
+const BREATH: usize = 1 << 14;
 
 /// 说的是哪一条规则，写进提醒里。
 #[derive(Clone, Copy)]
@@ -54,7 +58,7 @@ struct OuterRule {
 struct RuleState<'a> {
     ctx: RuleCtx<'a>,
     out: Vec<Rule<Aim>>,
-    faces: Option<RuleFaceList>,
+    faces: Option<RuleFaces>,
     match_target: Option<Aim>,
     notes: &'a mut Vec<Note>,
 }
@@ -67,24 +71,29 @@ pub(crate) fn parse_rules(
     set_kinds: &HashMap<Box<str>, SetKind>,
     notes: &mut Vec<Note>,
 ) -> ParsedRules {
-    parse_rules_inner(root, book, groups, set_kinds, None, notes)
+    let mut rules = Lines::default();
+    for item in root.get_any(&["rules", "Rule"]).and_then(Val::as_seq).unwrap_or_default() {
+        rules.push(&item.as_str().unwrap_or_default());
+    }
+    parse_rules_inner((root, rules, None), book, groups, set_kinds, None, notes)
 }
 
 /// 整份配置模式：同时产出与 `rules` 一一对应的 `RuleFace`。
 /// `own_rules` 里的口子只看自己那一组子规则，都没对上就拒绝，所以排在总规则前面。
 pub(crate) fn parse_rules_with_faces(
-    root: &Val,
+    from: (&Val, Lines, Option<fn()>),
     book: &LineBook,
     groups: &GroupBook,
     set_kinds: &HashMap<Box<str>, SetKind>,
     own_rules: &[(Box<str>, Box<str>)],
     notes: &mut Vec<Note>,
 ) -> ParsedRules {
-    parse_rules_inner(root, book, groups, set_kinds, Some(own_rules), notes)
+    parse_rules_inner(from, book, groups, set_kinds, Some(own_rules), notes)
 }
 
+/// `rules` 是从配置里拿出来的那一节，理完一条放掉一条。
 fn parse_rules_inner(
-    root: &Val,
+    (root, rules, breathe): (&Val, Lines, Option<fn()>),
     book: &LineBook,
     groups: &GroupBook,
     set_kinds: &HashMap<Box<str>, SetKind>,
@@ -102,7 +111,7 @@ fn parse_rules_inner(
     let mut state = RuleState {
         ctx: RuleCtx { book, groups, set_kinds, sub_rules },
         out: Vec::new(),
-        faces: own.is_some().then(RuleFaceList::default),
+        faces: own.is_some().then(RuleFaces::default),
         match_target: None,
         notes,
     };
@@ -110,17 +119,19 @@ fn parse_rules_inner(
     for (door, rules) in own.unwrap_or_default() {
         state.parse_door(door, rules);
     }
-    if let Some(seq) = root.get_any(&["rules", "Rule"]).and_then(Val::as_seq) {
-        for (idx, item) in seq.iter().enumerate() {
-            let at = Spot::Line(idx + 1);
-            let Some(text) = item.as_non_empty() else {
-                state.notes.push(rule_drop_note(at, false, "不是有效文字"));
-                continue;
-            };
-            state.parse_entry(text.trim(), at, None, 0);
+    state.out.reserve(rules.len().min(1 << 20));
+    let mut idx = 0;
+    rules.each(|text| {
+        idx += 1;
+        match text.trim() {
+            "" => state.notes.push(rule_drop_note(Spot::Line(idx), false, "不是有效文字")),
+            text => state.parse_entry(text, Spot::Line(idx), None, 0),
         }
-    }
-    let faces = state.faces.map(RuleFaceList::finish).unwrap_or_default();
+        if let Some(breathe) = breathe.filter(|_| idx.is_multiple_of(BREATH)) {
+            breathe();
+        }
+    });
+    let faces = state.faces.map(RuleFaces::finish).unwrap_or_default();
     ParsedRules { rules: state.out, faces, match_target: state.match_target }
 }
 
@@ -338,12 +349,12 @@ fn both(outer_when: &When, outer_lu: bool, inner: (When, bool), ctx: &RuleCtx<'_
 /// 相邻同去处、同 `look_up`、同种条件直接合进上一条，保持严格次序。
 pub(crate) fn push_merged_rule(
     out: &mut Vec<Rule<Aim>>,
-    faces: Option<&mut RuleFaceList>,
+    faces: Option<&mut RuleFaces>,
     new_rule: Rule<Aim>,
     face: (&str, &str, &str),
 ) {
     let Rule { when, to, look_up } = new_rule;
-    let may = faces.is_none() || RuleFaceList::may_join(face.0);
+    let may = faces.is_none() || may_join(face.0);
     let last = out.last_mut().filter(|last| may && last.to == to && last.look_up == look_up);
     let apart = match last {
         Some(last) => merge_when_pair(&mut last.when, when).err(),
@@ -379,6 +390,10 @@ fn merge_when_pair(lhs: &mut When, rhs: When) -> Result<(), When> {
         | (When::ProgramPathPattern(a), When::ProgramPathPattern(b))
         | (When::Set(a), When::Set(b))
         | (When::FromSet(a), When::FromSet(b)) => {
+            // 大多只有两三条，照平常那样一次翻一倍会空出一大截。
+            if a.len() < 8 {
+                a.reserve_exact(b.len());
+            }
             a.extend(b);
             Ok(())
         }

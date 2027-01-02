@@ -103,7 +103,7 @@ impl Carry {
         let make_pool = || {
             let connector =
                 secure.h2_connector(parts.dial.clone(), parts.hello.clone(), parts.server.clone());
-            Pool::new(connector, Timing::default())
+            Pool::new(connector, Timing::on(&*parts.dial))
         };
         let transport = match carry_spec {
             None => Transport::None,

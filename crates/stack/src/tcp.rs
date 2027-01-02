@@ -34,6 +34,8 @@ const ODD_GAP: Duration = Duration::from_millis(100);
 const TOO_OLD: u64 = 8 << 20;
 /// 替程序最多排多少没发的。
 const LAST_QUEUE: usize = 1 << 20;
+/// 内存紧时。
+const LAST_QUEUE_SPARING: usize = 256 << 10;
 
 /// 连接的四元组（本端视角）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,6 +49,7 @@ pub struct Turn<'a> {
     pub now: Instant,
     pub stamp: u32,
     pub mtu: usize,
+    pub sparing: bool,
     pub out: &'a mut Vec<BytesMut>,
 }
 
@@ -142,7 +145,7 @@ impl TcpConn {
             tuple,
             state,
             send: Sender::new(first, usize::from(UNTOLD_MSS), now),
-            recv: Receiver::new(),
+            recv: Receiver::new(turn.sparing),
             phase,
             mss: usize::from(UNTOLD_MSS),
             shift: 0,
@@ -403,7 +406,8 @@ impl TcpConn {
         self.recv.urgent |= self.recv.open(s.rx_bytes, s.rx_taken, low, self.mss, turn.now);
         s.rx_wake_at = self.recv.tell_when(s.rx_taken);
         let pieces = self.load(&mut s, turn);
-        s.tx_limit = (self.send.room.size() / 2).clamp(FIRST_QUEUE, LAST_QUEUE);
+        let last = if turn.sparing { LAST_QUEUE_SPARING } else { LAST_QUEUE };
+        s.tx_limit = (self.send.room.size() / 2).clamp(FIRST_QUEUE, last);
         if !pieces.is_empty() && s.tx_bytes <= s.tx_limit / 2 {
             s.write_waker.take().inspect(|w| w.wake_by_ref());
         }

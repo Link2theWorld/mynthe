@@ -30,6 +30,8 @@ const PREFACE: &[u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 /// 开场窗口（与 Chrome 及 2Simple 原版一致）。
 pub const STREAM_WINDOW: u32 = 6 << 20;
 pub const CONN_WINDOW: u32 = 64 << 20;
+/// 内存紧时，和 Chrome 一样。
+const CONN_WINDOW_SPARING: u32 = 15 << 20;
 /// 攒够一大段再补窗口，大流量时几乎没有零碎上行包（2Simple `cmd/2simple/h2.go`）。
 pub(super) const CONN_STEP: u32 = 7680 << 10;
 pub(super) const STREAM_STEP: u32 = 3 << 20;
@@ -52,6 +54,14 @@ pub struct Timing {
     pub min_age: Duration,
     /// 拨号超过这么久还没建好，就再拨一次，用先成功的。
     pub race: Duration,
+    /// 内存紧：窗口不放大。
+    pub sparing: bool,
+}
+
+impl Timing {
+    pub fn conn_window(&self) -> u32 {
+        if self.sparing { CONN_WINDOW_SPARING } else { CONN_WINDOW }
+    }
 }
 
 impl Default for Timing {
@@ -62,6 +72,7 @@ impl Default for Timing {
             patience: Duration::from_secs(5),
             min_age: Duration::from_secs(2),
             race: Duration::from_millis(250),
+            sparing: false,
         }
     }
 }
@@ -146,7 +157,7 @@ impl Meter {
 }
 
 /// 构造 Chrome 顺序的初始序言 + SETTINGS + 连接级 WINDOW_UPDATE。
-pub fn initial_hello() -> Vec<u8> {
+pub fn initial_hello(window: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(70);
     out.bytes(PREFACE);
     out.bytes(&[0, 0, 24, F_SETTINGS, 0, 0, 0, 0, 0]);
@@ -155,7 +166,7 @@ pub fn initial_hello() -> Vec<u8> {
         out.bytes(&val.to_be_bytes());
     }
     out.bytes(&[0, 0, 4, F_WINDOW_UPDATE, 0, 0, 0, 0, 0]);
-    out.bytes(&(CONN_WINDOW - 65_535).to_be_bytes());
+    out.bytes(&(window - 65_535).to_be_bytes());
     out
 }
 
@@ -175,7 +186,7 @@ impl Conn {
                 opened: 0,
                 next_id: 1,
                 conn_send_win: INITIAL_WINDOW,
-                conn_recv_win: i64::from(CONN_WINDOW),
+                conn_recv_win: i64::from(timing.conn_window()),
                 peer_init_win: INITIAL_WINDOW,
                 max_frame: MAX_FRAME,
                 max_streams: INITIAL_MAX_STREAMS,
@@ -186,7 +197,7 @@ impl Conn {
                 driver_waker: None,
             }),
             enc: Mutex::new(Encoder::new()),
-            shaper: Shaper::new(initial_hello()),
+            shaper: Shaper::new(initial_hello(timing.conn_window())),
             pulse,
             born: Instant::now(),
             quota,

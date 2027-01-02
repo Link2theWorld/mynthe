@@ -344,6 +344,7 @@ impl Tunnel {
             mtu: config.mtu,
             accept: false,
             connections: 4096,
+            sparing: dial.sparing(),
         };
         let (stack, _arrivals) = Stack::start(shape, wg.clone());
 

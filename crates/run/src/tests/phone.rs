@@ -92,3 +92,21 @@ async fn sockets_from_before_the_vpn_are_replaced_once_it_is_up() {
     let error = dial.udp("127.0.0.1:9".parse().unwrap()).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::NetworkUnreachable);
 }
+
+#[tokio::test]
+async fn a_phone_short_of_memory_turns_new_ones_away() {
+    let hello = Arc::new(Hello::load(None).unwrap());
+    let phone = Arc::new(Phone::new(Box::new(Vpn(Arc::default()))));
+    let build: fn(Parts) -> Result<Arc<dyn Line>, BuildError> = |_| Ok(Arc::new(Still));
+    let plan = plan("[send]\nall = {line=\"通\"}");
+    let engine = Engine::with(plan, hello, Some(phone), |d| Arc::new(d), build).await.unwrap();
+    let hub = &engine.hub;
+    assert!(hub.now.get().unwrap().limits.connections <= 2048);
+
+    let held = hub.enter().expect("平常收得下");
+    hub.keep_under(1);
+    assert!(hub.enter().is_none(), "满了就不收");
+    hub.keep_under(usize::MAX);
+    assert!(hub.enter().is_some(), "空出来又收");
+    drop(held);
+}

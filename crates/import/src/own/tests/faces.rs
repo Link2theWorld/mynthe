@@ -88,17 +88,17 @@ rules:
     // 3. RuleFace：认不出来的规则也照原样显示，kind 大写原文，PROCESS-NAME-WILDCARD 正确转换。
     assert_eq!(own.rules.len(), 4);
     assert_eq!(own.draft.rule.len(), 4);
-    assert_eq!(&*own.rules[0].kind, "DOMAIN-SUFFIX");
-    assert_eq!(&*own.rules[0].payload, ".a.example");
-    assert_eq!(&*own.rules[0].target, "选择");
-    assert_eq!(&*own.rules[1].kind, "PROCESS-NAME-WILDCARD");
-    assert_eq!(&*own.rules[1].payload, "*curl*");
-    assert_eq!(&*own.rules[1].target, "DIRECT");
+    assert_eq!(own.rules.get(0).unwrap().kind, "DOMAIN-SUFFIX");
+    assert_eq!(own.rules.get(0).unwrap().payload, ".a.example");
+    assert_eq!(own.rules.get(0).unwrap().target, "选择");
+    assert_eq!(own.rules.get(1).unwrap().kind, "PROCESS-NAME-WILDCARD");
+    assert_eq!(own.rules.get(1).unwrap().payload, "*curl*");
+    assert_eq!(own.rules.get(1).unwrap().target, "DIRECT");
     assert!(matches!(own.draft.rule[1].when, When::ProgramPattern(_)));
-    assert_eq!(&*own.rules[2].kind, "UNKNOWN-BAD");
+    assert_eq!(own.rules.get(2).unwrap().kind, "UNKNOWN-BAD");
     assert_eq!(own.draft.rule[2].when, When::Unsure);
-    assert_eq!(&*own.rules[3].kind, "FINAL");
-    assert_eq!((&*own.rules[3].payload, &*own.rules[3].target), ("", "选择"));
+    assert_eq!(own.rules.get(3).unwrap().kind, "FINAL");
+    assert_eq!((own.rules.get(3).unwrap().payload, own.rules.get(3).unwrap().target), ("", "选择"));
 }
 
 #[test]
@@ -343,6 +343,7 @@ fn all_samples_match_subscription_except_own_only_fields() {
             parts: own_parts,
             picks: BTreeMap::new(),
             fits: None,
+            breathe: None,
         },
     )
     .unwrap();
@@ -380,7 +381,7 @@ rule-providers:
   y: {type: inline, behavior: domain, payload: [y.example]}
 ",
     );
-    let at: Vec<_> = own.rules.iter().map(|f| (f.at, &*f.payload)).collect();
+    let at: Vec<_> = own.rules.iter().map(|f| (f.at, f.payload)).collect();
     let want = [(0, "a.example"), (0, "b.example"), (1, "c.example"), (2, "x"), (3, "y"), (4, "")];
     assert_eq!(at, want);
     assert_eq!(own.draft.rule.len(), 5);

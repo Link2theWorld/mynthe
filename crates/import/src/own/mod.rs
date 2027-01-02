@@ -9,6 +9,7 @@
 //! 这里的整份配置是 Myntra 写的，认。
 
 mod doors;
+mod faces;
 pub(crate) mod raw;
 mod source;
 mod tun;
@@ -30,6 +31,7 @@ use crate::group::parse_proxy_groups_own;
 use crate::line::parse_proxy_yaml_opts;
 pub use crate::own::doors::{LAN_NEEDS_LOGIN, Logins};
 use crate::own::doors::{parse_listens, parse_sniffer};
+pub use crate::own::faces::{RuleFace, RuleFaces};
 use crate::own::raw::{build_line_faces, val_as_object};
 use crate::own::source::{PendingSource, load_own_proxy_providers, resolve_sources};
 use crate::own::tun::parse_tun;
@@ -37,7 +39,7 @@ use crate::own::web::{note_unsupported_own, parse_web};
 use crate::rule::parse_rules_with_faces;
 use crate::set::parse_rule_providers_in;
 use crate::text::strip_bom;
-use crate::yaml::{Val, parse_json, parse_yaml};
+use crate::yaml::{self, Val};
 use crate::{Fits, ImportError, Level, Note, Place};
 
 /// 整份配置最大字节数（与 `model::plan::MAX_BYTES` 对齐，64 MB）。
@@ -58,6 +60,8 @@ const OWN_EXTRA_KEYS: &[&str] = &[
     "mitm",
 ];
 
+/// 读的时候要用、配置里没有的。
+#[derive(Default)]
 pub struct Given {
     /// 订阅直接写了内容的规则集放在哪个文件夹。
     pub folder: PathBuf,
@@ -67,6 +71,8 @@ pub struct Given {
     pub picks: BTreeMap<Box<str>, Box<str>>,
     /// 不写就不查。
     pub fits: Option<Fits>,
+    /// 规则很多时，每理一段叫一声：把已经放掉的内存还给系统。
+    pub breathe: Option<fn()>,
 }
 
 /// 读好的整份配置。
@@ -74,7 +80,7 @@ pub struct Own {
     pub draft: Draft,
     pub lines: Vec<LineFace>,
     pub groups: Vec<GroupFace>,
-    pub rules: Vec<RuleFace>,
+    pub rules: RuleFaces,
     pub sources: Vec<Source>,
     /// 配置里直接写了内容的规则集，要由调用的人写到这些路径。
     pub files: Vec<(PathBuf, Box<[u8]>)>,
@@ -116,18 +122,6 @@ pub struct GroupFace {
     pub empty_fallback: Box<str>,
 }
 
-/// 一条规则原来的样子，次序和配置里一样。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuleFace {
-    /// 在 `draft.rule` 的第几条里。连着的几条同样的会合成一条，这时它们的 `at` 一样。
-    pub at: u32,
-    /// 配置里的写法，比如 `DOMAIN-SUFFIX`、`MATCH`。
-    pub kind: Box<str>,
-    pub payload: Box<str>,
-    /// 去处原来的名字。
-    pub target: Box<str>,
-}
-
 /// 一份线路名单（`proxy-providers`）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
@@ -146,21 +140,37 @@ pub struct Source {
 
 /// 乱数据测试入口：任何字节序列都不许崩溃。
 pub(crate) fn fuzz(data: &[u8]) {
-    let given = Given {
-        folder: PathBuf::from("rules"),
-        parts: BTreeMap::new(),
-        picks: BTreeMap::new(),
-        fits: None,
-    };
+    let given = Given { folder: PathBuf::from("rules"), ..Given::default() };
     let _ = read(data, &given);
 }
 
 /// 读一份 Myntra 写的配置。
 pub fn read(text: &[u8], given: &Given) -> Result<Own, ImportError> {
-    parse_own_clash(&root(text)?, given)
+    open(text)?.read(given)
 }
 
-fn root(text: &[u8]) -> Result<Val, ImportError> {
+/// 已经看懂了写法、还没理出内容的一份配置。有了它，原文就可以放掉了。
+pub struct Page(yaml::Page);
+
+pub fn open(text: &[u8]) -> Result<Page, ImportError> {
+    page(text).map(Page)
+}
+
+impl Page {
+    /// 要用到哪些线路名单，各存在哪里。先把它们读来放进 `Given::parts`，再叫 `read`。
+    pub fn lists(&self, folder: &Path) -> Vec<(Box<str>, PathBuf)> {
+        let given = Given { folder: folder.into(), ..Given::default() };
+        let (mut book, mut notes) = (LineBook::with_raw(), Vec::new());
+        let (_, all) = load_own_proxy_providers(&self.0.root, &given, &mut book, &mut notes);
+        all.into_iter().map(|s| (s.source.name, s.source.path)).collect()
+    }
+
+    pub fn read(self, given: &Given) -> Result<Own, ImportError> {
+        parse_own_clash(self.0, given)
+    }
+}
+
+fn page(text: &[u8]) -> Result<yaml::Page, ImportError> {
     if text.len() > MAX_OWN_BYTES {
         return Err(ImportError::TooBig);
     }
@@ -169,8 +179,8 @@ fn root(text: &[u8]) -> Result<Val, ImportError> {
     if trimmed.is_empty() {
         return Err(ImportError::Unknown);
     }
-    let root = if trimmed.starts_with('{') { parse_json(trimmed)? } else { parse_yaml(trimmed)? };
-    if is_own_clash_document(&root) { Ok(root) } else { Err(ImportError::Unknown) }
+    let page = yaml::parse_page(trimmed)?;
+    if is_own_clash_document(&page.root) { Ok(page) } else { Err(ImportError::Unknown) }
 }
 
 /// 一份配置里的本机口子和网页控制接口。
@@ -185,7 +195,7 @@ pub struct Doors {
 /// 只读口子。命令行转换配置时用：用户自己拿着这份配置来转，里面的口子才认。
 /// 面板的网页文件不带过去，那个文件夹在别的地方。
 pub fn doors(text: &[u8]) -> Result<Doors, ImportError> {
-    let (root, mut notes) = (root(text)?, Vec::new());
+    let (root, mut notes) = (page(text)?.root, Vec::new());
     let listen = parse_listens(&root, None, &mut notes).listen;
     let web = parse_web(&root, Path::new(""), &mut notes);
     let asked_web = root.get("external-controller").and_then(Val::as_non_empty).is_some();
@@ -210,15 +220,14 @@ fn is_own_clash_document(val: &Val) -> bool {
 /// 保留原始定义与未清洗原名；没有一条线路也不报错。
 fn read_lines(
     root: &Val,
+    proxies: Option<Val>,
     given: &Given,
     notes: &mut Vec<Note>,
 ) -> (LineBook, HashSet<Box<str>>, Vec<PendingSource>) {
     let mut book = LineBook::with_raw();
-    if let Some(seq) = root.get_any(&["proxies", "Proxy"]).and_then(Val::as_seq) {
-        for item in seq {
-            if let Some((raw_name, line)) = parse_proxy_yaml_opts(item, true, notes) {
-                book.add_with_raw(&raw_name, line, None, val_as_object(item));
-            }
+    for item in proxies.map(Val::into_seq).unwrap_or_default() {
+        if let Some((raw_name, line)) = parse_proxy_yaml_opts(&item, true, notes) {
+            book.add_with_raw(&raw_name, line, None, val_as_object(&item));
         }
     }
     let (known, pending) = load_own_proxy_providers(root, given, &mut book, notes);
@@ -227,13 +236,17 @@ fn read_lines(
     (book, known, pending)
 }
 
-fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
+/// 大的几节理完一节放掉一节，不和理出来的同时占着。
+fn parse_own_clash(page: yaml::Page, given: &Given) -> Result<Own, ImportError> {
+    let yaml::Page { mut root, rules } = page;
+    let proxies = root.take_any(&["proxies", "Proxy"]);
+    let root = &root;
     let mut notes = Vec::new();
     note_global_client_fp(root, &mut notes);
     note_unsupported_own(root, &mut notes);
 
     // 1. 读线路和线路名单。
-    let (mut book, known_providers, pending_sources) = read_lines(root, given, &mut notes);
+    let (mut book, known_providers, pending_sources) = read_lines(root, proxies, given, &mut notes);
 
     // 2. 读线路组，并按 `given.picks`（原名）填好手选结果。
     let (group_book, group_faces) =
@@ -246,7 +259,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
     let doors = parse_listens(root, Some((&book, &group_book)), &mut notes);
     let parsed_sets = parse_rule_providers_in(root, &given.folder, &book, &group_book, &mut notes);
     let parsed_rules = parse_rules_with_faces(
-        root,
+        (root, rules, given.breathe),
         &book,
         &group_book,
         &parsed_sets.kinds,
@@ -282,7 +295,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
     let peek = parse_sniffer(root, &mut notes);
     let web = parse_web(root, &given.folder, &mut notes);
 
-    let line_faces = build_line_faces(&book);
+    let line_faces = build_line_faces(&mut book);
     let draft = Draft {
         format: FORMAT,
         send,

@@ -207,6 +207,7 @@ impl H2Recv {
                 give = std::mem::take(&mut si.recvd);
                 let now = Instant::now();
                 if now.saturating_duration_since(si.given) < Duration::from_secs(1)
+                    && !self.conn.timing.sparing
                     && si.bufs.len() < 64
                     && si.extra < STREAM_EXTRA_MAX
                     && g.extra < CONN_EXTRA_MAX

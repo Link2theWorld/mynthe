@@ -13,6 +13,7 @@ mod flows;
 mod geo;
 mod host;
 pub mod ledger;
+mod opening;
 mod patch;
 mod phone;
 mod prepare;

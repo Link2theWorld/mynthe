@@ -262,6 +262,7 @@ async fn start_fake_peer(
             mtu: 1420,
             accept: true,
             connections: 64,
+            sparing: false,
         },
         pkt_iface,
     );

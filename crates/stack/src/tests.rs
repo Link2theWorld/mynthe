@@ -183,6 +183,7 @@ fn shape_client(mtu: u16) -> Shape {
         mtu,
         accept: false,
         connections: 2048,
+        sparing: false,
     }
 }
 
@@ -195,6 +196,7 @@ fn shape_server(mtu: u16) -> Shape {
         mtu,
         accept: true,
         connections: 2048,
+        sparing: false,
     }
 }
 

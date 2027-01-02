@@ -61,7 +61,8 @@ struct Settings {
 }
 
 fn build(parts: Parts) -> Result<Arc<dyn Line>, BuildError> {
-    Ok(Arc::new(make(parts, Timing::default())?))
+    let timing = Timing { sparing: parts.dial.sparing(), ..Timing::default() };
+    Ok(Arc::new(make(parts, timing)?))
 }
 
 fn make(parts: Parts, timing: Timing) -> Result<TwoSimple, BuildError> {

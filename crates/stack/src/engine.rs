@@ -372,7 +372,8 @@ impl Engine {
     }
 
     fn turn(&mut self, now: Instant) -> Turn<'_> {
-        Turn { now, stamp: self.millis(now), mtu: self.mtu, out: &mut self.tx_buf }
+        let (stamp, mtu, sparing) = (self.millis(now), self.mtu, self.shape.sparing);
+        Turn { now, stamp, mtu, sparing, out: &mut self.tx_buf }
     }
 
     fn adopt(&mut self, id: ConnId, conn: TcpConn, now: Instant) {
@@ -436,9 +437,9 @@ impl Engine {
         now: Instant,
         act: impl FnOnce(&mut TcpConn, &mut Turn<'_>) -> T,
     ) -> Option<T> {
-        let stamp = self.millis(now);
+        let (stamp, mtu, sparing) = (self.millis(now), self.mtu, self.shape.sparing);
         let conn = self.conns.get_mut(&id)?;
-        Some(act(conn, &mut Turn { now, stamp, mtu: self.mtu, out: &mut self.tx_buf }))
+        Some(act(conn, &mut Turn { now, stamp, mtu, sparing, out: &mut self.tx_buf }))
     }
 
     fn apply_status(&mut self, id: ConnId, tuple: Tuple, status: ConnStatus, now: Instant) {

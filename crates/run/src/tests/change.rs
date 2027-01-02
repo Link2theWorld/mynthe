@@ -2,9 +2,10 @@
 
 use std::fmt::Display;
 use std::net::{Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
-use model::Aim;
+use model::{Aim, Doors};
 use socket2::{Domain, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -175,4 +176,27 @@ async fn one_connection_can_be_closed() {
     assert!(is_cut(&mut a).await && works(&mut b).await);
     drop(b);
     engine.stop().await;
+}
+
+/// 开、关只动口子：计划一个字都不重读，线路还是那几条。
+#[tokio::test]
+async fn opening_and_closing_leaves_the_plan_alone() {
+    let (engine, _) = engine("").await;
+    let all = plan(&by("通"));
+    let doors = Doors { listen: all.listen.clone(), tun: None };
+    engine.lay(all).await.unwrap();
+    assert!(engine.addresses().is_empty(), "只是装好，不开口子");
+    assert!(!engine.hub.may_call_out(), "也不自己联网");
+    let laid = engine.hub.now.get().unwrap();
+
+    for _ in 0..2 {
+        engine.open(doors.clone(), false).await.unwrap();
+        assert!(engine.hub.may_call_out());
+        let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+        assert!(works(&mut conn).await);
+        engine.open(Doors::default(), true).await.unwrap();
+        assert!(engine.addresses().is_empty() && !engine.hub.may_call_out());
+        assert!(is_cut(&mut conn).await, "关掉就断开");
+    }
+    assert!(Arc::ptr_eq(&laid, &engine.hub.now.get().unwrap()));
 }

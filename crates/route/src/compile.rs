@@ -74,6 +74,9 @@ fn with_unknown(found: Cond, some_missing: bool) -> Cond {
     if some_missing { Cond::Either([found, unknown()].into()) } else { found }
 }
 
+/// 编多少条叫一声 `breathe`。
+const BREATH: u32 = 1 << 14;
+
 /// 两阶段编译整组规则，并收集可能触发 `Unsure` 的候选规则。
 /// `tabled` 为假时一条也不合进表里，只有测试这样用。
 pub(crate) fn compile_rules(
@@ -81,6 +84,7 @@ pub(crate) fn compile_rules(
     geo: &GeoStore,
     sets: &HashMap<Box<str>, Arc<SetSlot>>,
     tabled: bool,
+    breathe: fn(),
 ) -> Result<Rules, RouteError> {
     if u32::try_from(rules.len()).is_err() {
         return Err(RouteError::Rule { at: 1, why: "规则数量超出上限" });
@@ -97,6 +101,9 @@ pub(crate) fn compile_rules(
         (Vec::with_capacity(rules.len()), Vec::new(), HashMap::new());
     for (at, rule) in (0_u32..).zip(rules) {
         let wrong = |why| RouteError::Rule { at: at as usize + 1, why };
+        if at % BREATH == BREATH - 1 {
+            breathe();
+        }
         to.push(*known.entry(rule.to).or_insert_with(|| {
             ways.push(rule.to);
             ways.len() as u32 - 1

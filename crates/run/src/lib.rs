@@ -34,6 +34,7 @@ mod pour;
 mod probe;
 mod relay;
 mod road;
+mod room;
 mod setup;
 mod swap;
 mod take;

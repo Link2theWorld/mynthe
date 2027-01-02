@@ -123,7 +123,7 @@ impl Guest {
         let pipe = Pipe { guest: self.clone(), packets: AsyncMutex::new(packets) };
         let (mtu, connections) = (self.mtu, self.connections);
         // 没有一个地址是我们自己的：他 ping 谁、连谁，都按规则来。
-        let shape = Shape { own: Vec::new(), mtu, accept: true, connections };
+        let shape = Shape { own: Vec::new(), mtu, accept: true, connections, sparing: false };
         let (stack, mut arrivals) = Stack::start(shape, Arc::new(pipe));
         let mut letters = Letters { stack, open: HashMap::new() };
         while let Some(inner) = arrivals.next().await {

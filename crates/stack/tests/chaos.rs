@@ -217,6 +217,7 @@ async fn once(seed: u64) -> bool {
         mtu: 1400,
         accept,
         connections: 8,
+        sparing: false,
     };
     let ends = [left.clone(), right.clone()];
     let (client, _none) = Stack::start(shape([10, 0, 0, 1], false), left);

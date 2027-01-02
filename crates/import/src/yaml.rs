@@ -7,13 +7,16 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    Deserialize, DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor,
+};
 use serde_saphyr::options::{
     AliasLimits, DuplicateKeyPolicy, MergeKeyPolicy, NonFiniteFloatPolicy,
 };
 use serde_saphyr::{Budget, Error as YamlError, Options as YamlOptions};
 
 use crate::ImportError;
+use crate::lines::Lines;
 
 /// 通用数据节点：映射用有序数组存，省内存、保顺序、小表查找快。
 #[derive(Debug, Clone)]
@@ -47,6 +50,20 @@ impl Val {
     pub(crate) fn get(&self, key: &str) -> Option<&Val> {
         let entries = self.as_map()?;
         entries.iter().rev().find(|(k, _)| &**k == key).map(|(_, v)| v)
+    }
+
+    /// 和 `get_any` 找到的一样，不过是拿走，原处留个空的。
+    pub(crate) fn take_any(&mut self, keys: &[&str]) -> Option<Val> {
+        let Self::Map(entries) = self else { return None };
+        let at = keys.iter().find_map(|k| entries.iter().rposition(|(key, _)| &**key == *k))?;
+        entries.get_mut(at).map(|(_, v)| std::mem::replace(v, Self::Null))
+    }
+
+    pub(crate) fn into_seq(self) -> Vec<Val> {
+        match self {
+            Self::Seq(items) => items,
+            _ => Vec::new(),
+        }
     }
 
     /// 按顺序试几个别名键。
@@ -182,80 +199,132 @@ impl<'de> Deserialize<'de> for MapKey {
     }
 }
 
+/// 一份配置，规则那一节单放。规则可能有几十万条，一条一个节点太占地方。
+pub(crate) struct Page {
+    pub root: Val,
+    /// 没写、写的不是一串，都是空的。
+    pub rules: Lines,
+}
+
+impl<'de> Deserialize<'de> for Page {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut rules = [None, None];
+        let root = deserializer.deserialize_any(ValVisitor::Top(&mut rules))?;
+        let [new, old] = rules;
+        Ok(Self { root, rules: new.or(old).unwrap_or_default() })
+    }
+}
+
+/// 规则那一节的两种叫法，前面的优先。
+const RULES: [&str; 2] = ["rules", "Rule"];
+
+/// 读进一串里，回的是空的。
+struct InLines<'a>(&'a mut Lines);
+
+impl<'de> DeserializeSeed<'de> for InLines<'_> {
+    type Value = Val;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Val, D::Error> {
+        deserializer.deserialize_any(ValVisitor::Lines(self.0))
+    }
+}
+
 impl<'de> Deserialize<'de> for Val {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ValVisitor;
-        impl<'de> Visitor<'de> for ValVisitor {
-            type Value = Val;
+        deserializer.deserialize_any(ValVisitor::Plain)
+    }
+}
 
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("YAML 或 JSON 值")
-            }
+enum ValVisitor<'a> {
+    Plain,
+    /// 最外面一层，碰到规则就单放。
+    Top(&'a mut [Option<Lines>; 2]),
+    Lines(&'a mut Lines),
+}
 
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(Val::Null)
-            }
+impl<'de> Visitor<'de> for ValVisitor<'_> {
+    type Value = Val;
 
-            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
-                Ok(Val::Null)
-            }
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("YAML 或 JSON 值")
+    }
 
-            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
-                Ok(Val::Bool(v))
-            }
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(Val::Null)
+    }
 
-            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
-                Ok(Val::Int(v))
-            }
+    fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+        Ok(Val::Null)
+    }
 
-            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-                Ok(Val::UInt(v))
-            }
+    fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(Val::Bool(v))
+    }
 
-            fn visit_i128<E: serde::de::Error>(self, v: i128) -> Result<Self::Value, E> {
-                Ok(Val::Str(v.to_string().into_boxed_str()))
-            }
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(Val::Int(v))
+    }
 
-            fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<Self::Value, E> {
-                Ok(Val::Str(v.to_string().into_boxed_str()))
-            }
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(Val::UInt(v))
+    }
 
-            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
-                Ok(Val::Float(v))
-            }
+    fn visit_i128<E: serde::de::Error>(self, v: i128) -> Result<Self::Value, E> {
+        Ok(Val::Str(v.to_string().into_boxed_str()))
+    }
 
-            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                Ok(Val::Str(v.into()))
-            }
+    fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<Self::Value, E> {
+        Ok(Val::Str(v.to_string().into_boxed_str()))
+    }
 
-            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
-                Ok(Val::Str(v.into_boxed_str()))
-            }
+    fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(Val::Float(v))
+    }
 
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let cap = seq.size_hint().unwrap_or(0).min(1024);
-                let mut out = Vec::with_capacity(cap);
-                while let Some(item) = seq.next_element()? {
-                    out.push(item);
-                }
-                Ok(Val::Seq(out))
-            }
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(Val::Str(v.into()))
+    }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let cap = map.size_hint().unwrap_or(0).min(128);
-                let mut out = Vec::with_capacity(cap);
-                while let Some((MapKey(k), v)) = map.next_entry()? {
-                    out.push((k, v));
-                }
-                Ok(Val::Map(out))
+    fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+        Ok(Val::Str(v.into_boxed_str()))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        if let Self::Lines(lines) = self {
+            while let Some(item) = seq.next_element::<Val>()? {
+                lines.push(&item.as_str().unwrap_or_default());
             }
+            return Ok(Val::Null);
         }
-        deserializer.deserialize_any(ValVisitor)
+        let cap = seq.size_hint().unwrap_or(0).min(1024);
+        let mut out = Vec::with_capacity(cap);
+        while let Some(item) = seq.next_element()? {
+            out.push(item);
+        }
+        Ok(Val::Seq(out))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(mut self, mut map: A) -> Result<Self::Value, A::Error> {
+        let cap = map.size_hint().unwrap_or(0).min(128);
+        let mut out = Vec::with_capacity(cap);
+        while let Some(MapKey(k)) = map.next_key()? {
+            let mine = RULES.iter().position(|name| *name == &*k);
+            let v = match (&mut self, mine) {
+                // 写了两遍的，后面的算。
+                (Self::Top(rules), Some(at)) => match rules.get_mut(at) {
+                    Some(slot) => map.next_value_seed(InLines(slot.insert(Lines::default())))?,
+                    None => map.next_value()?,
+                },
+                _ => map.next_value()?,
+            };
+            out.push((k, v));
+        }
+        Ok(Val::Map(out))
     }
 }
 
 /// 用打开了各种防炸弹上限的 `serde-saphyr` 解析 YAML。
-pub(crate) fn parse_yaml(text: &str) -> Result<Val, ImportError> {
+fn from_yaml<T: DeserializeOwned>(text: &str) -> Result<T, ImportError> {
     let mut budget = Budget::default();
     // 兼顾十万条规则、一万条线路的大订阅（约五十万节点），同时拦住恶意膨胀。
     budget.max_depth = 64;
@@ -291,7 +360,7 @@ pub(crate) fn parse_yaml(text: &str) -> Result<Val, ImportError> {
     opts.non_finite_float_policy = NonFiniteFloatPolicy::AsString;
     opts.with_snippet = false;
 
-    serde_saphyr::from_str_with_options::<Val>(text, opts).map_err(map_yaml_err)
+    serde_saphyr::from_str_with_options::<T>(text, opts).map_err(map_yaml_err)
 }
 
 fn map_yaml_err(err: YamlError) -> ImportError {
@@ -310,7 +379,20 @@ fn map_yaml_err(err: YamlError) -> ImportError {
     ImportError::Syntax { line }
 }
 
+pub(crate) fn parse_yaml(text: &str) -> Result<Val, ImportError> {
+    from_yaml(text)
+}
+
 /// 解析 JSON 为通用 `Val`。
 pub(crate) fn parse_json(text: &str) -> Result<Val, ImportError> {
-    serde_json::from_str::<Val>(text).map_err(|e| ImportError::Syntax { line: e.line().max(1) })
+    from_json(text)
+}
+
+/// 读整份配置。`text` 两头没有空白。
+pub(crate) fn parse_page(text: &str) -> Result<Page, ImportError> {
+    if text.starts_with('{') { from_json(text) } else { from_yaml(text) }
+}
+
+fn from_json<T: DeserializeOwned>(text: &str) -> Result<T, ImportError> {
+    serde_json::from_str::<T>(text).map_err(|e| ImportError::Syntax { line: e.line().max(1) })
 }

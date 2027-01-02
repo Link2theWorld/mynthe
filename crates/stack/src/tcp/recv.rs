@@ -16,6 +16,8 @@ pub const SHIFT: u8 = 7;
 /// 一开始最多攒多少没被读走的，和最多放大到多少。
 const FIRST_LIMIT: usize = 128 * 1024;
 const LAST_LIMIT: usize = 6 << 20;
+/// 内存紧时。来回 50 毫秒也能跑到每秒 20 兆字节。
+const LAST_SPARING: usize = 1 << 20;
 /// 不够两包时，确认最多攒多久。
 const HOLD: Duration = Duration::from_millis(10);
 /// 开头这么多字节，每次都马上确认，好让对方快点加速。
@@ -35,6 +37,7 @@ pub struct Receiver {
     edge: u64,
     pub shift: u8,
     limit: usize,
+    last_limit: usize,
     /// 先到的，和它们连成的一段段。
     late: BTreeMap<u64, Bytes>,
     runs: Vec<Run>,
@@ -52,13 +55,14 @@ pub struct Receiver {
 }
 
 impl Receiver {
-    pub fn new() -> Self {
+    pub fn new(sparing: bool) -> Self {
         Self {
             first: 0,
             nxt: 0,
             edge: 0,
             shift: 0,
             limit: FIRST_LIMIT,
+            last_limit: if sparing { LAST_SPARING } else { LAST_LIMIT },
             late: BTreeMap::new(),
             runs: Vec::new(),
             recent: [0; MAX_RUNS],
@@ -262,7 +266,7 @@ impl Receiver {
         }
         let read = (taken - self.looked.0) as usize;
         let want = read * 3 + 16 * mss;
-        self.limit = self.limit.max(want.min(LAST_LIMIT));
+        self.limit = self.limit.max(want.min(self.last_limit));
         self.looked = (taken, Some(now));
     }
 

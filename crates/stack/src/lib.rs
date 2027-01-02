@@ -65,6 +65,8 @@ pub struct Shape {
     pub accept: bool,
     /// 最多同时有多少条 TCP 连接，超过的回一个“拒绝”。
     pub connections: usize,
+    /// 内存紧：每条连接少攒一点。
+    pub sparing: bool,
 }
 
 /// 有人来连，或者有数据报来了。
@@ -306,6 +308,7 @@ fn fuzz_packet(data: &[u8]) {
         mtu: 1500,
         accept: true,
         connections: 16,
+        sparing: false,
     };
     let hub = Arc::new(WakeHub::default());
     let udp = Arc::new(UdpShared::new(shape.own.clone(), 1500, hub));
@@ -320,7 +323,8 @@ fn fuzz_established(data: &[u8]) {
     let now = Instant::now();
     let local = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 80);
     let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2)), 40000);
-    let shape = Shape { own: vec![local.ip()], mtu: 1500, accept: true, connections: 16 };
+    let shape =
+        Shape { own: vec![local.ip()], mtu: 1500, accept: true, connections: 16, sparing: false };
     let hub = Arc::new(WakeHub::default());
     let udp = Arc::new(UdpShared::new(shape.own.clone(), 1500, hub));
     let (tx, mut rx) = arrivals_channel();

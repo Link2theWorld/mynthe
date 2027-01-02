@@ -1,5 +1,6 @@
 //! 测线路通不通、多快。
 
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -95,9 +96,14 @@ impl Hub {
 
     /// 刚开始用，或者换了计划：自动挑的组里没测过的都先测一遍，不等有人来用。
     pub(crate) fn test_fresh(self: &Arc<Self>, setup: &Arc<Setup>) {
-        if !self.exit.is_down() {
+        if self.may_call_out() {
             setup.groups.automatic().for_each(|id| self.test(setup, id, Which::Unknown));
         }
+    }
+
+    /// 可以自己联网：开着，也有网。
+    pub(crate) fn may_call_out(&self) -> bool {
+        !self.exit.is_down() && !self.resting.load(Relaxed)
     }
 
     /// 这一组里有没有正在测的。
@@ -164,7 +170,7 @@ pub(crate) async fn keep_testing(hub: Weak<Hub>) {
         }
         let Some(hub) = hub.upgrade() else { return };
         hub.pings.tidy();
-        let Some(setup) = hub.now.get().filter(|_| !hub.exit.is_down()) else {
+        let Some(setup) = hub.now.get().filter(|_| hub.may_call_out()) else {
             lull(hub, &mut seen).await;
             continue;
         };

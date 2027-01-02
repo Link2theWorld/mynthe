@@ -4,13 +4,14 @@ use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
 use hello::Hello;
 use intake::Ask;
 use line::{BuildError, Dial, Line, Parts};
-use model::{Listen, Plan, Transport};
+use model::{Doors, Listen, Plan, Transport};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as Turn, broadcast, watch};
 use tokio::task::{JoinHandle, JoinSet};
@@ -151,13 +152,50 @@ impl Engine {
     /// 去向没变的连接不断开，变了的断开。
     pub async fn apply(&self, plan: Plan) -> Result<(), StartError> {
         let _turn = self.turn.lock().await;
+        let doors = Doors { listen: plan.listen.clone(), tun: plan.tun.clone() };
+        self.change(doors, Some(plan), false).await
+    }
+
+    /// 装好，但是关着：一个口子都不开，也不自己联网。叫 `open` 就能用。
+    pub async fn lay(&self, plan: Plan) -> Result<(), StartError> {
+        let _turn = self.turn.lock().await;
+        self.change(Doors::default(), Some(plan), true).await
+    }
+
+    /// 计划不变，只开、关口子。`resting` 是关着，要和什么口子都没写一起用。
+    pub async fn open(&self, doors: Doors, resting: bool) -> Result<(), StartError> {
+        let _turn = self.turn.lock().await;
+        let own: Vec<_> = doors.tun.iter().flat_map(|t| t.address.iter().map(|a| a.ip)).collect();
+        if let Some(resolver) = self.hub.now.get().as_ref().and_then(|n| n.resolver.as_ref()) {
+            resolver.avoid(&own);
+        }
+        self.change(doors, None, resting).await
+    }
+
+    /// 计划里写了解析服务器。
+    pub fn has_names(&self) -> bool {
+        self.hub.now.get().is_some_and(|n| n.resolver.is_some())
+    }
+
+    async fn change(
+        &self,
+        Doors { listen: listens, tun }: Doors,
+        plan: Option<Plan>,
+        resting: bool,
+    ) -> Result<(), StartError> {
         let before = self.hub.now.get();
-        let (listens, tun) = (plan.listen.clone(), plan.tun.clone());
-        let (take, serve, mesh) = (plan.take.clone(), plan.serve.clone(), plan.mesh.clone());
+        let (take, serve, mesh) = match &plan {
+            Some(plan) => (plan.take.clone(), plan.serve.clone(), plan.mesh.clone()),
+            None => Default::default(),
+        };
         // 一个口子都没开的，是关着，只把计划放在这里：什么都不测。
         let doors = [listens.is_empty(), take.is_empty(), serve.is_empty()];
         let in_use = doors.contains(&false) || tun.is_some() || mesh.is_some();
-        let next = Arc::new(self.build(plan, before.clone()).await?);
+        let next = match (plan, &before) {
+            (Some(plan), _) => Arc::new(self.build(plan, before.clone()).await?),
+            (None, Some(before)) => before.clone(),
+            (None, None) => return Ok(()),
+        };
         let take = self.takers.prepare(&take).await?;
         let serve = self.outside.prepare(&serve).await?;
         // 可能要先放开旧口子，所以排在只做准备的后面。再往后哪一步没成，旧口子自己会装回去。
@@ -168,6 +206,7 @@ impl Engine {
             None => false,
         };
         // 从这里开始不会再失败。
+        self.hub.resting.store(resting, Relaxed);
         self.hub.now.set(Some(next.clone()));
         // 手机上已经保护好的不用重来，只换掉没有 VPN 的时候开的。
         let phone = self.hub.exit.phone.as_ref();

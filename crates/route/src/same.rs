@@ -118,7 +118,7 @@ fn a_table_answers_like_going_one_by_one() {
     for _ in 0..4000 {
         let rules: Vec<_> = (0..rng.range(14)).map(|_| rule(rng)).collect();
         let [one, two] =
-            [true, false].map(|t| compile_rules(rules.clone(), &geo, &sets, t).unwrap());
+            [true, false].map(|t| compile_rules(rules.clone(), &geo, &sets, t, || ()).unwrap());
         for _ in 0..25 {
             walk(rng, [&one, &two], rules.len());
         }
@@ -143,7 +143,7 @@ fn two_hundred_thousand_rules() {
     let mut took = Vec::new();
     for tabled in [true, false] {
         let began = Instant::now();
-        let built = compile_rules(rules.clone(), &geo, &sets, tabled).unwrap();
+        let built = compile_rules(rules.clone(), &geo, &sets, tabled, || ()).unwrap();
         let build = began.elapsed();
         // 一条条看的很慢，少查几次。
         let times = if tabled { 1000 } else { 5 };

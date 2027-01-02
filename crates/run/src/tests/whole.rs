@@ -65,7 +65,7 @@ impl Computer {
         let catch = Catch::new(engine.hub.clone(), "tun", "", true);
         let task = tokio::spawn(take_in(ours, arrivals, catch));
         let own = vec![[198, 18, 0, 1].into()];
-        let shape = Shape { own, mtu: 1500, accept: false, connections: 1000 };
+        let shape = Shape { own, mtu: 1500, accept: false, connections: 1000, sparing: false };
         Self(Stack::start(shape, Arc::new(near)).0, task.abort_handle())
     }
 

@@ -183,6 +183,7 @@ async fn hundred_million_bytes_exact() {
             mtu: 1500,
             accept: false,
             connections: 64,
+            sparing: false,
         },
         wa,
     );
@@ -192,6 +193,7 @@ async fn hundred_million_bytes_exact() {
             mtu: 1500,
             accept: true,
             connections: 64,
+            sparing: false,
         },
         wb,
     );
@@ -248,6 +250,7 @@ async fn survives_two_percent_loss_and_reorder() {
             mtu: 1500,
             accept: false,
             connections: 64,
+            sparing: false,
         },
         wa,
     );
@@ -257,6 +260,7 @@ async fn survives_two_percent_loss_and_reorder() {
             mtu: 1500,
             accept: true,
             connections: 64,
+            sparing: false,
         },
         wb,
     );
@@ -301,6 +305,7 @@ async fn thousand_concurrent_connections() {
             mtu: 1500,
             accept: false,
             connections: 2048,
+            sparing: false,
         },
         wa,
     );
@@ -310,6 +315,7 @@ async fn thousand_concurrent_connections() {
             mtu: 1500,
             accept: true,
             connections: 2048,
+            sparing: false,
         },
         wb,
     );
@@ -389,6 +395,7 @@ async fn ten_thousand_idle_connections_memory_and_latency() {
             mtu: 1500,
             accept: false,
             connections: 12_000,
+            sparing: false,
         },
         wa,
     );
@@ -398,6 +405,7 @@ async fn ten_thousand_idle_connections_memory_and_latency() {
             mtu: 1500,
             accept: true,
             connections: 12_000,
+            sparing: false,
         },
         wb,
     );
@@ -461,6 +469,7 @@ async fn high_latency_grows_window_and_shrinks_after_idle() {
             mtu: 1500,
             accept: false,
             connections: 32,
+            sparing: false,
         },
         wa,
     );
@@ -470,6 +479,7 @@ async fn high_latency_grows_window_and_shrinks_after_idle() {
             mtu: 1500,
             accept: true,
             connections: 32,
+            sparing: false,
         },
         wb,
     );

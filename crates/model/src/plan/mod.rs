@@ -143,6 +143,13 @@ pub struct Plan {
     pub lines: Vec<LineSpec>,
 }
 
+/// 计划里只管从哪里收流量的那几项。别的都没变时，只换它们就能开、能关，不用整份重来。
+#[derive(Debug, Clone, Default)]
+pub struct Doors {
+    pub listen: Vec<Listen>,
+    pub tun: Option<TunSpec>,
+}
+
 /// 怎么分流。什么都不写就是按规则走，而规则也没写时一律拒绝。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

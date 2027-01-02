@@ -118,8 +118,13 @@ impl Mesh {
         let core = Arc::new(core);
 
         let packets = Arc::new(MeshPackets::new(core.clone(), rx_rx));
-        let shape =
-            Shape { own: config.addresses.clone(), mtu: MESH_MTU, accept: true, connections: 4096 };
+        let shape = Shape {
+            own: config.addresses.clone(),
+            mtu: MESH_MTU,
+            accept: true,
+            connections: 4096,
+            sparing: false,
+        };
         let (stack, arrivals) = Stack::start(shape, packets);
 
         let rx_task = tokio::spawn(rx_loop(core.clone()));

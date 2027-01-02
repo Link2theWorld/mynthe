@@ -58,7 +58,8 @@ pub fn prepare(
     picks: &BTreeMap<Box<str>, Box<str>>,
     fits: Fits,
 ) -> Result<Ready, Bad> {
-    let mut own = load(home.clone(), &text, picks.clone(), fits)?;
+    let (digest, packed) = (digest(&text), Packed::new(&text));
+    let mut own = load(home.clone(), text, picks.clone(), fits)?;
     let faces = Faces::new(&mut own);
     // 缺不缺密码，要等界面的设置盖上来以后再看。
     own.notes.retain(|n| *n.why != *LAN_NEEDS_LOGIN);
@@ -67,14 +68,13 @@ pub fn prepare(
     let short = |g: &&GroupFace| matches!(&g.aim, Aim::Group(name) if lost.contains(&**name));
     let short = faces.groups.iter().filter(short).map(fewer);
     let warnings = other.into_iter().map(warning).chain(short).collect();
-    let digest = digest(&text);
-    let (mut draft, text, log, logins) = (own.draft, Packed::new(&text), own.log, own.logins);
+    let (mut draft, log, logins) = (own.draft, own.log, own.logins);
     let files = own.files;
     let wanted = match draft.send {
         Send::Rules => geo::place(&mut draft, &home, &own.geo),
         _ => Vec::new(),
     };
-    Ok(Ready { draft, files, faces, warnings, digest, text, wanted, log, logins })
+    Ok(Ready { draft, files, faces, warnings, digest, text: packed, wanted, log, logins })
 }
 
 /// 一份配置的指纹。
@@ -84,22 +84,17 @@ pub fn digest(text: &[u8]) -> String {
 
 fn load(
     home: PathBuf,
-    text: &[u8],
+    text: Text,
     picks: BTreeMap<Box<str>, Box<str>>,
     fits: Fits,
 ) -> Result<Own, Bad> {
-    let mut given = Given { folder: home, parts: BTreeMap::new(), picks, fits: Some(fits) };
-    let read = |given: &Given| own::read(text, given).map_err(Bad::rejected);
-    let mut own = read(&given)?;
-    // 名单要先知道放在哪里才读得到，所以有名单的读两遍。
-    for source in &own.sources {
-        if let Ok(part) = read_file(&source.path) {
-            given.parts.insert(source.name.clone(), part.to_vec());
-        }
-    }
-    if !given.parts.is_empty() {
-        own = read(&given)?;
-    }
+    let page = own::open(&text).map_err(Bad::rejected)?;
+    drop(text);
+    run::tidy();
+    let read = |(name, path): (_, PathBuf)| Some((name, read_file(&path).ok()?.to_vec()));
+    let parts = page.lists(&home).into_iter().filter_map(read).collect();
+    let given = Given { folder: home, parts, picks, fits: Some(fits), breathe: Some(run::tidy) };
+    let own = page.read(&given).map_err(Bad::rejected)?;
     // 一条规则看不懂就整份不要：悄悄丢掉它，流量就会照后面的规则走，去了别的地方。
     let lost = own.notes.iter().filter(|n| n.place == Place::Rule && n.level == Level::Dropped);
     let lost: Vec<_> = lost.map(Issue::new).collect();

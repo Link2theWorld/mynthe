@@ -242,9 +242,6 @@ fn estimate_own_bytes(own: &crate::own::Own) -> usize {
             total += xs.iter().map(|s| s.len()).sum::<usize>();
         }
     }
-    total += own.rules.capacity() * size_of::<crate::own::RuleFace>();
-    for f in &own.rules {
-        total += f.kind.len() + f.payload.len() + f.target.len();
-    }
-    total
+    // 原来的样子是压紧的：每条 8 个字节，加上内容。
+    total + own.rules.iter().map(|f| 8 + f.payload.len()).sum::<usize>()
 }

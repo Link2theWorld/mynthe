@@ -43,6 +43,8 @@ ALLOWED = {
     "crates/system/src/net/linux.rs": {"unsafe_code"},
     "crates/system/src/net/mac.rs": {"unsafe_code"},
     "lib/src/ffi.rs": {"unsafe_code"},
+    # 量内存的台子，不进成品。
+    "lib/examples/memory/mac.rs": {"unsafe_code", "clippy::unwrap_used", "clippy::expect_used", "clippy::indexing_slicing", "clippy::print_stdout"},
     "crates/system/src/net/unix.rs": {"unsafe_code"},
     "crates/system/src/net/windows.rs": {"unsafe_code"},
     "crates/system/src/mac_store.rs": {"unsafe_code"},

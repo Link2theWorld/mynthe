@@ -79,6 +79,7 @@ async fn speed(road: Road, seed: u64, bytes: usize) -> f64 {
         mtu: 1400,
         accept,
         connections: 8,
+        sparing: false,
     };
     let begun = Instant::now();
     let (client, _none) = Stack::start(shape([10, 0, 0, 1], false), left);
