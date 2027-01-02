@@ -2,11 +2,12 @@
 //! 本地 TLS 1.3 后备网站、测试目标与简易转发泵。
 #![allow(dead_code)]
 
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use boring::asn1::{Asn1Integer, Asn1Time};
@@ -26,7 +27,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 
-use crate::{Arrival, Door};
+use crate::{Arrival, Door, Inbox};
 
 pub const TEST_NAME: &str = "test.example";
 pub const COVER_HTTP_REPLY: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 14\r\nConnection: close\r\n\r\nhello reality\n";
@@ -319,18 +320,23 @@ pub async fn start_https_cover(big_body: Option<usize>) -> u16 {
     port
 }
 
-/// 起一个 `Door` 并在后台模拟 `run` 把 `Arrival` 接到 127.0.0.1 目标。
+/// 起一个 `Door`，访客要的都接到 127.0.0.1 上。
 pub async fn start_door_relay(door: Arc<dyn Door>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (tx, mut rx) = mpsc::channel::<Arrival>(128);
+    let inbox = relay();
     tokio::spawn(async move {
         while let Ok((conn, from)) = listener.accept().await {
-            let door = door.clone();
-            let tx = tx.clone();
-            tokio::spawn(async move { door.tcp(conn, from, tx).await });
+            let (door, inbox) = (door.clone(), inbox.clone());
+            tokio::spawn(async move { door.tcp(conn, from, inbox).await });
         }
     });
+    port
+}
+
+/// 模拟 `run`：把访客要的都接到 127.0.0.1 上。
+pub fn relay() -> Inbox {
+    let (tx, mut rx) = mpsc::channel::<Arrival>(128);
     tokio::spawn(async move {
         while let Some(arrival) = rx.recv().await {
             match arrival {
@@ -354,9 +360,13 @@ pub async fn start_door_relay(door: Arc<dyn Door>) -> u16 {
                         let sock = Arc::new(sock);
                         let s_recv = sock.clone();
                         let ch_send = channel.clone();
+                        // 都接到本机了，回来时还要写成他原来问的那个地址。
+                        let asked = Arc::new(Mutex::new(HashMap::new()));
+                        let names = asked.clone();
                         let up = tokio::spawn(async move {
                             while let Ok((to, data)) = channel.recv().await {
                                 let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, to.port));
+                                names.lock().unwrap().insert(addr.port(), to);
                                 if sock.send_to(&data, addr).await.is_err() {
                                     break;
                                 }
@@ -364,7 +374,8 @@ pub async fn start_door_relay(door: Arc<dyn Door>) -> u16 {
                         });
                         let mut buf = vec![0u8; 65_536];
                         while let Ok((n, from)) = spare::hear(&s_recv, &mut buf).await {
-                            let dest = Dest::from(from);
+                            let dest = asked.lock().unwrap().get(&from.port()).cloned();
+                            let dest = dest.unwrap_or_else(|| from.into());
                             if ch_send
                                 .send(&dest, bytes::Bytes::copy_from_slice(&buf[..n]))
                                 .await
@@ -376,10 +387,11 @@ pub async fn start_door_relay(door: Arc<dyn Door>) -> u16 {
                         up.abort();
                     });
                 }
+                Arrival::Ping { ping, .. } => ping.answer_as_self(),
             }
         }
     });
-    port
+    tx
 }
 
 pub fn pattern(at: usize) -> u8 {

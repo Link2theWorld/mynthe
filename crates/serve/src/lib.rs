@@ -27,6 +27,7 @@ mod trojan;
 mod two_simple;
 mod vless;
 mod vmess;
+mod wireguard;
 mod xudp;
 
 use std::net::SocketAddr;
@@ -53,6 +54,8 @@ pub enum Arrival {
     /// 一个收发数据报的通道，对应访客那边的一个 UDP 套接字。
     /// `recv` 拿到的是访客要发给谁、发什么；`send` 的头一个参数是从哪里回来的。
     Datagrams { seat: Seat, from: SocketAddr, channel: Arc<dyn Datagrams> },
+    /// 访客在 ping 一个地址。
+    Ping { seat: Seat, from: SocketAddr, ping: stack::Ping },
 }
 
 /// 告诉访客目标连上了没有。有的协议不用说，就是空的。
@@ -133,8 +136,16 @@ pub struct Kind {
     pub fuzz: &'static [Fuzz],
 }
 
-pub const KINDS: &[Kind] =
-    &[hy2::KIND, naive::KIND, ss::KIND, trojan::KIND, two_simple::KIND, vless::KIND, vmess::KIND];
+pub const KINDS: &[Kind] = &[
+    hy2::KIND,
+    naive::KIND,
+    ss::KIND,
+    trojan::KIND,
+    two_simple::KIND,
+    vless::KIND,
+    vmess::KIND,
+    wireguard::KIND,
+];
 
 pub fn build(parts: Parts) -> Result<Arc<dyn Door>, ServeError> {
     if parts.spec.users.is_empty() {

@@ -167,6 +167,53 @@ async fn the_inside_is_out_of_reach() {
     engine.stop().await;
 }
 
+/// WireGuard 的访客 ping 一个地址：规则许的才去，服务器自己和内网的照样碰不到。
+#[tokio::test]
+async fn pings_stay_outside_too() {
+    use std::net::{IpAddr, Ipv4Addr};
+    // 随便写的两把钥匙：私钥是 32 个 1、32 个 2。
+    const SERVER: [&str; 2] = [
+        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "pOCSkrZRwni5dyxWn1+puxPZBrRqtoyd+dwrRAn4ogk=",
+    ];
+    const GUEST: [&str; 2] = [
+        "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "zo060cy2M+x7cMF4FKXHbs0CloUFDTRHRboFhw5YfVk=",
+    ];
+    let text = |allow: bool| {
+        format!(
+            "[[rule]]\nwhen=\"always\"\nto=\"direct\"\n\
+             [[serve]]\nname=\"门\"\nkind=\"wireguard\"\naddress=\"[::1]:0\"\n\
+             allow_private={allow}\nusers=[{{name=\"客\", password=\"{}\"}}]\n\
+             settings={{private_key=\"{}\"}}\n",
+            GUEST[1], SERVER[0]
+        )
+    };
+    for allow in [false, true] {
+        let (engine, dial) = engine(&text(allow)).await;
+        let at = engine.outer_addresses().await[0];
+        let line = line::build(line::Parts {
+            kind: "wireguard".into(),
+            server: at.into(),
+            settings: toml::from_str(&format!(
+                "private_key=\"{}\"\naddresses=[\"10.0.0.2/32\"]\n\
+                 [[peers]]\npublic_key=\"{}\"\nallowed=[\"0.0.0.0/0\"]\n",
+                GUEST[0], SERVER[1]
+            ))
+            .unwrap(),
+            dial: Arc::new(Counting(0.into())),
+            hello: Arc::new(hello::Hello::load(None).unwrap()),
+        })
+        .unwrap();
+        let ask = line::Ask { hops: 64, seq: 1, data: Bytes::from_static(b"hi") };
+        let pong = line.ping(IpAddr::V4(Ipv4Addr::LOCALHOST), &ask);
+        let answered = timeout(Duration::from_secs(1), pong).await.is_ok_and(|p| p.is_ok());
+        assert_eq!((answered, dial.0.load(Ordering::SeqCst)), (allow, allow.into()));
+        line.close();
+        engine.stop().await;
+    }
+}
+
 /// 访客的数据报：来回都通，回来的写着是从哪里来的。
 #[tokio::test]
 async fn packets_go_both_ways() {

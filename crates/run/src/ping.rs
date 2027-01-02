@@ -163,9 +163,11 @@ impl Hub {
 
     async fn echo(self: &Arc<Self>, ping: &Ping, mut seen: Seen, since: Instant) -> Option<Pong> {
         let setup = self.now.get()?;
+        // 别的机器来问的，早就知道不是本机的程序。
+        let known = seen.program.is_some();
         let mut said = self.consult(&setup, &mut seen).await.ok()?;
         // ping 没有端口，查不出是哪个程序问的。规则要看程序，就不敢肯定，绝不因此直连。
-        said.not_direct |= seen.program.is_some();
+        said.not_direct |= !known && seen.program.is_some();
         let (way, _) = self.settle(&setup, said, &seen).await;
         let way = match setup.for_datagrams(way) {
             // 传不了数据报的线路，也量得出通不通、多快。
@@ -204,7 +206,7 @@ impl Hub {
         // 程序问的是哪种地址，就尽量找同一种的。
         let same = found.iter().find(|ip| ip.is_ipv4() == ping.to.is_ipv4());
         let to = *same.or(found.first())?;
-        if fence::is_nowhere(to) {
+        if fence::is_nowhere(to) || !self.may_reach(seen, to) {
             return None;
         }
         let mut pong = self.tools.dial.ping(to, &ping.ask).await.ok()?;

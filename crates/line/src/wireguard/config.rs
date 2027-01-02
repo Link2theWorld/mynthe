@@ -13,9 +13,9 @@ use serde::Deserialize;
 use crate::{BuildError, Parts};
 
 /// WireGuard 默认 MTU（IPv4 1500 减去 20 IP + 8 UDP + 32 WG 传输头 = 1440，保守取 1420 兼容 IPv6 传输）。
-const DEFAULT_MTU: u16 = 1420;
+pub const DEFAULT_MTU: u16 = 1420;
 /// 最小 MTU（IPv6 要求，RFC 8200 第 5 节）。
-const MIN_MTU: u16 = 1280;
+pub const MIN_MTU: u16 = 1280;
 
 /// 32 字节密钥容器：调试输出不泄露内容，丢弃时就地清零。
 pub struct WipeKey([u8; 32]);

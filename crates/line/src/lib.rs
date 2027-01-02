@@ -66,6 +66,9 @@ pub mod parts {
     pub mod two_simple {
         pub use crate::two_simple::{head, lanes, pump, rhythm, stripe, stripe_tx, tunnel, wire};
     }
+    pub mod wireguard {
+        pub use crate::wireguard::config::{DEFAULT_MTU, MIN_MTU, WipeKey, decode_base64_32};
+    }
     pub mod vmess {
         pub use crate::vmess::{chunk, crypto, header, stream};
     }

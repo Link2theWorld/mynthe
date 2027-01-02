@@ -118,7 +118,7 @@ pub async fn exercise_socks(socks: u16, target: &Dest) {
     let total = 2 << 20;
     let data: Vec<u8> = (0..total).map(pattern).collect();
 
-    let mut s = socks5_tcp(socks, target.port).await;
+    let mut s = socks5_to(socks, target).await;
     s.write_all(b"E").await.unwrap();
     s.write_all(&data[..50_000]).await.unwrap();
     s.shutdown().await.unwrap();
@@ -126,14 +126,14 @@ pub async fn exercise_socks(socks: u16, target: &Dest) {
     within(s.read_to_end(&mut back)).await.unwrap();
     assert!(back == data[..50_000], "来回不对，收到 {}", back.len());
 
-    let mut s = socks5_tcp(socks, target.port).await;
+    let mut s = socks5_to(socks, target).await;
     s.write_all(b"D").await.unwrap();
     s.write_u64(total as u64).await.unwrap();
     let mut back = Vec::new();
     within(s.read_to_end(&mut back)).await.unwrap();
     assert!(back == data, "下载不对，收到 {}", back.len());
 
-    let mut s = socks5_tcp(socks, target.port).await;
+    let mut s = socks5_to(socks, target).await;
     s.write_all(b"U").await.unwrap();
     s.write_u64(total as u64).await.unwrap();
     within(s.write_all(&data)).await.unwrap();
@@ -155,15 +155,23 @@ pub async fn exercise_datagrams(client: &dyn Line) {
 }
 
 pub async fn socks5_tcp(socks_port: u16, target_port: u16) -> TcpStream {
+    socks5_to(socks_port, &Dest::new(Host::V4(Ipv4Addr::LOCALHOST), target_port)).await
+}
+
+/// 地址的写法：种类、四个字节、端口。
+fn socks5_address(to: &Dest) -> Vec<u8> {
+    let Host::V4(ip) = to.host else { panic!("只用 IPv4") };
+    [&[1], &ip.octets()[..], &to.port.to_be_bytes()].concat()
+}
+
+async fn socks5_to(socks_port: u16, to: &Dest) -> TcpStream {
     let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, socks_port)).await.unwrap();
     s.set_nodelay(true).unwrap();
     s.write_all(&[5, 1, 0]).await.unwrap();
     let mut ans = [0u8; 2];
     within(s.read_exact(&mut ans)).await.unwrap();
     assert_eq!(ans, [5, 0]);
-    let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
-    req.extend_from_slice(&target_port.to_be_bytes());
-    s.write_all(&req).await.unwrap();
+    s.write_all(&[&[5, 1, 0], &socks5_address(to)[..]].concat()).await.unwrap();
     let mut reply = [0u8; 10];
     within(s.read_exact(&mut reply)).await.unwrap();
     assert_eq!(reply[1], 0, "SOCKS5 连接目标失败");
@@ -171,6 +179,10 @@ pub async fn socks5_tcp(socks_port: u16, target_port: u16) -> TcpStream {
 }
 
 pub async fn socks5_udp_echo(socks_port: u16, udp_port: u16) {
+    socks5_udp_echo_to(socks_port, &Dest::new(Host::V4(Ipv4Addr::LOCALHOST), udp_port)).await;
+}
+
+pub async fn socks5_udp_echo_to(socks_port: u16, to: &Dest) {
     let mut ctrl = TcpStream::connect((Ipv4Addr::LOCALHOST, socks_port)).await.unwrap();
     ctrl.write_all(&[5, 1, 0]).await.unwrap();
     let mut ans = [0u8; 2];
@@ -182,9 +194,7 @@ pub async fn socks5_udp_echo(socks_port: u16, udp_port: u16) {
     let relay_port = u16::from_be_bytes([reply[8], reply[9]]);
 
     let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let mut pkt = vec![0, 0, 0, 1, 127, 0, 0, 1];
-    pkt.extend_from_slice(&udp_port.to_be_bytes());
-    pkt.extend_from_slice(b"hello-xray-udp");
+    let pkt = [&[0, 0, 0], &socks5_address(to)[..], b"hello-xray-udp"].concat();
     sock.send_to(&pkt, (Ipv4Addr::LOCALHOST, relay_port)).await.unwrap();
     let mut buf = [0u8; 256];
     let (n, _) = within(sock.recv_from(&mut buf)).await.unwrap();

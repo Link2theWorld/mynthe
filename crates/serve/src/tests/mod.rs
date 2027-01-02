@@ -264,6 +264,7 @@ pub fn spawn_inbox() -> (Inbox, JoinHandle<()>) {
                         t1.abort();
                     });
                 }
+                Arrival::Ping { ping, .. } => ping.answer_as_self(),
             }
         }
     });

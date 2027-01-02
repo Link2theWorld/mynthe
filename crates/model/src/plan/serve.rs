@@ -11,10 +11,11 @@ use crate::User;
 pub struct ServeSpec {
     /// 规则里用它认是从哪个口子进来的。
     pub name: Box<str>,
-    /// `vless`、`hy2`、`naive`、`ss`。
+    /// `vless`、`hy2`、`naive`、`ss`、`vmess`、`trojan`、`2simple`、`wireguard`。
     pub kind: Box<str>,
     pub address: SocketAddr,
-    /// 谁能连。密码的写法看协议：`vless` 是 UUID，`ss` 是 base64 的密钥，别的随便定。
+    /// 谁能连。密码的写法看协议：`vless` 是 UUID，`ss` 2022 版是 base64 的密钥，
+    /// `wireguard` 是他的公钥，别的随便定。
     pub users: Vec<User>,
     /// 每个访客同时最多开多少条连接。
     #[serde(default = "connections")]
@@ -30,7 +31,7 @@ impl ServeSpec {
     /// 占不占 TCP、占不占 UDP。
     fn takes(&self) -> [bool; 2] {
         match &*self.kind {
-            "hy2" => [false, true],
+            "hy2" | "wireguard" => [false, true],
             "ss" => [true, true],
             _ => [true, false],
         }

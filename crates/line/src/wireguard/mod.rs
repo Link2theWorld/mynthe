@@ -4,7 +4,7 @@
 //!     TCP 连接（`Line::open`）、UDP 数据报通道（`Line::datagrams`）、`ping` 与关闭清理。
 //! 不管：用户态 TCP/IP 协议栈（在 `stack`）、底层 UDP 拨号（通过 `Dial`）。
 
-mod config;
+pub mod config;
 #[cfg(test)]
 mod tests;
 mod tunnel;

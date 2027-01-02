@@ -206,6 +206,14 @@ impl Visitors {
                         }
                     });
                 }
+                Arrival::Ping { seat, from, ping } => {
+                    let Some(turn) = self.hub.pings.enter() else { continue };
+                    let seen = self.seen(Transport::Udp, &seat, from, Dest::new(ping.to.into(), 0));
+                    busy.spawn(async move {
+                        let _held = (guest, seat, turn);
+                        hub.pinged(ping, seen).await;
+                    });
+                }
                 Arrival::Datagrams { seat, from, channel } => {
                     let seen = self.seen(Transport::Udp, &seat, from, from.into());
                     busy.spawn(async move {
