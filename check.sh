@@ -29,7 +29,7 @@ go desktop-has-no-server desktop_only
 settle
 [ $failed = 0 ] || exit 1
 cargo build --workspace --tests --quiet --features mynthe/standalone || exit 1
-go tests cargo test --workspace --quiet --features mynthe/standalone
+go tests cargo test --workspace --quiet --no-fail-fast --features mynthe/standalone
 settle
 # 手机上用的库，带上只有测试版才有的那两个请求。
 go tests-phone cargo test --quiet -p mynthe-lib --features drill

@@ -51,9 +51,9 @@ fn ports_written_in_the_file_come_along() {
     let head = "port: 7893\nallow-lan: true\nbind-address: 192.0.2.9\nauthentication: ['me:pw']\n";
     let (said, plan) = convert("lan", &format!("{head}{LINES}"));
     assert_eq!(listens(&plan), [("192.0.2.9:7893".to_owned(), true, 1)]);
-    assert!(!said.contains("without a password"), "{said}");
+    assert!(!said.contains("Only this device"), "{said}");
     let (said, _) = convert("open", &format!("port: 7893\nallow-lan: true\n{LINES}"));
-    assert!(said.contains("without a password"), "{said}");
+    assert!(said.contains("Only this device can use it"), "{said}");
 }
 
 #[test]
