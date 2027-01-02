@@ -23,7 +23,7 @@ use crate::decide::{Said, Say, Seen};
 use crate::exit::Exit;
 use crate::finder::{self, Ends, Finder, Naming, Queue, Waiting};
 use crate::flows::{FailedNote, Failure, Flow, Flows, Guest, How, Seat, Stopwatch, Timing};
-use crate::moves::{Ways, failure_code, failure_kind};
+use crate::moves::{Ways, failure_kind};
 use crate::overhear;
 use crate::ping::Pings;
 use crate::relay::relay;
@@ -325,11 +325,8 @@ impl Hub {
         }
         timing.asked = timing.asked.or_else(|| self.asked_before(&seen));
         let naming = seen.naming.clone().filter(|_| seen.program.is_none());
-        let failure = Failure {
-            kind: failure_kind(error),
-            code: failure_code(error),
-            text: error.to_string(),
-        };
+        let failure =
+            Failure { kind: failure_kind(error), code: error.code(), text: error.to_string() };
         let mut note = FailedNote { seen, rule, to, way, timing, failure, program: None };
         let Some(naming) = naming else { return self.flows.fail(note) };
         let hub = self.clone();

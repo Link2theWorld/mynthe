@@ -13,6 +13,8 @@ use tokio::sync::{Semaphore, mpsc};
 pub const BATCH: usize = 50 << 10;
 /// 额度最多攒多少，免得乱补把数加爆。
 const MOST_CREDIT: usize = 1 << 16;
+/// 界面没写额度时先给多少。
+const USUAL_CREDIT: usize = 16;
 
 /// 那头不在了。
 #[derive(Debug)]
@@ -38,8 +40,10 @@ impl Credit {
 }
 
 impl Feed {
-    pub fn new(sub: u64, credit: usize, out: mpsc::Sender<Vec<u8>>) -> (Self, Credit) {
-        let credit = Arc::new(Semaphore::new(credit.min(MOST_CREDIT)));
+    /// `credit` 没写时先给 `USUAL_CREDIT`：界面忘了写，也不能只说一句就不说了。
+    pub fn new(sub: u64, credit: Option<usize>, out: mpsc::Sender<Vec<u8>>) -> (Self, Credit) {
+        let credit = credit.unwrap_or(USUAL_CREDIT).min(MOST_CREDIT);
+        let credit = Arc::new(Semaphore::new(credit));
         (Self { sub, seq: 0, credit: credit.clone(), out }, Credit(credit))
     }
 
@@ -106,7 +110,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn stops_when_the_credit_runs_out() {
         let (out, mut said) = mpsc::channel(16);
-        let (mut feed, credit) = Feed::new(3, 1, out);
+        let (mut feed, credit) = Feed::new(3, Some(1), out);
         feed.say(&[json!(1), json!(2)], 0).await.unwrap();
         assert_eq!(
             read(&said.recv().await.unwrap()),
@@ -126,7 +130,7 @@ mod tests {
     #[tokio::test]
     async fn long_batches_are_split() {
         let (out, mut said) = mpsc::channel(64);
-        let (mut feed, credit) = Feed::new(1, 0, out);
+        let (mut feed, credit) = Feed::new(1, Some(0), out);
         credit.add(usize::MAX);
         let many: Vec<_> = (0..5000).map(|i| json!({ "n": i, "x": "很长".repeat(5) })).collect();
         feed.say(&many, 0).await.unwrap();

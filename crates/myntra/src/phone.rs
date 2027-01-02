@@ -120,7 +120,7 @@ async fn attach(host: &Arc<Host>, params: Option<&RawValue>) -> Answer {
     let handle = Handle::take(fd, close);
     let Attach { mtu, addresses, marked } = read(params)?;
     let has_v6 = addresses.iter().any(|a| a.ip.is_ipv6());
-    let card = Card::new(handle, marked, has_v6).map_err(Bad::failed)?;
+    let card = Card::new(handle, marked, has_v6).map_err(|e| Bad::failed(("card_failed", e)))?;
     let spec = TunSpec { address: addresses, mtu, take_names: true, ..TunSpec::default() };
     phone.put_card(Arc::new(card));
     host.attach(Given { fd, spec }).await?;
@@ -169,7 +169,7 @@ impl Host {
         }
         let why =
             std::io::Error::other(issues.first().map(|i| i.message.clone()).unwrap_or_default());
-        let code = issues.first().and_then(|i| i.code);
+        let code = issues.first().map_or("rejected", |i| i.code);
         let fault = Fault { reason: "rejected", code, ..Fault::new("config", String::new(), &why) };
         let on = self.running();
         self.settle(on, vec![fault], false);
@@ -181,7 +181,11 @@ impl Host {
         while lost.changed().await.is_ok() {
             if *lost.borrow_and_update() {
                 let why = std::io::Error::other("虚拟网卡没了，或者收包的那段出了意外");
-                self.fail(Fault { reason: "lost", ..Fault::new("tun", String::new(), &why) });
+                self.fail(Fault {
+                    reason: "lost",
+                    code: "card_lost",
+                    ..Fault::new("tun", String::new(), &why)
+                });
             }
         }
     }

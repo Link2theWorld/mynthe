@@ -185,12 +185,12 @@ async fn in_order(
 /// 办一件事时出了意外，只算这一件没办成，别的照常。
 async fn answer(host: &Arc<Host>, id: u64, text: &[u8]) -> Vec<u8> {
     let work = AssertUnwindSafe(try_answer(host, id, text)).catch_unwind();
-    work.await.unwrap_or_else(|_| reply(id, &Err(Bad::failed("核心里出了意外"))))
+    work.await.unwrap_or_else(|_| reply(id, &Err(Bad::internal("核心里出了意外"))))
 }
 
 async fn try_answer(host: &Arc<Host>, id: u64, text: &[u8]) -> Vec<u8> {
     let Ok(Request { method, params, .. }) = serde_json::from_slice(text) else {
-        return reply(id, &Err(Bad::failed("听不懂")));
+        return reply(id, &Err(Bad::internal("听不懂")));
     };
     match &*method {
         "rule.list" => calls::lists::rules(host, id),
@@ -307,10 +307,9 @@ impl Talk {
     async fn watch(&mut self, id: u64, said: &Request<'_>) {
         #[derive(Deserialize)]
         struct Credit {
-            #[serde(default)]
-            credit: usize,
+            credit: Option<usize>,
         }
-        let credit = read::<Credit>(said.params).map_or(0, |c| c.credit);
+        let credit = read::<Credit>(said.params).map_or(None, |c| c.credit);
         let watch = match watches::open(&self.host, &said.method, said.params) {
             Ok(watch) => watch,
             Err(bad) => return self.say(reply(id, &Err(bad))).await,

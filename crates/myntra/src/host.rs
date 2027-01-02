@@ -25,7 +25,8 @@ use crate::geo::Wanted;
 use crate::ledger::Ledger;
 use crate::patch::{Look, Patch};
 use crate::phone::{Given, Pace};
-use crate::prepare::{Packed, Ready, Text, lan_needs_login, prepare, read_config};
+use crate::prepare::{Packed, Ready, Text, lan_needs_login, prepare};
+use crate::quota::{Quota, Quotas};
 use crate::rpc::{Bad, Issue};
 use crate::tally::Zero;
 
@@ -38,9 +39,8 @@ pub struct Fault {
     pub service: &'static str,
     pub address: String,
     pub reason: &'static str,
-    /// 知道具体是什么事时才有。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub code: Option<&'static str>,
+    /// 是哪种事，分得比 `reason` 细。
+    pub code: &'static str,
     pub message: String,
 }
 
@@ -97,6 +97,8 @@ pub struct Host {
     news: broadcast::Sender<Value>,
     seq: AtomicU64,
     zero: Mutex<Zero>,
+    /// 机场给的用量。
+    quotas: Mutex<Quotas>,
     /// 手机上，界面交来的网卡是什么样。
     pub(crate) card: Mutex<Option<Given>>,
     pub(crate) pace: Mutex<Option<Pace>>,
@@ -121,6 +123,7 @@ impl Host {
             news: broadcast::channel(1024).0,
             seq: AtomicU64::new(0),
             zero: Mutex::default(),
+            quotas: Mutex::default(),
             card: Mutex::default(),
             pace: Mutex::default(),
             turn: Turn::default(),
@@ -129,6 +132,21 @@ impl Host {
 
     pub fn zero(&self) -> MutexGuard<'_, Zero> {
         free(&self.zero)
+    }
+
+    /// 机场给的用量，现在记着的。
+    pub fn quotas(&self) -> Quotas {
+        free(&self.quotas).clone()
+    }
+
+    /// 名单刚下载完，记下机场这次说的用量。没说就是不再给了，旧的也不留。
+    pub fn note_quota(&self, name: &str, url: &str, quota: Option<Quota>) {
+        let (Some(now), Some(home)) = (self.now(), self.home()) else { return };
+        let lists = now.faces.sources.iter().filter_map(|s| Some((&*s.name, s.url.as_deref()?)));
+        let mut quotas = free(&self.quotas);
+        if quotas.put(name, url, quota, lists) {
+            quotas.save(&home);
+        }
     }
 
     pub fn state(&self) -> State {
@@ -175,6 +193,7 @@ impl Host {
 
     pub fn init(&self, home: PathBuf) {
         self.desk.engine().keep_inside(home.clone());
+        *free(&self.quotas) = Quotas::load(&home);
         *self.home.write().unwrap_or_else(PoisonError::into_inner) = Some(home);
         self.state.send_if_modified(|s| {
             let first = s.state == Stage::Created;
@@ -197,11 +216,10 @@ impl Host {
     /// 换上一份配置。正在跑就接着跑，不断网。
     pub async fn apply(
         &self,
-        path: PathBuf,
+        text: Text,
         picks: BTreeMap<Box<str>, Box<str>>,
     ) -> Result<Arc<Loaded>, Bad> {
         let _turn = self.turn.lock().await;
-        let text = read_config(&path)?;
         let before = std::mem::take(&mut *free(&self.patch));
         let loaded = match self.put_on(text, picks, self.running()).await {
             Ok(loaded) => loaded,
@@ -225,12 +243,12 @@ impl Host {
     }
 
     /// 和换上走一样的路，只是不换。回哪里不对，和换上时会提醒的那些。
-    pub async fn check(&self, path: PathBuf) -> Result<(Vec<Issue>, Vec<Value>), Bad> {
+    pub async fn check(&self, text: Text) -> Result<(Vec<Issue>, Vec<Value>), Bad> {
         let home = self.home().ok_or(Bad::Conflict("created"))?;
         let fits = self.desk.fits();
-        let work = move || prepare(home, read_config(&path)?, &BTreeMap::new(), fits);
+        let work = move || prepare(home, text, &BTreeMap::new(), fits);
         let ready = tokio::task::spawn_blocking(work).await;
-        let tried = match ready.map_err(|_| Bad::failed("读配置时出了意外"))? {
+        let tried = match ready.map_err(|_| Bad::internal("读配置时出了意外"))? {
             Ok(Ready { draft, mut warnings, .. }) => {
                 if draft.listen.iter().any(model::Listen::needs_login) {
                     warnings.push(lan_needs_login());
@@ -242,7 +260,7 @@ impl Host {
         match tried {
             Ok(warnings) => Ok((Vec::new(), warnings)),
             Err(Bad::Rejected(issues)) => Ok((issues, Vec::new())),
-            Err(other) => Ok((vec![other.to_string().into()], Vec::new())),
+            Err(other) => Ok((vec![Issue::new(&(other.code(), &other))], Vec::new())),
         }
     }
 
@@ -298,7 +316,7 @@ impl Host {
     async fn again(&self, on: bool) -> Result<Arc<Loaded>, Bad> {
         let now = self.now().ok_or(Bad::Conflict("initialized"))?;
         let picks = free(&now.picks).clone();
-        let text = now.text.open().map_err(Bad::failed)?;
+        let text = now.text.open().map_err(|e| Bad::failed(("read_failed", e)))?;
         self.put_on(text, picks, on).await
     }
 
@@ -320,7 +338,7 @@ impl Host {
         };
         // 大配置要算几百毫秒，放到一边去，不耽误正在传的数据。
         let work = tokio::task::spawn_blocking(work).await;
-        let (ready, picks) = work.map_err(|_| Bad::failed("读配置时出了意外"))??;
+        let (ready, picks) = work.map_err(|_| Bad::internal("读配置时出了意外"))??;
         let Ready { mut draft, faces, mut warnings, digest, text, wanted, log, logins, .. } = ready;
         free(&self.patch).put(&mut draft, &logins);
         let look = Look::new(&draft);
@@ -388,7 +406,7 @@ impl Host {
                     if why.denied() {
                         fault.reason = "permission_denied";
                     }
-                    fault.code = why.code();
+                    fault.code = run::codes::card(why);
                     fault
                 }
                 DeskError::Web(why) => {
@@ -402,7 +420,7 @@ impl Host {
             }
             faults.push(fault);
         }
-        Err(Bad::rejected("开不了的口子太多"))
+        Err(Bad::rejected(("too_many_faults", "开不了的口子太多")))
     }
 
     /// 选一条，或者把自动挑的组固定在一条上；`member` 是空的就是不固定了。回“换没换”和编号。
@@ -429,7 +447,9 @@ impl Host {
         if let Err(e) = done {
             now.note_pick(group, old.as_deref());
             return Err(match e {
-                run::PickError::NoGroup => Bad::rejected("这个组不能这样选"),
+                run::PickError::NoGroup => {
+                    Bad::rejected(("group_not_selectable", "这个组不能这样选"))
+                }
                 run::PickError::NoMember => Bad::missing("proxy", member),
             });
         }
@@ -460,13 +480,9 @@ impl Host {
     }
 }
 
-/// 整份不换，原来的接着用。知道具体是什么事的，代码也带上，界面不用认字。
+/// 整份不换，原来的接着用。
 fn refused(why: &DeskError) -> Bad {
-    let code = match why {
-        DeskError::Start(StartError::Tun(why)) => why.code(),
-        _ => None,
-    };
-    Bad::Rejected(vec![Issue { message: why.to_string(), code, fault: None }])
+    Bad::Rejected(vec![Issue::new(why)])
 }
 
 /// 关着的时候：不开任何口子，也不自己联网（定时测速、更新名单）。
@@ -487,7 +503,7 @@ impl Fault {
             io::ErrorKind::AddrNotAvailable => "address_not_available",
             _ => "other",
         };
-        Self { service, address, reason, code: None, message: why.to_string() }
+        Self { service, address, reason, code: run::codes::system(why), message: why.to_string() }
     }
 
     fn is_same_place(&self, other: &Self) -> bool {
@@ -507,7 +523,7 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let off = StartError::Tun(run::TunError::NoFilter);
-        assert_eq!(code(off.into()), Some("filter_service_off"));
-        assert_eq!(code(DeskError::Broken), None);
+        assert_eq!(code(off.into()), "filter_service_off");
+        assert_eq!(code(DeskError::Broken), "internal");
     }
 }

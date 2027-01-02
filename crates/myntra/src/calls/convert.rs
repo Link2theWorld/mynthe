@@ -6,7 +6,6 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use super::AtFile;
-use crate::prepare::read_file;
 use crate::rpc::{Answer, Bad, read};
 
 pub async fn call(method: &str, params: Option<&RawValue>) -> Answer {
@@ -14,7 +13,7 @@ pub async fn call(method: &str, params: Option<&RawValue>) -> Answer {
     let (method, params) = (method.to_owned(), params.map(ToOwned::to_owned));
     tokio::task::spawn_blocking(move || work(&method, params.as_deref()))
         .await
-        .map_err(|_| Bad::failed("换算时出了意外"))?
+        .map_err(|_| Bad::internal("换算时出了意外"))?
 }
 
 fn work(method: &str, params: Option<&RawValue>) -> Answer {
@@ -68,13 +67,16 @@ struct Proxies {
 }
 
 fn file(params: Option<&RawValue>) -> Result<crate::prepare::Text, Bad> {
-    let at = read::<AtFile>(params)?.profile.path;
-    read_file(&at).map_err(|e| Bad::failed(format!("读不出来：{e}")))
+    let place = read::<AtFile>(params)?.profile;
+    place.text().map_err(|e| Bad::failed(("read_failed", format!("读不出来：{e}"))))
 }
 
 fn issues(found: impl Iterator<Item = Option<String>>) -> Value {
     let found = found.enumerate();
-    let found = found.filter_map(|(at, why)| Some(json!({ "index": at, "message": why? })));
+    let found = found.filter_map(|(at, why)| {
+        let why = why?;
+        Some(json!({ "index": at, "code": import::reason(&why), "message": why }))
+    });
     json!({ "issues": found.collect::<Vec<_>>() })
 }
 
@@ -92,8 +94,10 @@ struct Compose {
 
 fn preview(params: Option<&RawValue>) -> Answer {
     let Preview { compose, document } = read(params)?;
-    let text =
-        read_file(&compose.source.path).map_err(|e| Bad::failed(format!("读不出来：{e}")))?;
+    let text = compose
+        .source
+        .text()
+        .map_err(|e| Bad::failed(("read_failed", format!("读不出来：{e}"))))?;
     let told = share::outline(&text).map_err(Bad::rejected)?;
     let named = |list: &[(String, String)]| -> Vec<Value> {
         list.iter().map(|(name, kind)| json!({ "name": name, "type": kind })).collect()

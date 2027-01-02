@@ -99,14 +99,6 @@ impl TunError {
             _ => false,
         }
     }
-
-    /// 用户自己能办的那几种，给程序认的代码。
-    pub fn code(&self) -> Option<&'static str> {
-        match self {
-            Self::NoFilter => Some("filter_service_off"),
-            _ => None,
-        }
-    }
 }
 
 /// 一张开着的虚拟网卡。丢掉就收回路由、关掉网卡。程序被强行结束时，

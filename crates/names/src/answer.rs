@@ -25,7 +25,7 @@ use crate::{NameError, Whose};
 
 /// 假地址返回给客户端的 TTL（秒）。
 const FAKE_TTL: u32 = 1;
-const NO_ANSWER: &str = "解析服务器都没有回答";
+const NO_ANSWER: NameError = NameError::NoAnswer;
 
 impl Inner {
     /// 回答截下来的 DNS 查询报文；`truncate_udp` 为真按 UDP 大小截断并标 TC，为假不截断。

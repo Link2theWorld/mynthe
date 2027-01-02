@@ -1,6 +1,8 @@
 //! 在内存里的一条管子上装成 Myntra，和核心说话。
 //! 对着真程序的整套流程在 `e2e/walkthrough.py`。
 
+mod asks;
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -244,6 +246,7 @@ async fn what_changed_has_a_code() {
     ui.greet().await;
     let text = "
 proxies: [{name: 行, type: trojan, server: a.example, port: 1, password: x, skip-cert-verify: true}]
+proxy-groups: [{name: 连环, type: relay, proxies: [行]}]
 proxy-providers:
   没网址: {type: http}
   没代理: {type: http, url: 'https://192.0.2.1/a', proxy: 没有}
@@ -260,19 +263,22 @@ rules: ['MATCH,行']
     let told = got["warnings"].as_array().unwrap().iter();
     let told = told.map(|w| {
         assert_eq!(w["level"], "info", "{w}");
-        (w["code"].as_str().unwrap(), w["subject"]["kind"].as_str().unwrap())
+        let text = |v: &Value| v.as_str().unwrap().to_owned();
+        (text(&w["code"]), text(&w["subject"]["kind"]), text(&w["reason"]))
     });
     let mut told: Vec<_> = told.collect();
     told.sort_unstable();
     let want = [
-        ("config_changed", "provider"),
-        ("proxy_list_download_refused", "provider"),
-        ("proxy_list_dropped", "provider"),
-        ("resolver_certificate_checked", "dns"),
-        ("resolver_refused", "dns"),
-        ("rule_set_download_refused", "provider"),
-        ("rule_set_dropped", "provider"),
+        ("config_changed", "provider", "list_header_invalid"),
+        ("group_dropped", "group", "group_type_unsupported"),
+        ("proxy_list_download_refused", "provider", "list_way_missing"),
+        ("proxy_list_dropped", "provider", "url_invalid"),
+        ("resolver_certificate_checked", "dns", "resolver_certificate_checked"),
+        ("resolver_refused", "dns", "resolver_way_missing"),
+        ("rule_set_download_refused", "provider", "set_way_missing"),
+        ("rule_set_dropped", "provider", "url_invalid"),
     ];
+    let want = want.map(|(code, kind, why)| (code.into(), kind.into(), why.into()));
     assert_eq!(told, want, "{}", got["warnings"]);
 }
 

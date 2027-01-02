@@ -52,6 +52,27 @@ pub enum PlanError {
     At { what: &'static str, at: usize, why: &'static str },
 }
 
+impl PlanError {
+    /// 给程序认的代码。
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::TooBig => "too_big",
+            Self::Syntax { .. } => "syntax",
+            Self::Format => "format_unknown",
+            Self::At { .. } => "plan_invalid",
+        }
+    }
+
+    /// 话里会变的那个数。
+    pub fn number(&self) -> Option<(&'static str, usize)> {
+        match self {
+            Self::Syntax { line } => Some(("line", *line)),
+            Self::At { at, .. } => Some(("at", *at)),
+            Self::TooBig | Self::Format => None,
+        }
+    }
+}
+
 /// 用名字指一个去处。线路、线路组各在各的名字空间里，怎么取名都不会和保留字撞上。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

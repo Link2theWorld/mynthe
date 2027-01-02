@@ -326,13 +326,13 @@ async fn failed_connections_report_kind_text_retry_once_and_no_live_leak() {
 
     // 1. 规则拒绝 / 超时 / TLS / 协议 / 拨号失败
     let cases = [
-        (80u16, "rejected", false),
-        (81, "timeout", true),
-        (82, "tls", true),
-        (83, "protocol", true),
-        (84, "dial", true),
+        (80u16, "rejected", "blocked_by_rule", false),
+        (81, "timeout", "timeout", true),
+        (82, "tls", "certificate_untrusted", true),
+        (83, "protocol", "server_protocol_error", true),
+        (84, "dial", "connection_refused", true),
     ];
-    for (port, want_kind, dialed) in cases {
+    for (port, want_kind, code, dialed) in cases {
         let addr: SocketAddr = format!("192.0.2.9:{port}").parse().unwrap();
         let (_, ans) = ask(&engine, 1, addr).await;
         assert_ne!(ans[1], 0);
@@ -342,8 +342,7 @@ async fn failed_connections_report_kind_text_retry_once_and_no_live_leak() {
         };
         let fail = f.failure().expect("失败连接必须带 failure");
         assert_eq!(fail.kind, want_kind, "port={port}, text={}", fail.text);
-        // 证书的事用户自己能办，要说清楚是哪一种。
-        assert_eq!(fail.code, (want_kind == "tls").then_some("certificate_untrusted"));
+        assert_eq!(fail.code, code);
         assert!(!fail.text.contains("192.0.2.9"), "文字不能带地址：{}", fail.text);
         assert_eq!(f.meter.read(), Moved::default());
         assert!(f.timing().routed.is_some());

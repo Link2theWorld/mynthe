@@ -102,7 +102,13 @@ struct Outer {
     #[serde(default)]
     proxy: Box<str>,
     urls: Vec<Box<str>>,
+    #[serde(default = "patience")]
     timeout: u64,
+}
+
+/// 界面没说最多等多久时，等这么多毫秒。
+fn patience() -> u64 {
+    10_000
 }
 
 /// 依次问几个网址，用第一个成功的。都不成功不算出错，写在回答里。
@@ -110,7 +116,7 @@ async fn outer(host: &Host, Outer { proxy, urls, timeout }: Outer) -> Answer {
     let ways = *host.desk.engine().ways().borrow();
     let via = via(host, &proxy);
     let patience = Duration::from_millis(timeout);
-    let mut slow = false;
+    let mut why = FetchError::Status(0);
     for url in &urls {
         let one = Ask { method: "GET", url, headers: &[], body: Bytes::new() };
         match ask(host, &via, one, patience).await {
@@ -121,13 +127,14 @@ async fn outer(host: &Host, Outer { proxy, urls, timeout }: Outer) -> Answer {
                     "epoch": ways.epoch, "version": ways.version,
                 }));
             }
-            Ok(_) => slow = false,
-            Err(e) => slow = matches!(e, FetchError::Timeout),
+            Ok(told) => why = FetchError::Status(told.answer.status),
+            Err(e) => why = e,
         }
     }
     Ok(json!({
         "url": "", "body": "", "delay": 0, "chains": [],
-        "error": if slow { "timeout" } else { "failed" },
+        "error": if matches!(why, FetchError::Timeout) { "timeout" } else { "failed" },
+        "code": if urls.is_empty() { "url_invalid" } else { why.code() },
         "epoch": ways.epoch, "version": ways.version,
     }))
 }
@@ -164,6 +171,7 @@ struct Sites {
     proxy: Box<str>,
     #[serde(default)]
     names: Vec<Box<str>>,
+    #[serde(default = "patience")]
     timeout: u64,
 }
 

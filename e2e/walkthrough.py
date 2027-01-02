@@ -201,6 +201,7 @@ async def connections(f, w, feed):
     got = await drain(feed, until=lambda g: (connection(g, lambda c: c["destinationPort"] == 1)[0] or {}).get("failure"))
     one = connection(got, lambda c: c["destinationPort"] == 1)[0]
     check("连不上也要报", one and one["failure"]["kind"] and one["failure"]["message"], got)
+    check("连不上的原因有代码", OLD or one["failure"]["code"] in ("connection_refused", "connection_closed"), one)
 
 
 async def crowd(f, w):
@@ -529,6 +530,9 @@ async def manners(w):
 
 async def main():
     w = World()
+    if not OLD:
+        told = subprocess.run([CORE, "--version"], capture_output=True, text=True).stdout.split()
+        check("问得到版本", len(told) == 2 and told[0] == "mynthe" and told[1][0].isdigit(), told)
     async with Front(CORE) as f:
         await before_config(f)
         states = await put_on(f, w)

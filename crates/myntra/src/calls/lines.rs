@@ -50,11 +50,17 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
 #[derive(Deserialize)]
 struct Test {
     proxy: Box<str>,
+    #[serde(default)]
     url: Box<str>,
+    #[serde(default)]
     timeout: u32,
 }
 
 async fn test(host: &Host, Test { proxy, url, timeout }: Test) -> Answer {
+    // 没给的用平常测速的那个。
+    let usual = Probe::default();
+    let url = if url.is_empty() { usual.url } else { url };
+    let timeout = if timeout == 0 { usual.timeout_ms } else { timeout };
     let now = host.now();
     let aim = now.as_ref().and_then(|n| n.faces.aim(&proxy));
     let probe = Probe { url: url.clone(), timeout_ms: timeout, ..Probe::default() };

@@ -58,7 +58,7 @@ pub struct Asked {
     pub server: Box<str>,
     /// 回答里的 RCODE。
     pub code: Option<u8>,
-    pub error: Option<&'static str>,
+    pub error: Option<NameError>,
     pub took: Duration,
     pub at: SystemTime,
 }
@@ -108,7 +108,7 @@ pub(crate) struct PacketReply {
     pub(crate) resp: Message,
     pub(crate) cached: bool,
     pub(crate) server: Option<usize>,
-    pub(crate) error: Option<&'static str>,
+    pub(crate) error: Option<NameError>,
 }
 
 impl PacketReply {
@@ -182,10 +182,10 @@ impl WatchView<'_> {
                 (u16::from(RecordType::A), Box::default(), meta.code.or(Some(0)), None)
             }
             Err(NameError::NoAnswer) => {
-                (u16::from(RecordType::A), Box::default(), meta.code, Some("解析服务器都没有回答"))
+                (u16::from(RecordType::A), Box::default(), meta.code, Some(NameError::NoAnswer))
             }
             Err(NameError::UnknownFake) => {
-                (u16::from(RecordType::A), Box::default(), None, Some("这个假地址没有对应的域名"))
+                (u16::from(RecordType::A), Box::default(), None, Some(NameError::UnknownFake))
             }
         };
         let _ = self.tx.send(Arc::new(Asked {

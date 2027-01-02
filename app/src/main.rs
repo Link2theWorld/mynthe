@@ -19,6 +19,7 @@ const USAGE: &str =
        mynthe check <plan>
        mynthe convert <subscription> <folder>
        mynthe <channel> [--trust <root certificate>]
+       mynthe --version
 
   run        run the plan until told to stop
   check      only check that the plan is correct
@@ -34,6 +35,7 @@ const USAGE_ZH: &str =
       mynthe check <计划文件>
       mynthe convert <订阅文件> <文件夹>
       mynthe <通道> [--trust <根证书>]
+      mynthe --version
 
   run       按计划跑起来，直到收到停止信号
   check     只检查计划文件对不对
@@ -119,6 +121,10 @@ fn args() -> Option<Args> {
 }
 
 fn start() -> Result<(), Failed> {
+    if std::env::args_os().skip(1).eq(["--version"]) {
+        println!("mynthe {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     run::frugal();
     #[cfg(feature = "standalone")]
     if std::env::args_os().skip(1).eq(["keys"]) {

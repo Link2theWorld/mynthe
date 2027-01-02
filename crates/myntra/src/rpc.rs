@@ -1,12 +1,14 @@
 //! 请求、回答、出错的样子（JSON-RPC 2.0）。
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::codes::Coded;
 use crate::host::Fault;
 
 #[derive(Deserialize)]
@@ -24,25 +26,27 @@ pub struct Request<'a> {
 /// 内容哪里不合格。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Issue {
-    pub message: String,
-    /// 知道具体是什么事时才有，和 `engine.state` 里的一样。
+    /// 是哪种事，界面照它写自己的话。
+    pub code: &'static str,
+    /// 话里会变的数：第几行、第几个、网站回了几。
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub code: Option<&'static str>,
+    pub args: Option<BTreeMap<&'static str, usize>>,
+    pub message: String,
     /// 哪个口子开不了，写法和 `engine.state` 的 `faults` 一样。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fault: Option<Fault>,
 }
 
-impl From<String> for Issue {
-    fn from(message: String) -> Self {
-        Self { message, code: None, fault: None }
+impl Issue {
+    pub fn new(why: &impl Coded) -> Self {
+        let args = why.number().map(|number| BTreeMap::from([number]));
+        Self { code: why.code(), args, message: why.text(), fault: None }
     }
 }
 
 impl From<Fault> for Issue {
     fn from(fault: Fault) -> Self {
-        let code = fault.code.or((fault.reason != "other").then_some(fault.reason));
-        Self { message: fault.message.clone(), code, fault: Some(fault) }
+        Self { code: fault.code, args: None, message: fault.message.clone(), fault: Some(fault) }
     }
 }
 
@@ -67,8 +71,8 @@ pub enum Bad {
     Params { path: String, text: String },
     #[error("没有这种请求：{0}")]
     Unsupported(String),
-    #[error("{0}")]
-    Failed(String),
+    #[error("{}", .0.message)]
+    Failed(Box<Issue>),
 }
 
 impl Bad {
@@ -76,12 +80,31 @@ impl Bad {
         Self::Missing { entity, name: name.into() }
     }
 
-    pub fn rejected(why: impl ToString) -> Self {
-        Self::Rejected(vec![why.to_string().into()])
+    pub fn rejected(why: impl Coded) -> Self {
+        Self::Rejected(vec![Issue::new(&why)])
     }
 
-    pub fn failed(why: impl ToString) -> Self {
-        Self::Failed(why.to_string())
+    pub fn failed(why: impl Coded) -> Self {
+        Self::Failed(Issue::new(&why).into())
+    }
+
+    /// 核心自己的毛病，和用户写了什么没有关系。
+    pub fn internal(why: impl std::fmt::Display) -> Self {
+        Self::failed(("internal", why))
+    }
+
+    /// 是哪种事。
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Missing { .. } => "not_found",
+            Self::Rejected(issues) | Self::Nothing(issues) => {
+                issues.first().map_or("rejected", |i| i.code)
+            }
+            Self::Conflict(_) => "conflict",
+            Self::Params { .. } => "invalid_params",
+            Self::Unsupported(_) => "unsupported",
+            Self::Failed(issue) => issue.code,
+        }
     }
 
     fn show(&self) -> Value {
@@ -103,7 +126,13 @@ impl Bad {
             Self::Unsupported(method) => {
                 (-32601, json!({ "kind": "unsupported", "method": method }))
             }
-            Self::Failed(_) => (-32000, json!({ "kind": "failed" })),
+            Self::Failed(issue) => {
+                let mut data = json!({ "kind": "failed", "code": issue.code });
+                if let (Some(args), Some(data)) = (&issue.args, data.as_object_mut()) {
+                    data.insert("args".into(), json!(args));
+                }
+                (-32000, data)
+            }
         };
         json!({ "code": code, "message": self.to_string(), "data": data })
     }
@@ -120,7 +149,7 @@ pub fn read<T: DeserializeOwned>(params: Option<&RawValue>) -> Result<T, Bad> {
 }
 
 pub fn show(what: impl Serialize) -> Answer {
-    serde_json::to_value(what).map_err(|_| Bad::Failed("写不成 JSON".into()))
+    serde_json::to_value(what).map_err(|_| Bad::internal("写不成 JSON"))
 }
 
 /// 写成一条回答。太长的换成出错：再长 Myntra 会断开，整个核心就停了。
@@ -151,8 +180,8 @@ pub fn done(id: u64, result: &impl Serialize) -> Vec<u8> {
     }
     match serde_json::to_vec(&Done { jsonrpc: "2.0", id, result }) {
         Ok(said) if said.len() <= crate::wire::MOST_OUT => said,
-        Ok(_) => reply(id, &Err(Bad::Failed("回答太长".into()))),
-        Err(_) => reply(id, &Err(Bad::Failed("写不成 JSON".into()))),
+        Ok(_) => reply(id, &Err(Bad::failed(("answer_too_long", "回答太长")))),
+        Err(_) => reply(id, &Err(Bad::internal("写不成 JSON"))),
     }
 }
 
@@ -173,13 +202,15 @@ mod tests {
             missing["error"]["data"],
             json!({ "kind": "not_found", "entity": "proxy", "name": "没有" })
         );
-        let rejected = said(Err(Bad::rejected("不行")));
-        assert_eq!(rejected["error"]["data"]["issues"], json!([{ "message": "不行" }]));
-        let why = Issue { code: Some("filter_service_off"), ..Issue::from("没开".to_owned()) };
-        let known = said(Err(Bad::Rejected(vec![why])));
+        let rejected = said(Err(Bad::rejected(("no", "不行"))));
         assert_eq!(
-            known["error"]["data"]["issues"],
-            json!([{ "message": "没开", "code": "filter_service_off" }])
+            rejected["error"]["data"]["issues"],
+            json!([{ "code": "no", "message": "不行" }])
+        );
+        let known = said(Err(Bad::failed(import::ImportError::Syntax { line: 3 })));
+        assert_eq!(
+            known["error"]["data"],
+            json!({ "kind": "failed", "code": "syntax", "args": { "line": 3 } })
         );
         let long = said(Ok(json!({ "x": "a".repeat(crate::wire::MOST_OUT) })));
         assert_eq!(long["error"]["data"]["kind"], "failed");

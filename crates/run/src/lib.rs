@@ -6,6 +6,7 @@
 mod caller;
 mod catch;
 mod chain;
+pub mod codes;
 mod decide;
 mod dial;
 mod engine;

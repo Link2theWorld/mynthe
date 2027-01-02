@@ -467,7 +467,8 @@ fn name(one: &Asked) -> Value {
         "delay": u64::try_from(one.took.as_millis()).unwrap_or(u64::MAX), "time": millis(one.at),
     });
     if let (Some(error), Some(told)) = (one.error, told.as_object_mut()) {
-        told.insert("error".into(), error.into());
+        told.insert("error".into(), error.to_string().into());
+        told.insert("code".into(), run::codes::name(error).into());
     }
     told
 }

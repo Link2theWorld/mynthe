@@ -6,6 +6,7 @@ pub mod lines;
 pub mod lists;
 mod probes;
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -14,6 +15,7 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::host::{Host, Stage};
+use crate::prepare::{Text, read_file};
 use crate::rpc::{Answer, Bad, read, show};
 use crate::{feed, phone, wire};
 
@@ -92,15 +94,33 @@ pub fn in_turn(method: &str) -> bool {
     )
 }
 
-/// 写着文件路径的参数：`{"profile":{"path":"…"}}`。
+/// 指着一份配置的参数：`{"profile":{"path":"…"}}`，或者 `{"profile":{"document":{…}}}`。
 #[derive(Deserialize)]
 struct AtFile {
     profile: Place,
 }
 
+/// 一份配置在哪里：写着文件路径，或者内容就在这里。
 #[derive(Deserialize)]
 struct Place {
-    path: PathBuf,
+    path: Option<PathBuf>,
+    /// 整份配置，写成 JSON；写成一段文字的，照文件的内容读。
+    document: Option<Box<RawValue>>,
+}
+
+impl Place {
+    fn text(self) -> io::Result<Text> {
+        match (self.path, self.document) {
+            (Some(path), None) => read_file(&path),
+            (None, Some(document)) => {
+                let raw = document.get();
+                let text = raw.starts_with('"').then(|| serde_json::from_str::<String>(raw));
+                let text = text.transpose()?.map(String::into_bytes);
+                Ok(text.unwrap_or_else(|| raw.as_bytes().to_vec()).into())
+            }
+            _ => Err(io::Error::other("path 和 document 要写一个，也只能写一个")),
+        }
+    }
 }
 
 /// 只有一个名字的参数。
@@ -168,7 +188,10 @@ fn hello(host: &Host, params: Option<&RawValue>) -> Answer {
     }
     let Hello { protocol } = read(params)?;
     if !(protocol.min..=protocol.max).contains(&PROTOCOL) {
-        return Err(Bad::failed(format!("这个核心说的是第 {PROTOCOL} 版，界面不会")));
+        return Err(Bad::failed((
+            "protocol_mismatch",
+            format!("这个核心说的是第 {PROTOCOL} 版，界面不会"),
+        )));
     }
     let version = env!("CARGO_PKG_VERSION");
     Ok(json!({

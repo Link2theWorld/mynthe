@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use import::own::Source;
 use import::share;
 use model::SetKind;
-use run::{Question, SetView};
+use run::{FetchError, Question, SetView};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use crate::flows::millis;
 use crate::geo::Wanted;
 use crate::host::Host;
 use crate::prepare::read_file;
+use crate::quota::Quota;
 use crate::rpc::{Answer, Bad, done, read};
 
 /// 下载一份名单最多等多久。
@@ -74,9 +75,11 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
             compile(host, &name, &url).await
         }
         "ruleSet.dump" => {
-            let at = read::<AtFile>(params)?.profile.path;
+            let place = read::<AtFile>(params)?.profile;
             let text = aside(move || {
-                let data = read_file(&at).map_err(|e| Bad::failed(format!("读不出来：{e}")))?;
+                let data = place
+                    .text()
+                    .map_err(|e| Bad::failed(("read_failed", format!("读不出来：{e}"))))?;
                 contents(&data)
             });
             Ok(json!({ "text": text.await?.1 }))
@@ -89,21 +92,27 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
 async fn aside<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, Bad> + Send + 'static,
 ) -> Result<T, Bad> {
-    tokio::task::spawn_blocking(f).await.map_err(|_| Bad::failed("处理时出了意外"))?
+    tokio::task::spawn_blocking(f).await.map_err(|_| Bad::internal("处理时出了意外"))?
 }
 
 fn all(host: &Host) -> Vec<Value> {
     let Some(now) = host.now() else { return Vec::new() };
     let sets = host.desk.engine().sets();
+    let quotas = host.quotas();
     let lines = now.faces.sources.iter().map(|source| {
         let count = now.faces.lines().iter().filter(|l| l.source.as_ref() == Some(&source.name));
         let updated = std::fs::metadata(&source.path).and_then(|m| m.modified()).ok();
-        json!({
+        let mut told = json!({
             "name": source.name, "type": "proxy", "path": source.path,
             "vehicleType": if source.url.is_some() { "HTTP" } else { "File" },
             "count": count.count(), "updatedAt": updated.map_or(0, millis),
             "testUrl": "", "expectedStatus": "",
-        })
+        });
+        let quota = source.url.as_ref().and_then(|url| quotas.get(&source.name, url));
+        if let (Some(quota), Some(told)) = (quota, told.as_object_mut()) {
+            told.insert("subscriptionInfo".into(), json!(quota));
+        }
+        told
     });
     sets.iter().map(set).chain(lines).collect()
 }
@@ -127,6 +136,7 @@ pub fn tell(host: &Host, kind: &str, name: &str, phase: &str, error: Option<&Bad
     let mut told = json!({ "type": "resourceUpdate", "kind": kind, "name": name, "phase": phase });
     if let (Some(error), Some(told)) = (error, told.as_object_mut()) {
         told.insert("error".into(), error.to_string().into());
+        told.insert("code".into(), error.code().into());
     }
     host.tell(told);
 }
@@ -164,8 +174,12 @@ async fn update_set(host: &Host, name: &str, before: Option<SetView>) -> Result<
 async fn update_lines(host: &Arc<Host>, source: &Source) -> Result<bool, Bad> {
     let Some(url) = &source.url else { return Ok(false) };
     let headers: Vec<_> = source.headers.iter().map(|(k, v)| (&**k, &**v)).collect();
-    let data = download(host, source.via.as_ref(), url, &headers).await?;
-    replace_lines(host, &source.path, data).await
+    let web::Answer { headers, body, .. } =
+        download(host, source.via.as_ref(), url, &headers).await?;
+    let changed = replace_lines(host, &source.path, body.into()).await?;
+    let told = headers.iter().find(|(name, _)| **name == *"subscription-userinfo");
+    host.note_quota(&source.name, url, told.and_then(|(_, text)| Quota::read(text)));
+    Ok(changed)
 }
 
 async fn replace_lines(host: &Arc<Host>, path: &Path, data: Vec<u8>) -> Result<bool, Bad> {
@@ -176,7 +190,7 @@ async fn replace_lines(host: &Arc<Host>, path: &Path, data: Vec<u8>) -> Result<b
     let data = aside(move || {
         let lines = share::lines_of(&data).map_err(Bad::rejected)?;
         if lines.is_empty() {
-            return Err(Bad::rejected("里面没有线路"));
+            return Err(Bad::rejected(import::ImportError::Empty));
         }
         Ok(data)
     });
@@ -193,7 +207,7 @@ async fn replace_lines(host: &Arc<Host>, path: &Path, data: Vec<u8>) -> Result<b
 
 /// `home` 是工作文件夹，只许写进它里面。
 fn keep(home: Option<&Path>, path: &Path, data: &[u8]) -> Result<(), Bad> {
-    run::save(home, path, data).map_err(|e| Bad::failed(format!("存不下来：{e}")))
+    run::save(home, path, data).map_err(|e| Bad::failed(("save_failed", format!("存不下来：{e}"))))
 }
 
 async fn download(
@@ -201,7 +215,7 @@ async fn download(
     via: Option<&model::Aim>,
     url: &str,
     headers: &[(&str, &str)],
-) -> Result<Vec<u8>, Bad> {
+) -> Result<web::Answer, Bad> {
     let ask = Question {
         method: "GET",
         url,
@@ -214,9 +228,9 @@ async fn download(
     };
     let told = host.desk.engine().ask(via, ask).await.map_err(Bad::failed)?;
     if told.answer.status != 200 {
-        return Err(Bad::failed(format!("对方回了 {}", told.answer.status)));
+        return Err(Bad::failed(FetchError::Status(told.answer.status)));
     }
-    Ok(told.answer.body.into())
+    Ok(told.answer)
 }
 
 /// 用户自己选的文件，换掉名单现在的内容。
@@ -246,11 +260,12 @@ async fn compile(host: &Host, name: &str, url: &str) -> Answer {
     let home = host.home().ok_or(Bad::Conflict("created"))?;
     let at: PathBuf = home.join("providers").join("rules").join(name);
     if !url.is_empty() {
-        let data = download(host, None, url, &[]).await?;
+        let data = download(host, None, url, &[]).await?.body;
         keep(Some(&home), &at, &data)?;
     }
     aside(move || {
-        let data = read_file(&at).map_err(|e| Bad::failed(format!("读不出来：{e}")))?;
+        let data =
+            read_file(&at).map_err(|e| Bad::failed(("read_failed", format!("读不出来：{e}"))))?;
         let (behavior, text) = contents(&data)?;
         let kind = match &*behavior {
             "domain" => SetKind::Names,
@@ -282,11 +297,11 @@ async fn fetch_geo(host: &Arc<Host>, wanted: &[Wanted]) -> Result<(), Bad> {
         return Ok(());
     }
     for Wanted { kind, path, url } in wanted {
-        let data = download(host, None, url, &[]).await?;
+        let data = download(host, None, url, &[]).await?.body;
         let (kind, path, home) = (*kind, path.clone(), host.home());
         aside(move || match kind.fits(&data) {
             true => keep(home.as_deref(), &path, &data),
-            false => Err(Bad::rejected("下载来的不是地区数据")),
+            false => Err(Bad::rejected(("content_invalid", "下载来的不是地区数据"))),
         })
         .await?;
     }

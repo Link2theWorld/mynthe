@@ -175,21 +175,6 @@ pub(crate) fn failure_kind(error: &Trouble) -> &'static str {
     }
 }
 
-/// 用户自己能办的那几种，说清楚是哪一种。
-pub(crate) fn failure_code(error: &Trouble) -> Option<&'static str> {
-    use hello::{CertError, HelloError};
-    let Trouble::Line(LineError::Hello(why)) = error else { return None };
-    Some(match why {
-        HelloError::Cert(CertError::Broken) => "certificate_broken",
-        HelloError::Cert(CertError::Expired) => "certificate_expired",
-        HelloError::Cert(CertError::WrongName) => "certificate_wrong_name",
-        HelloError::Cert(CertError::Untrusted) => "certificate_untrusted",
-        HelloError::Cert(CertError::WrongPin) => "certificate_wrong_pin",
-        HelloError::Hidden(_) => "ech_key_rejected",
-        _ => return None,
-    })
-}
-
 fn io_failure_kind(io: &io::Error) -> &'static str {
     if io.kind() == io::ErrorKind::TimedOut {
         "timeout"

@@ -87,8 +87,8 @@ pub struct Took {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     pub kind: &'static str,
-    /// 知道具体是什么事时，给程序认的代码。
-    pub code: Option<&'static str>,
+    /// 给程序认的代码。
+    pub code: &'static str,
     pub text: String,
 }
 

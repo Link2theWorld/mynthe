@@ -19,6 +19,7 @@ mod line_ss;
 pub mod own;
 mod pattern;
 mod provider;
+mod reason;
 mod rule;
 mod set;
 pub mod share;
@@ -39,6 +40,7 @@ use model::{Draft, LineDraft};
 
 use crate::book::LineBook;
 use crate::clash::{is_clash_document, parse_clash};
+pub use crate::reason::reason;
 use crate::text::{decode_base64, strip_bom};
 use crate::uri::is_valid_scheme;
 use crate::uri_other::{parse_link_list_into, parse_sip008_into, wrap_lines_as_imported};
@@ -138,6 +140,27 @@ pub enum ImportError {
     Empty,
     #[error("不支持：{0}")]
     Unsupported(&'static str),
+}
+
+impl ImportError {
+    /// 给程序认的代码。
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::TooBig => "too_big",
+            Self::Unknown => "unknown_format",
+            Self::Syntax { .. } => "syntax",
+            Self::Empty => "no_proxies",
+            Self::Unsupported(_) => "unsupported",
+        }
+    }
+
+    /// 话里会变的那个数。
+    pub fn number(&self) -> Option<(&'static str, usize)> {
+        match self {
+            Self::Syntax { line } => Some(("line", *line)),
+            _ => None,
+        }
+    }
 }
 
 /// 读一份订阅，自己认是哪种格式。

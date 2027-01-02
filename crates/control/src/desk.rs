@@ -31,6 +31,27 @@ pub enum DeskError {
     Broken,
 }
 
+impl DeskError {
+    /// 给程序认的代码。
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Plan(why) => why.code(),
+            Self::Start(why) => why.code(),
+            Self::Web(why) => run::codes::system(why),
+            Self::Broken => "internal",
+        }
+    }
+
+    /// 话里会变的那个数。
+    pub fn number(&self) -> run::codes::Number {
+        match self {
+            Self::Plan(why) => why.number(),
+            Self::Start(why) => why.number(),
+            Self::Web(_) | Self::Broken => None,
+        }
+    }
+}
+
 /// 核心这边发生的事，两条通道都要知道。
 #[derive(Debug, Clone)]
 pub enum News {

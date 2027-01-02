@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::faces::{Faces, REFUSE};
 use crate::geo::{self, Wanted};
-use crate::rpc::Bad;
+use crate::rpc::{Bad, Issue};
 
 /// 配置文件最大多少。
 const MOST_FILE: u64 = 64 << 20;
@@ -45,7 +45,7 @@ impl Ready {
     pub fn save(&mut self, home: &Path) -> Result<(), Bad> {
         for (at, data) in std::mem::take(&mut self.files) {
             run::save(Some(home), &at, &data)
-                .map_err(|e| Bad::rejected(format!("规则集存不下来：{e}")))?;
+                .map_err(|e| Bad::rejected(("save_failed", format!("规则集存不下来：{e}"))))?;
         }
         Ok(())
     }
@@ -97,7 +97,7 @@ fn load(
     }
     // 一条规则看不懂就整份不要：悄悄丢掉它，流量就会照后面的规则走，去了别的地方。
     let lost = own.notes.iter().filter(|n| n.place == Place::Rule && n.level == Level::Dropped);
-    let lost: Vec<_> = lost.map(|n| said(n).into()).collect();
+    let lost: Vec<_> = lost.map(Issue::new).collect();
     if lost.is_empty() { Ok(own) } else { Err(Bad::Rejected(lost)) }
 }
 
@@ -115,10 +115,6 @@ impl Packed {
         StreamingDecoder::new(&self.0[..]).map_err(io::Error::other)?.read_to_end(&mut text)?;
         Ok(text)
     }
-}
-
-pub fn read_config(path: &Path) -> Result<Text, Bad> {
-    read_file(path).map_err(|e| Bad::rejected(format!("配置读不出来：{e}")))
 }
 
 /// 读文件，太大的不读。内容里有密码，用完抹掉。
@@ -141,7 +137,7 @@ pub fn lan_needs_login() -> Value {
     })
 }
 
-fn said(note: &import::Note) -> String {
+pub(crate) fn said(note: &import::Note) -> String {
     match note.name.is_empty() {
         true => note.why.to_string(),
         false => format!("{}：{}", note.name, note.why),
@@ -161,10 +157,15 @@ fn warning(note: &import::Note) -> Value {
         Place::Names => ("dns", "dns"),
         Place::Other => ("config", "config"),
     };
-    json!({
-        "level": level, "code": code, "path": format!("{path}.{}", note.name),
-        "message": said(note), "subject": { "kind": kind, "name": note.name },
-    })
+    let mut told = json!({
+        "level": level, "code": code, "reason": note.reason(),
+        "path": format!("{path}.{}", note.name), "message": said(note),
+        "subject": { "kind": kind, "name": note.name },
+    });
+    if let (Some(at), Some(told)) = (note.at(), told.as_object_mut()) {
+        told.insert("args".into(), json!({ "at": at }));
+    }
+    told
 }
 
 /// 组里有线路被跳过了。一条都不剩的，走这个组的谁来都拒绝。
