@@ -9,15 +9,30 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value};
 
-use crate::hide::to_link;
+use crate::hide::{must_stay, to_link};
+use crate::keys::LINE;
 use crate::line_other::parse_wg_reserved_str;
+use crate::own::raw::val_as_object;
 use crate::share::Raw;
+use crate::share::decode::decode_link;
 use crate::share::encode_v::{encode_trojan, encode_vless, encode_vmess};
+use crate::share::inspect::json_map_to_val;
 use crate::share::plain::encode_plain;
 use crate::text::{encode_base64url_nopad, normalize_hy2_ports};
+use crate::yaml::read_switch;
 
 /// 一条线路换成分享链接；没有通用链接写法的协议返回 `None`。
+/// 要隐藏网站名、链接里又写不下的也是：对方拿去用，网站名就明着发了。
 pub(crate) fn encode_link(line: &Raw) -> Option<String> {
+    let tidied = LINE.tidy(&json_map_to_val(line, 0)?).ok()?;
+    let tidied = tidied.as_ref().and_then(val_as_object);
+    let line = tidied.as_ref().unwrap_or(line);
+    let link = encode(line)?;
+    let whole = || decode_link(&link).first().is_some_and(|l| l.contains_key("ech-opts"));
+    (!must_stay(line).ok()? || whole()).then_some(link)
+}
+
+fn encode(line: &Raw) -> Option<String> {
     let proto = get_str(line, "type")?.trim().to_ascii_lowercase();
     match proto.as_str() {
         "hysteria2" | "hy2" => encode_hy2(line),
@@ -104,16 +119,8 @@ pub(crate) fn get_non_empty(map: &Map<String, Value>, keys: &[&str]) -> Option<S
 pub(crate) fn get_bool(map: &Map<String, Value>, key: &str) -> Option<bool> {
     match map.get(key)? {
         Value::Bool(b) => Some(*b),
-        Value::Number(n) => match n.as_u64() {
-            Some(0) => Some(false),
-            Some(1) => Some(true),
-            _ => None,
-        },
-        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" | "on" => Some(true),
-            "false" | "0" | "no" | "off" => Some(false),
-            _ => None,
-        },
+        Value::Number(n) => read_switch(&n.to_string()),
+        Value::String(s) => read_switch(s),
         _ => None,
     }
 }

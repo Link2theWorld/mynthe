@@ -60,6 +60,7 @@ const REASONS: &[(&str, &[&str])] = &[
     ),
     ("tls_required", &["Trojan 必须启用加密"]),
     ("tls_unsupported", &["不支持这种加密层类型"]),
+    ("tls_invalid", &["tls 写得读不懂，已跳过"]),
     ("trojan_inner_cipher_unsupported", &["暂不支持 Trojan-Go 内层 Shadowsocks 加密"]),
     ("certificate_pin_invalid", &["证书指纹格式不对"]),
     (
@@ -70,16 +71,19 @@ const REASONS: &[(&str, &[&str])] = &[
             "2Simple 只能用正式证书，不能跳过核对，也不能写证书指纹",
         ],
     ),
-    ("sni_missing", &["2Simple 需要写证书上的域名（sni）", "REALITY 缺少有效的 sni"]),
+    ("sni_missing", &["2Simple 需要写证书上的域名（sni）"]),
+    ("sni_invalid", &["网站名（sni）写得不对，已跳过"]),
     (
         "reality_key_invalid",
         &[
             "REALITY 缺少 public-key",
             "REALITY 的 public-key 格式不对",
             "REALITY 的 short-id 格式不对",
+            "reality-opts 写得读不懂，已跳过",
         ],
     ),
     ("ech_unsupported", &["要求隐藏网站名（ech），这种线路还做不到，已跳过"]),
+    ("ech_invalid", &["隐藏网站名（ech-opts）写得读不懂，已跳过"]),
     ("ech_key_invalid", &["隐藏网站名用的公钥（ech）读不懂"]),
     ("ech_name_missing", &["要求隐藏网站名（ech），可是没有网站名可查，已跳过"]),
     (
@@ -143,6 +147,16 @@ const REASONS: &[(&str, &[&str])] = &[
     ),
     ("direct_udp_ignored", &["直连线路写的 udp: false 不起作用，和普通直连一样"]),
     ("via_missing", &["要先走的线路（dialer-proxy）不存在，这条用不了"]),
+    ("via_invalid", &["先走哪条线路（dialer-proxy）写得读不懂，已跳过"]),
+    ("interface_unsupported", &["{}指定了网卡（interface-name、routing-mark），暂不支持，已跳过"]),
+    (
+        "key_unknown",
+        &[
+            "不认识 {} 这一项，它像是要改走法或者隐藏网站名，已跳过",
+            "有一项不认识，它像是要改走法或者隐藏网站名，已跳过",
+            "链接里有一项像是要改走法，可是不认识，已跳过",
+        ],
+    ),
     ("settings_invalid", &["写得不对，已跳过：{}"]),
     ("fingerprint_fixed", &["握手固定模拟 Chrome，已忽略{}浏览器指纹{}"]),
     ("udp_paired", &["Naive 线路不能传数据报，已自动改用同服务器的 Hysteria2 线路传数据报"]),
@@ -217,7 +231,14 @@ const REASONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("set_way_missing", &[crate::code::SET_WAY]),
-    ("list_malformed", &["线路名单配置不是键值表，已跳过", "线路提供者配置不是键值表，已跳过"]),
+    (
+        "list_malformed",
+        &[
+            "线路名单配置不是键值表，已跳过",
+            "线路提供者配置不是键值表，已跳过",
+            "线路名单的 override 不是键值表，已跳过",
+        ],
+    ),
     ("list_type_unsupported", &["不支持的线路名单类型，已跳过", "不支持的线路提供者类型，已跳过"]),
     ("list_way_missing", &[crate::code::LIST_WAY]),
     (
@@ -237,8 +258,8 @@ const REASONS: &[(&str, &[&str])] = &[
     (
         "filter_invalid",
         &[
-            "filter 正则包含不支持的写法，已改为不筛选",
-            "exclude-filter 正则包含不支持的写法，已改为不排除",
+            "filter 读不懂，这里一条线路都不放",
+            "exclude-filter 读不懂，这里一条线路都不放",
             "筛选表达式语法不对",
         ],
     ),
@@ -278,6 +299,10 @@ const REASONS: &[(&str, &[&str])] = &[
             "default-nameserver 只允许填写 IP 地址，已跳过非 IP 或格式不对的服务器",
             "解析服务器地址格式不对或协议暂不支持，已跳过",
         ],
+    ),
+    (
+        "resolver_key_unknown",
+        &["dns 里不认识 {} 这一项，没有照它做", "dns 里有一项不认识，没有照它做"],
     ),
     ("resolver_none_left", &["去掉不支持或无效的解析服务器后，该项已经没有可用服务器"]),
     ("resolver_set_missing", &["解析分流引用了不存在的规则集，已跳过该项"]),

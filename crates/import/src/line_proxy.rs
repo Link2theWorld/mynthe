@@ -5,6 +5,7 @@ use toml::Table;
 
 use crate::book::DIRECT;
 use crate::carry::{insert_secure, parse_secure_yaml};
+use crate::keys::{is_written, names_a_card};
 use crate::line::read_server_port;
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
@@ -72,11 +73,10 @@ pub(crate) fn parse_direct_yaml(
     no_udp: bool,
     notes: &mut Vec<Note>,
 ) -> Result<LineDraft, &'static str> {
-    let set = |key: &str| val.get(key).and_then(Val::as_non_empty).is_some_and(|v| *v != *"0");
-    if set("interface-name") || set("routing-mark") {
+    if names_a_card(val) {
         return Err("直连线路指定了网卡（interface-name、routing-mark），暂不支持");
     }
-    if set("dialer-proxy") {
+    if val.get("dialer-proxy").is_some_and(is_written) {
         return Err("直连线路不能再先走别的线路（dialer-proxy）");
     }
     if no_udp {

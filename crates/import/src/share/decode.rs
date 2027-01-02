@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::hide::to_opts;
+use crate::hide::{link_asks, to_opts};
 use crate::line_other::parse_wg_reserved_str;
 use crate::share::Raw;
 use crate::share::decode_v::{decode_trojan, decode_vless, decode_vmess};
@@ -15,7 +15,7 @@ use crate::text::{
     decode_base64, normalize_cidr, normalize_host, normalize_hy2_ports, normalize_key32_std,
     parse_query, percent_decode, split_host_port, split_host_port_raw, strip_bom,
 };
-use crate::uri::{MAX_LINK_BYTES, query_bool, query_get};
+use crate::uri::{MAX_LINK_BYTES, query_bool, query_get, special_params};
 
 /// 一条分享链接换成配置写法；认不出的返回空列表。
 pub(crate) fn decode_link(text: &str) -> Vec<Raw> {
@@ -50,6 +50,20 @@ pub(crate) fn decode_link(text: &str) -> Vec<Raw> {
 }
 
 fn decode_single(trimmed: &str) -> Option<Raw> {
+    let mut raw = decode_any(trimmed)?;
+    let (_, body) = trimmed.split_once("://")?;
+    // 用不上的也原样带着，导入时会说明。
+    for (key, value) in special_params(body) {
+        if !link_asks(&key, &value) {
+            raw.insert(key, value.into());
+        } else if !raw.contains_key("ech-opts") {
+            to_opts(&mut raw, Some(&value));
+        }
+    }
+    Some(raw)
+}
+
+fn decode_any(trimmed: &str) -> Option<Raw> {
     let (scheme_raw, body) = trimmed.split_once("://")?;
     // `2simple://` 以数字开头，不能用 RFC 3986 仅字母开头的检查，直接按白名单分发。
     match scheme_raw.to_ascii_lowercase().as_str() {

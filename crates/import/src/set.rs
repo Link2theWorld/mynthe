@@ -12,6 +12,7 @@ use model::{Aim, SetFormat, SetKind, SetSpec, Update};
 use crate::book::LineBook;
 use crate::code::SET_WAY;
 use crate::group::{GroupBook, resolve_target_aim};
+use crate::keys::SET;
 use crate::text::{clean_name, sha256_hex16};
 use crate::yaml::Val;
 use crate::{Level, Note, Options, Place};
@@ -81,6 +82,12 @@ fn parse_one_rule_provider(
     groups: &GroupBook,
     notes: &mut Vec<Note>,
 ) -> Option<(SetSpec<Aim>, Option<InlineFile>)> {
+    // 看着像要从别处下载、又不认识的，当成写了一条不存在的路：不下载，也不直接去。
+    let (tidied, odd) = match SET.tidy(cfg) {
+        Ok(tidied) => (tidied, false),
+        Err(_) => (None, true),
+    };
+    let cfg = tidied.as_ref().unwrap_or(cfg);
     let kind = match cfg
         .get("behavior")
         .and_then(Val::as_str)
@@ -124,7 +131,16 @@ fn parse_one_rule_provider(
         });
 
     match ptype.as_str() {
-        "http" => parse_http_set(name, cfg, (kind, format), folder, book, groups, notes),
+        "http" => {
+            let way = if odd { Err(()) } else { cfg.text("proxy") };
+            let via = way.unwrap_or(Some("".into())).map(|p| {
+                resolve_target_aim(&p, book, groups).unwrap_or_else(|| {
+                    notes.push(set_note(name, Level::Changed, SET_WAY));
+                    Aim::Refuse
+                })
+            });
+            parse_http_set(name, cfg, (kind, format), folder, via, notes)
+        }
         "file" => parse_file_set(name, cfg, kind, format, folder, notes),
         "inline" => parse_inline_set(name, cfg, kind, folder, notes),
         _ => {
@@ -139,8 +155,7 @@ fn parse_http_set(
     cfg: &Val,
     (kind, format): (SetKind, SetFormat),
     folder: &Path,
-    book: &LineBook,
-    groups: &GroupBook,
+    via: Option<Aim>,
     notes: &mut Vec<Note>,
 ) -> Option<(SetSpec<Aim>, Option<InlineFile>)> {
     let Some(url_raw) = cfg.get("url").and_then(Val::as_non_empty) else {
@@ -154,12 +169,6 @@ fn parse_http_set(
     }
     let path = folder.join(sha256_hex16(url.as_bytes()));
     let every_s = cfg.get("interval").and_then(Val::as_u64).unwrap_or(0);
-    let via = cfg.get("proxy").and_then(Val::as_non_empty).map(|p| {
-        resolve_target_aim(&p, book, groups).unwrap_or_else(|| {
-            notes.push(set_note(name, Level::Changed, SET_WAY));
-            Aim::Refuse
-        })
-    });
     let spec = SetSpec {
         name: name.into(),
         kind,

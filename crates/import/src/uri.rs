@@ -8,17 +8,18 @@ use toml::Table;
 
 use crate::carry::{
     CarrySpec, SecureSpec, TlsVerifyInput, extract_ws_early_data, insert_carry, insert_secure,
-    note_client_fp, resolve_tls_verify,
+    note_client_fp, pick_sni, resolve_tls_verify,
 };
-use crate::hide::HideSpec;
+use crate::hide::{HideSpec, UNUSED, is_done, link_asks};
+use crate::keys::{is_written, looks_like_a_way};
 use crate::line::{normalize_vmess_cipher, parse_vless_flow};
 use crate::text::{
-    clean_name, decode_base64, is_domain_host, normalize_host, normalize_key32_url,
-    normalize_short_id, parse_query, parse_uuid, percent_decode, split_host_port, strip_bom,
+    clean_name, decode_base64, normalize_host, normalize_key32_url, normalize_short_id,
+    parse_query, parse_uuid, percent_decode, split_host_port, strip_bom,
 };
 use crate::uri_other::{parse_hy2_uri, parse_naive_uri, parse_wg_uri};
 use crate::uri_ss::parse_ss_uri;
-use crate::yaml::{Val, parse_json};
+use crate::yaml::{Val, parse_json, read_switch};
 use crate::{ImportError, Note};
 
 /// 单条分享链接的最大字节数，防止超长输入占过多内存。
@@ -62,7 +63,36 @@ pub(crate) fn parse_link(text: &str) -> Result<(LineDraft, Vec<Note>), ImportErr
         }
         _ => return Err(ImportError::Unknown),
     };
+    for (key, value) in special_params(body) {
+        if !link_asks(&key, &value) {
+            return Err(ImportError::Unsupported("链接里有一项像是要改走法，可是不认识，已跳过"));
+        }
+        if !is_done(&line) {
+            return Err(ImportError::Unsupported(UNUSED));
+        }
+    }
     Ok((line, notes))
+}
+
+/// 链接里要隐藏网站名的，和不认识、又像是要改走法的那几项。写在问号后面、插件里、
+/// 整段 base64 的 JSON 里的都算。
+pub(crate) fn special_params(body: &str) -> Vec<(String, String)> {
+    let mut all = split_uri_parts(body, "").1;
+    let plugin = query_get(&all, &["plugin"]).unwrap_or_default().to_owned();
+    all.extend(plugin.split(';').filter_map(|p| {
+        p.split_once('=').map(|(key, value)| (key.trim().to_owned(), value.trim().to_owned()))
+    }));
+    let whole = body.split('#').next().and_then(|b| decode_base64(b.trim(), MAX_LINK_BYTES));
+    let json = whole.and_then(|t| String::from_utf8(t).ok()).and_then(|t| parse_json(&t).ok());
+    for (key, value) in json.as_ref().and_then(Val::as_map).unwrap_or_default() {
+        all.extend(value.as_str().map(|value| (key.to_string(), value.into_owned())));
+    }
+    let way = |key: &str, value: &str| {
+        let known = key.eq_ignore_ascii_case("sni");
+        !known && looks_like_a_way(key) && is_written(&Val::Str(value.into()))
+    };
+    all.retain(|(key, value)| link_asks(key, value) || way(key, value));
+    all
 }
 
 /// 合法的 RFC 3986 scheme 字符：首字符为字母，其余为字母、数字、`+`、`-`、`.`。
@@ -197,9 +227,16 @@ fn parse_vmess_json_tls(
     carry_host: Option<&str>,
     notes: &mut Vec<Note>,
 ) -> Result<Option<SecureSpec>, ImportError> {
-    let tls_str = val.get("tls").and_then(Val::as_str).unwrap_or_default().to_ascii_lowercase();
-    if !matches!(tls_str.as_str(), "tls" | "true" | "1") {
-        return Ok(None);
+    let tls_str = val.get("tls").and_then(Val::as_str).unwrap_or_default();
+    match tls_str.trim().to_ascii_lowercase().as_str() {
+        "tls" => {}
+        "" | "none" => return Ok(None),
+        other => match read_switch(other) {
+            Some(true) => {}
+            Some(false) => return Ok(None),
+            // 读不懂的当成没开，就整条不加密了。
+            None => return Err(ImportError::Unsupported("不支持这种加密层类型")),
+        },
     }
     let sni = val.get("sni").and_then(Val::as_non_empty);
     let skip =
@@ -365,17 +402,8 @@ fn parse_uri_secure(
             let public_key = normalize_key32_url(raw_pk).ok_or(ImportError::Syntax { line: 1 })?;
             let short_id = normalize_short_id(query_get(params, &["sid"]).unwrap_or(""))
                 .ok_or(ImportError::Syntax { line: 1 })?;
-            let sni = explicit_sni
-                .and_then(normalize_host)
-                .or_else(|| {
-                    if !is_domain_host(server) {
-                        carry_host.filter(|h| is_domain_host(h)).and_then(normalize_host)
-                    } else {
-                        None
-                    }
-                })
-                .or_else(|| normalize_host(server))
-                .ok_or(ImportError::Syntax { line: 1 })?;
+            let sni =
+                pick_sni(explicit_sni, carry_host, server).map_err(ImportError::Unsupported)?;
             Ok(Some(SecureSpec::Reality { sni, public_key, short_id }))
         }
         "tls" | "xtls" => {

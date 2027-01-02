@@ -12,13 +12,19 @@ const REGEX_SIZE_LIMIT: usize = 1 << 20;
 /// 编好的筛选器。支持普通正则，也支持拆解后的多条正/负环视条件。
 pub(crate) enum Matcher {
     Plain(Regex),
-    Combo { must: Vec<Regex>, must_not: Vec<Regex> },
+    Combo {
+        must: Vec<Regex>,
+        must_not: Vec<Regex>,
+    },
+    /// 用反引号隔开写了几条的，对上一条就算。
+    Any(Vec<Matcher>),
 }
 
 impl Matcher {
     pub(crate) fn is_match(&self, text: &str) -> bool {
         match self {
             Self::Plain(re) => re.is_match(text),
+            Self::Any(all) => all.iter().any(|one| one.is_match(text)),
             Self::Combo { must, must_not } => {
                 must.iter().all(|r| r.is_match(text)) && must_not.iter().all(|r| !r.is_match(text))
             }
@@ -26,8 +32,12 @@ impl Matcher {
     }
 
     /// 尝试编译；如果 `regex` 读不了（通常是带了环视），尝试改写常见写法。
-    /// 改写不了返回 `None`，由调用方退回“不筛选”并记一条 `Changed`。
+    /// 改写不了返回 `None`，由调用方说明。
     pub(crate) fn compile(pattern: &str) -> Option<Self> {
+        if pattern.contains('`') {
+            let all = pattern.split('`').filter(|one| !one.is_empty()).map(Self::compile);
+            return all.collect::<Option<_>>().map(Self::Any);
+        }
         if let Ok(re) = build_regex(pattern) {
             return Some(Self::Plain(re));
         }

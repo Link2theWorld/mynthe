@@ -16,6 +16,8 @@ mod tests;
 
 use serde_json::{Map, Value};
 
+pub(crate) use inspect::json_to_val;
+
 use crate::ImportError;
 
 /// 一条线路，配置里的写法。

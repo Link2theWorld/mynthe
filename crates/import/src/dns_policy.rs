@@ -8,11 +8,14 @@ use std::collections::{BTreeMap, HashSet};
 use model::{Aim, Doubt, Fake, Only, When};
 
 use crate::dns::{ServerBook, dns_note};
+use crate::keys::fold;
 use crate::text::{normalize_cidr, normalize_host};
 use crate::yaml::Val;
 use crate::{Level, Note};
 
+/// `section` 是这一份在配置里叫什么。
 pub(crate) fn parse_policy(
+    section: &str,
     val: Option<&Val>,
     known_sets: &HashSet<Box<str>>,
     default_via: &Aim,
@@ -25,7 +28,7 @@ pub(crate) fn parse_policy(
         let Some(when) = parse_policy_key(raw_key, known_sets, notes) else {
             continue;
         };
-        let ask = reg.parse_list(Some(raw_servers), "nameserver-policy", default_via, false, notes);
+        let ask = reg.parse_some(Some(raw_servers), section, default_via, notes);
         if !ask.is_empty() {
             out.push(Only { when, ask });
         }
@@ -51,14 +54,17 @@ impl PolicyClauses {
         known_sets: &HashSet<Box<str>>,
         notes: &mut Vec<Note>,
     ) {
-        if let Some(rest) = strip_prefix_ci(piece, "geosite:") {
+        // `rule_set:`、`RuleSet:` 也认。
+        let kind = piece.split_once(':').map(|(kind, rest)| (fold(kind), rest));
+        let kind = kind.as_ref().map(|(kind, rest)| (&**kind, *rest));
+        if let Some(("geosite", rest)) = kind {
             *inherit = Some("geosite:");
             if !rest.is_empty() {
                 self.sites.push(rest.into());
             }
             return;
         }
-        if let Some(rest) = strip_prefix_ci(piece, "rule-set:") {
+        if let Some(("ruleset", rest)) = kind {
             *inherit = Some("rule-set:");
             self.push_set(rest, known_sets, notes);
             return;
@@ -264,7 +270,7 @@ pub(crate) fn parse_fake_ip(
 ) -> Option<Fake> {
     let mode =
         dns.get("enhanced-mode").and_then(Val::as_str).map(|s| s.trim().to_ascii_lowercase())?;
-    if mode != "fake-ip" {
+    if fold(&mode) != "fakeip" {
         return None;
     }
     let v4_raw = dns

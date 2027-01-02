@@ -13,8 +13,9 @@ use crate::book::LineBook;
 use crate::code::{RESOLVER_CERTIFICATE, RESOLVER_WAY};
 use crate::dns_policy::{parse_doubt, parse_fake_ip, parse_policy, read_hosts};
 use crate::group::{GroupBook, resolve_target_aim};
-use crate::text::{is_ip_literal, split_host_port};
-use crate::yaml::Val;
+use crate::keys::{DNS, is_written};
+use crate::text::{is_ip_literal, safe_tag, split_host_port};
+use crate::yaml::{Val, read_switch};
 use crate::{Level, Note, Place};
 
 /// 保留给文档用的地址。去那里的路写明了拒绝，永远不会真的去问。
@@ -35,7 +36,18 @@ pub(crate) fn parse_dns_and_hosts(
         return names;
     };
 
-    if dns.get("enable").and_then(Val::as_bool) != Some(true) {
+    let tidied = DNS.tidy(dns).unwrap_or_else(|key| {
+        let why = match safe_tag(&key) {
+            Some(key) => format!("dns 里不认识 {key} 这一项，没有照它做"),
+            None => "dns 里有一项不认识，没有照它做".into(),
+        };
+        notes.push(dns_note("dns", Level::Ignored, &why));
+        None
+    });
+    let dns = tidied.as_ref().unwrap_or(dns);
+
+    // 读不懂的当成开着：关掉的话，就全去问系统自带的了。
+    if !dns.switch("enable").unwrap_or(true) {
         return Names::empty();
     }
 
@@ -51,7 +63,8 @@ pub(crate) fn parse_dns_and_hosts(
         ));
     }
 
-    let respect_rules = dns.get("respect-rules").and_then(Val::as_bool) == Some(true);
+    // 读不懂的也当成开着，不然本来要走线路去问的，就直接去问了。
+    let respect_rules = dns.switch("respect-rules").unwrap_or(true);
     let default_via =
         if respect_rules { match_target.cloned().unwrap_or(Aim::Direct) } else { Aim::Direct };
 
@@ -63,29 +76,18 @@ pub(crate) fn parse_dns_and_hosts(
         true,
         notes,
     );
-    names.ask = reg.parse_list(dns.get("nameserver"), "nameserver", &default_via, false, notes);
-    // 写了，可是一台能用的都没有：拒绝。空着的话会换成系统自带的去查。
-    let wrote = dns.get("nameserver").and_then(Val::as_str_list);
-    if names.ask.is_empty() && wrote.is_some_and(|all| all.iter().any(|s| !s.trim().is_empty())) {
-        names.ask.push(reg.intern(NOWHERE.into(), Aim::Refuse));
-    }
-    names.for_lines = reg.parse_list(
-        dns.get("proxy-server-nameserver"),
-        "proxy-server-nameserver",
-        &Aim::Direct,
-        false,
-        notes,
-    );
-    names.for_direct = reg.parse_list(
-        dns.get("direct-nameserver"),
-        "direct-nameserver",
-        &Aim::Direct,
-        false,
-        notes,
-    );
+    names.ask = reg.parse_some(dns.get("nameserver"), "nameserver", &default_via, notes);
+    let (lines, direct) = ("proxy-server-nameserver", "direct-nameserver");
+    names.for_lines = reg.parse_some(dns.get(lines), lines, &Aim::Direct, notes);
+    names.for_direct = reg.parse_some(dns.get(direct), direct, &Aim::Direct, notes);
 
-    names.only =
-        parse_policy(dns.get("nameserver-policy"), known_sets, &default_via, &mut reg, notes);
+    let mut policy =
+        |key: &str, via: &Aim| parse_policy(key, dns.get(key), known_sets, via, &mut reg, notes);
+    // 只给线路的服务器用的那一份，写了专门的解析服务器才算数。
+    if !names.for_lines.is_empty() {
+        names.only = policy("proxy-server-nameserver-policy", &Aim::Direct);
+    }
+    names.only.extend(policy("nameserver-policy", &default_via));
     names.doubt = parse_doubt(dns, &default_via, &mut reg, notes);
     names.fake = parse_fake_ip(dns, known_sets, notes);
 
@@ -118,6 +120,21 @@ impl<'a> ServerBook<'a> {
         self.servers.push(NameServer { name: name.clone(), address: addr, via: via_val });
         self.index.insert(key, name.clone());
         name
+    }
+
+    /// 写了，可是一台能用的都没有：拒绝。空着的话会换成别的去问，本来要保密的就漏了。
+    pub(crate) fn parse_some(
+        &mut self,
+        val: Option<&Val>,
+        section: &str,
+        default_via: &Aim,
+        notes: &mut Vec<Note>,
+    ) -> Vec<Box<str>> {
+        let mut out = self.parse_list(val, section, default_via, false, notes);
+        if out.is_empty() && val.is_some_and(is_written) {
+            out.push(self.intern(NOWHERE.into(), Aim::Refuse));
+        }
+        out
     }
 
     pub(crate) fn parse_list(
@@ -177,32 +194,15 @@ fn parse_dns_server(
     notes: &mut Vec<Note>,
 ) -> Option<(String, Aim)> {
     let (addr_part, frag) = raw.split_once('#').map_or((raw, ""), |(a, b)| (a.trim(), b.trim()));
-
-    let mut explicit_via: Option<Aim> = None;
-    let mut http3 = false;
-    if !frag.is_empty() {
-        for piece in frag.split('&') {
-            let p = piece.trim();
-            if p.is_empty() {
-                continue;
-            }
-            if let Some((k, v)) = p.split_once('=') {
-                let kl = k.trim().to_ascii_lowercase();
-                let vl = v.trim().to_ascii_lowercase();
-                http3 |= kl == "h3" && matches!(vl.as_str(), "true" | "1");
-                if kl == "skip-cert-verify" && matches!(vl.as_str(), "true" | "1") {
-                    notes.push(dns_note(section, Level::Changed, RESOLVER_CERTIFICATE));
-                }
-            } else if let Some(aim) = resolve_target_aim(p, book, groups) {
-                explicit_via = Some(aim);
-            } else {
-                // 跳过它的话，一台都不剩时会换成系统自带的去查，用户的网络就看得到查了什么。
-                notes.push(dns_note(section, Level::Changed, RESOLVER_WAY));
-                explicit_via = Some(Aim::Refuse);
-            }
+    let (way, http3) = read_way(frag, section, book, groups, notes);
+    let via = match way {
+        Ok(way) => way.unwrap_or_else(|| default_via.clone()),
+        Err(()) => {
+            // 跳过它的话，一台都不剩时会换成系统自带的去查，用户的网络就看得到查了什么。
+            notes.push(dns_note(section, Level::Changed, RESOLVER_WAY));
+            Aim::Refuse
         }
-    }
-    let via = explicit_via.unwrap_or_else(|| default_via.clone());
+    };
 
     let lower = addr_part.to_ascii_lowercase();
     // 路由器发下来的那几台，就是系统正在用的。
@@ -228,6 +228,46 @@ fn parse_dns_server(
         None => normalized,
     };
     Some((address, via))
+}
+
+/// `#` 后面那一段：走哪里去问，和是不是要用 HTTP/3。名字里可以有 `=` 和 `&`，所以先整个当名字认，
+/// 认不出再拆。拆出来有一样既不是名字、也不是认识的选项，就报错。
+fn read_way(
+    frag: &str,
+    section: &str,
+    book: &LineBook,
+    groups: &GroupBook,
+    notes: &mut Vec<Note>,
+) -> (Result<Option<Aim>, ()>, bool) {
+    if frag.is_empty() {
+        return (Ok(None), false);
+    }
+    if let Some(way) = resolve_target_aim(frag, book, groups) {
+        return (Ok(Some(way)), false);
+    }
+    let (mut names, mut http3) = (Vec::new(), false);
+    for piece in frag.split('&').map(str::trim).filter(|p| !p.is_empty()) {
+        let (key, value) = piece.split_once('=').unwrap_or((piece, ""));
+        let key = key.trim().to_ascii_lowercase();
+        let on = read_switch(value) == Some(true);
+        match &*key {
+            _ if !piece.contains('=') => names.push(piece),
+            "h3" => http3 |= on,
+            "skip-cert-verify" if on => {
+                notes.push(dns_note(section, Level::Changed, RESOLVER_CERTIFICATE));
+            }
+            "skip-cert-verify" | "ecs" | "ecs-override" | "disable-ipv4" | "disable-ipv6" => {}
+            _ if key.starts_with("disable-qtype-") => {}
+            _ => names.push(piece),
+        }
+    }
+    if names.is_empty() {
+        return (Ok(None), http3);
+    }
+    let whole = resolve_target_aim(&names.join("&"), book, groups);
+    let last =
+        || names.iter().map(|name| resolve_target_aim(name, book, groups)).reduce(|a, b| a.and(b));
+    (whole.or_else(|| last().flatten()).map(Some).ok_or(()), http3)
 }
 
 fn normalize_dns_url(addr: &str, require_ip: bool) -> Option<String> {

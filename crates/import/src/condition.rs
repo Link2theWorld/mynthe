@@ -9,6 +9,7 @@ use model::{Ports, SetKind, Transport, When};
 
 use crate::book::LineBook;
 use crate::group::GroupBook;
+use crate::keys::fold;
 use crate::own::raw::wildcard_to_regex;
 use crate::text::{normalize_cidr, normalize_tail};
 use crate::yaml::Val;
@@ -117,7 +118,8 @@ fn parse_known(
     depth: usize,
     ctx: &RuleCtx<'_>,
 ) -> Option<(When, bool)> {
-    let no_resolve = flags.iter().any(|f| f.trim().eq_ignore_ascii_case("no-resolve"));
+    // 看漏了会去查域名，所以 `no_resolve` 这样写的也认。
+    let no_resolve = flags.iter().any(|f| fold(f.trim()) == "noresolve");
     let is_src = flags.iter().any(|f| f.trim().eq_ignore_ascii_case("src"));
     let val = payload.trim();
 

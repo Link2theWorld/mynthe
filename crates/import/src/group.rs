@@ -5,11 +5,13 @@
 //! 打破组套组引用环并限制嵌套深度。
 //! 不管：线路提供者的加载（见 `provider.rs`）。
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use model::{Aim, Group, How, Ports, Probe, Spread};
 
 use crate::book::LineBook;
+use crate::keys::{GROUP, names_a_card, odd_note};
 use crate::own::GroupFace;
 use crate::own::raw::{MemberCollector, assign_group_picks, build_group_face, remove_group_member};
 use crate::provider::GroupFilters;
@@ -62,7 +64,7 @@ struct GroupMeta<'a> {
     canonical: Box<str>,
     how: How,
     probe: Option<Probe>,
-    item: &'a Val,
+    item: Cow<'a, Val>,
 }
 
 fn parse_proxy_groups_inner(
@@ -83,7 +85,7 @@ fn parse_proxy_groups_inner(
     for meta in &parsed_meta {
         let (members, mut member_faces, lost) = resolve_group_members(
             &meta.canonical,
-            meta.item,
+            &meta.item,
             book,
             &alias_to_canonical,
             known_providers,
@@ -123,7 +125,7 @@ fn parse_proxy_groups_inner(
         parsed_meta
             .into_iter()
             .zip(face_members)
-            .map(|(m, ms)| build_group_face(m.raw_name, &m.canonical, ms, m.item, notes))
+            .map(|(m, ms)| build_group_face(m.raw_name, &m.canonical, ms, &m.item, notes))
             .collect()
     } else {
         Vec::new()
@@ -149,7 +151,19 @@ fn collect_group_meta<'a>(
             notes.push(drop_note_group("", "线路组缺少名字，已跳过"));
             continue;
         }
-        let Some((how, probe)) = parse_group_how_probe(&cleaned, item, notes) else {
+        let item = match GROUP.tidy(item) {
+            Ok(tidied) => tidied.map_or(Cow::Borrowed(item), Cow::Owned),
+            Err(key) => {
+                notes.push(odd_note(Place::Group, &cleaned, &key));
+                continue;
+            }
+        };
+        if names_a_card(&item) {
+            let why = "线路组指定了网卡（interface-name、routing-mark），暂不支持，已跳过";
+            notes.push(drop_note_group(&cleaned, why));
+            continue;
+        }
+        let Some((how, probe)) = parse_group_how_probe(&cleaned, &item, notes) else {
             continue;
         };
         let canonical = alloc_group_name(&cleaned, &mut used_names, notes);
@@ -330,6 +344,9 @@ fn resolve_group_members(
     let mut lost = push_explicit_members(group_name, item, book, group_names, &mut col, notes);
 
     let filters = GroupFilters::compile(group_name, Place::Group, item, notes);
+    if filters.is_shut() && lost == Lost::None {
+        lost = Lost::Some;
+    }
     if let Some(uses) = item.get("use").and_then(Val::as_str_list) {
         for prov in uses {
             let prov_t = prov.trim();

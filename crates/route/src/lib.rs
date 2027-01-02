@@ -175,7 +175,14 @@ impl Book {
 
     /// 规则里用到、却找不到或读不懂的数据，给用户看。条件都编译完再问。
     pub fn gaps(&self) -> Vec<Box<str>> {
-        self.geo.gaps()
+        let mut gaps = self.geo.gaps();
+        for (name, set) in &self.sets {
+            let unread = set.stats().map_or(0, |s| s.skipped + s.invalid);
+            if unread > 0 {
+                gaps.push(format!("规则集 {name} 里有 {unread} 行读不懂，只照别的行分流").into());
+            }
+        }
+        gaps
     }
 
     /// 两个大写字母的国家代号。

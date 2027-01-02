@@ -7,7 +7,7 @@ use model::LineDraft;
 use toml::Table;
 
 use crate::Note;
-use crate::carry::{TlsVerifyInput, pick_sni, resolve_tls_verify};
+use crate::carry::{TlsVerifyInput, pick_sni, read_sni, resolve_tls_verify};
 use crate::line::read_server_port;
 use crate::text::{
     decode_base64, is_domain_host, normalize_cidr, normalize_host, normalize_hy2_ports,
@@ -38,7 +38,7 @@ pub(crate) fn parse_hy2_yaml(
         .ok_or("Hysteria2 缺少密码")?;
 
     let skip = val.get("skip-cert-verify").and_then(Val::as_bool) == Some(true);
-    let explicit_sni = val.get_any(&["sni", "servername"]).and_then(Val::as_non_empty);
+    let explicit_sni = read_sni(val, ["sni", "servername"])?;
     let raw_fp = val.get("fingerprint").and_then(Val::as_str);
     let (sni, pin_sha256) = resolve_tls_verify(
         TlsVerifyInput {
@@ -55,7 +55,8 @@ pub(crate) fn parse_hy2_yaml(
     let mut settings = Table::new();
     settings.insert("password".into(), toml::Value::String(password.into_owned()));
     settings.insert("sni".into(), toml::Value::String(sni));
-    if let Some(obfs) = val.get("obfs").and_then(Val::as_non_empty) {
+    let obfs = val.text("obfs").map_err(|()| "Hysteria2 只支持 salamander 混淆")?;
+    if let Some(obfs) = obfs {
         if !obfs.trim().eq_ignore_ascii_case("salamander") {
             return Err("Hysteria2 只支持 salamander 混淆");
         }
@@ -118,7 +119,7 @@ pub(crate) fn parse_naive_yaml(
         || val.get("quic").and_then(Val::as_bool) == Some(true);
     let username = val.get("username").and_then(Val::as_non_empty).ok_or("Naive 缺少用户名")?;
     let password = val.get("password").and_then(Val::as_non_empty).ok_or("Naive 缺少密码")?;
-    let explicit_sni = val.get_any(&["sni", "servername"]).and_then(Val::as_non_empty);
+    let explicit_sni = read_sni(val, ["sni", "servername"])?;
     let skip = val.get("skip-cert-verify").and_then(Val::as_bool) == Some(true);
     let fp = val.get("fingerprint").and_then(Val::as_str);
     let (sni, pin_sha256) = resolve_tls_verify(
@@ -167,9 +168,10 @@ pub(crate) fn parse_two_simple_yaml(
         return Err("2Simple 只能用正式证书，不能跳过核对，也不能写证书指纹");
     }
     let password = val.get("password").and_then(Val::as_non_empty).ok_or("2Simple 缺少密码")?;
-    let sni = val.get_any(&["sni", "servername"]).and_then(Val::as_non_empty);
-    let sni = pick_sni(sni.as_deref(), None, &server).filter(|s| is_domain_host(s));
-    let sni = sni.ok_or("2Simple 需要写证书上的域名（sni）")?;
+    let sni = pick_sni(read_sni(val, ["sni", "servername"])?.as_deref(), None, &server)?;
+    if !is_domain_host(&sni) {
+        return Err("2Simple 需要写证书上的域名（sni）");
+    }
     let settings = Table::from_iter([
         ("password".to_owned(), toml::Value::String(password.into_owned())),
         ("name".to_owned(), toml::Value::String(sni)),

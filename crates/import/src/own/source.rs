@@ -12,7 +12,7 @@ use crate::book::LineBook;
 use crate::code::LIST_WAY;
 use crate::group::{GroupBook, resolve_target_aim};
 use crate::own::{Given, Source};
-use crate::provider::{load_own_provider_bytes, load_own_provider_payload};
+use crate::provider::{load_own_provider_bytes, load_own_provider_payload, tidy_list};
 use crate::set::place_in;
 use crate::text::sha256_hex16;
 use crate::yaml::Val;
@@ -58,6 +58,7 @@ fn load_one_own_provider(
     book: &mut LineBook,
     notes: &mut Vec<Note>,
 ) -> Option<PendingSource> {
+    let cfg = &*tidy_list(prov_name, cfg, notes)?;
     let ptype = cfg
         .get("type")
         .and_then(Val::as_str)
@@ -119,7 +120,8 @@ fn load_own_http_provider(
         None => given.folder.join(sha256_hex16(url.as_bytes())),
     };
     let every_s = cfg.get("interval").and_then(Val::as_u64).unwrap_or(0);
-    let raw_proxy = cfg.get("proxy").and_then(Val::as_non_empty).map(|s| s.trim().into());
+    // 读不懂的当成一条不存在的，后面会改成拒绝。
+    let raw_proxy = cfg.text("proxy").unwrap_or(Some("".into())).map(|s| s.trim().into());
     let headers = parse_provider_headers(prov_name, cfg, notes);
     if let Some(bytes) = given.parts.get(prov_name) {
         load_own_provider_bytes(prov_name, cfg, bytes, book, notes);

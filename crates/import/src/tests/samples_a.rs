@@ -166,9 +166,9 @@ fn sample_08_filters_and_lookahead() {
     assert_eq!(imp.draft.group[2].members, vec![Aim::Line("香港-01".into())]);
     assert_eq!(imp.draft.group[3].members, vec![Aim::Line("香港-倍率3x".into())]);
     assert_eq!(imp.draft.group[4].members.len(), 2);
-    // 后顾环视无法改写，退回不筛选（4 条全进）并记 Changed。
-    assert_eq!(imp.draft.group[5].members.len(), 4);
-    assert!(has_note(&imp.notes, Level::Changed, "filter 正则"));
+    // 后顾环视无法改写：一条都不放，并且说明。
+    assert!(imp.draft.group[5].members.is_empty());
+    assert!(has_note(&imp.notes, Level::Changed, "filter 读不懂"));
 }
 
 #[test]

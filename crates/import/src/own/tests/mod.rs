@@ -4,6 +4,7 @@ mod doors;
 mod faces;
 mod gates;
 mod safety_perf;
+mod strict;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

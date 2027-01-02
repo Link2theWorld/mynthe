@@ -375,7 +375,7 @@ pub(super) fn json_map_to_val(map: &Map<String, Value>, depth: usize) -> Option<
     Some(Val::Map(entries))
 }
 
-fn json_to_val(value: &Value, depth: usize) -> Option<Val> {
+pub(crate) fn json_to_val(value: &Value, depth: usize) -> Option<Val> {
     if depth >= MAX_DEPTH {
         return None;
     }

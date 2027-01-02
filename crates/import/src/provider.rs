@@ -4,11 +4,13 @@
 //! 应用 `override` 和 `filter`/`exclude-filter`/`exclude-type`。
 //! 不管：线路组策略与防环（见 `group.rs`）。
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use model::{Aim, LineDraft};
 
 use crate::book::{DIRECT, LineBook};
+use crate::keys::{LIST, is_written, names_a_card, odd_note};
 use crate::line::parse_proxy_yaml_opts;
 use crate::own::raw::val_as_object;
 use crate::pattern::Matcher;
@@ -48,6 +50,44 @@ pub(crate) fn load_proxy_providers(
     known_providers
 }
 
+/// 名单的设置：键名换成标准写法。有做不到的要求时整份不用，里面的线路不能当成没这回事。
+pub(crate) fn tidy_list<'a>(
+    name: &str,
+    cfg: &'a Val,
+    notes: &mut Vec<Note>,
+) -> Option<Cow<'a, Val>> {
+    let tidied = match LIST.tidy(cfg) {
+        Ok(tidied) => tidied.map_or(Cow::Borrowed(cfg), Cow::Owned),
+        Err(key) => {
+            notes.push(odd_note(Place::List, name, &key));
+            return None;
+        }
+    };
+    let changes = tidied.get("override").filter(|o| is_written(o));
+    let why = if changes.is_some_and(|o| o.as_map().is_none()) {
+        "线路名单的 override 不是键值表，已跳过"
+    } else if names_a_card(&tidied) || changes.is_some_and(names_a_card) {
+        "线路名单指定了网卡（interface-name、routing-mark），暂不支持，已跳过"
+    } else if read_list_way(&tidied).is_err() {
+        "先走哪条线路（dialer-proxy）写得读不懂，已跳过"
+    } else {
+        return Some(tidied);
+    };
+    notes.push(Note {
+        place: Place::List,
+        name: name.into(),
+        level: Level::Dropped,
+        why: why.into(),
+    });
+    None
+}
+
+/// 名单写明里面每一条都先走哪条线路。
+fn read_list_way(cfg: &Val) -> Result<Option<Cow<'_, str>>, ()> {
+    let inner = cfg.get("override").map_or(Ok(None), |o| o.text("dialer-proxy"))?;
+    Ok(inner.or(cfg.text("dialer-proxy")?))
+}
+
 fn load_one_provider(
     prov_name: &str,
     cfg: &Val,
@@ -56,6 +96,8 @@ fn load_one_provider(
     wanted: &mut Vec<(Box<str>, Box<str>)>,
     notes: &mut Vec<Note>,
 ) {
+    let Some(cfg) = tidy_list(prov_name, cfg, notes) else { return };
+    let cfg = &*cfg;
     let ptype = cfg
         .get("type")
         .and_then(Val::as_str)
@@ -247,7 +289,7 @@ fn merge_provider_lines(
     notes: &mut Vec<Note>,
 ) {
     let ov = cfg.get("override");
-    let via = ov.and_then(|o| o.get("dialer-proxy")).and_then(Val::as_non_empty);
+    let via = read_list_way(cfg).ok().flatten();
     let prefix = ov
         .and_then(|o| o.get("additional-prefix"))
         .and_then(Val::as_str)
@@ -344,6 +386,8 @@ fn apply_provider_override(
 
 /// 线路组和线路提供者共用的三项筛选器。
 pub(crate) struct GroupFilters {
+    /// 有一项读不懂：一条都不放。当成没写的话，用户不要的线路也会进来。
+    shut: bool,
     include: Option<Matcher>,
     exclude: Option<Matcher>,
     exclude_types: Vec<String>,
@@ -351,36 +395,19 @@ pub(crate) struct GroupFilters {
 
 impl GroupFilters {
     pub(crate) fn compile(owner: &str, place: Place, cfg: &Val, notes: &mut Vec<Note>) -> Self {
-        let include = match cfg.get("filter").and_then(Val::as_non_empty) {
-            Some(pat) => match Matcher::compile(&pat) {
-                Some(m) => Some(m),
-                None => {
-                    notes.push(Note {
-                        place,
-                        name: owner.into(),
-                        level: Level::Changed,
-                        why: "filter 正则包含不支持的写法，已改为不筛选".into(),
-                    });
-                    None
-                }
-            },
-            None => None,
+        let mut shut = false;
+        let mut read = |key: &str, why: &'static str| match cfg.text(key) {
+            Ok(None) => None,
+            Ok(Some(pattern)) if let Some(matcher) = Matcher::compile(&pattern) => Some(matcher),
+            _ => {
+                shut = true;
+                let (name, level) = (owner.into(), Level::Changed);
+                notes.push(Note { place, name, level, why: why.into() });
+                None
+            }
         };
-        let exclude = match cfg.get("exclude-filter").and_then(Val::as_non_empty) {
-            Some(pat) => match Matcher::compile(&pat) {
-                Some(m) => Some(m),
-                None => {
-                    notes.push(Note {
-                        place,
-                        name: owner.into(),
-                        level: Level::Changed,
-                        why: "exclude-filter 正则包含不支持的写法，已改为不排除".into(),
-                    });
-                    None
-                }
-            },
-            None => None,
-        };
+        let include = read("filter", "filter 读不懂，这里一条线路都不放");
+        let exclude = read("exclude-filter", "exclude-filter 读不懂，这里一条线路都不放");
         let exclude_types = cfg
             .get("exclude-type")
             .and_then(Val::as_non_empty)
@@ -391,10 +418,18 @@ impl GroupFilters {
                     .collect()
             })
             .unwrap_or_default();
-        Self { include, exclude, exclude_types }
+        Self { shut, include, exclude, exclude_types }
+    }
+
+    /// 有没有哪一项读不懂。
+    pub(crate) fn is_shut(&self) -> bool {
+        self.shut
     }
 
     pub(crate) fn allows(&self, name: &str, kind: &str) -> bool {
+        if self.shut {
+            return false;
+        }
         if self.exclude_types.iter().any(|t| t == kind) {
             return false;
         }

@@ -12,6 +12,7 @@ use crate::carry::{
     insert_carry, insert_secure, note_client_fp, parse_carry_yaml, parse_secure_yaml,
 };
 use crate::hide;
+use crate::keys::{LINE, names_a_card, odd_note};
 use crate::line_other::{parse_hy2_yaml, parse_naive_yaml, parse_two_simple_yaml, parse_wg_yaml};
 use crate::line_proxy::{parse_direct_yaml, parse_http_yaml, parse_socks_yaml};
 use crate::line_ss::parse_ss_yaml;
@@ -40,6 +41,14 @@ pub(crate) fn parse_proxy_yaml_opts(
         if c.is_empty() { "未命名".to_string() } else { c }
     };
     let note_name = if raw_note_name { raw_name.as_str() } else { name.as_str() };
+    let tidied = match LINE.tidy(val) {
+        Ok(tidied) => tidied,
+        Err(key) => {
+            notes.push(odd_note(Place::Line, note_name, &key));
+            return None;
+        }
+    };
+    let val = tidied.as_ref().unwrap_or(val);
     let Some(proto_raw) = val.get("type").and_then(Val::as_non_empty) else {
         notes.push(drop_note(note_name, "线路缺少协议类型，已跳过"));
         return None;
@@ -78,13 +87,12 @@ pub(crate) fn parse_proxy_yaml_opts(
             return None;
         }
     };
-    match res.and_then(|line| if hide_is_lost(val, &line) { Err(hide::UNUSED) } else { Ok(line) }) {
-        Ok(mut line) => {
+    match res.and_then(|line| Ok((read_way(val, &line)?, hide::kept(val, line)?))) {
+        Ok((via, mut line)) => {
             // `LineDraft.name` 始终用清洗后的名字，只有 `notes` 保留原名。
             line.name = name.into();
             // 先写原名，线路和组都认全了以后再对上号（`LineBook::settle_vias`）。
-            let via = val.get("dialer-proxy").and_then(Val::as_non_empty);
-            line.via = via.map(|raw| Aim::Line((*raw).into()));
+            line.via = via.map(Aim::Line);
             Some((raw_name, line))
         }
         Err(why) => {
@@ -94,12 +102,15 @@ pub(crate) fn parse_proxy_yaml_opts(
     }
 }
 
-/// 写了要隐藏网站名，可是这条线路的设置里没有这一项。本来就不加密的线路没有网站名可藏，不算。
-fn hide_is_lost(val: &Val, line: &LineDraft) -> bool {
-    let secure = line.settings.get("secure");
-    let done = secure.and_then(|s| s.get("tls")).is_some_and(|tls| tls.get("ech").is_some());
-    let always = matches!(&*line.kind, "hy2" | "naive" | "2simple");
-    hide::is_asked(val) && !done && (always || secure.is_some())
+/// 要先走哪条线路。写了要从哪张网卡出去的做不到：不照办的话，就从别的网卡出去了。
+/// 直连线路自己会说。
+fn read_way(val: &Val, line: &LineDraft) -> Result<Option<Box<str>>, &'static str> {
+    if &*line.kind != DIRECT && names_a_card(val) {
+        return Err("线路指定了网卡（interface-name、routing-mark），暂不支持，已跳过");
+    }
+    let via =
+        val.text("dialer-proxy").map_err(|()| "先走哪条线路（dialer-proxy）写得读不懂，已跳过")?;
+    Ok(via.map(|raw| (*raw).into()))
 }
 
 fn drop_note(name: &str, why: &str) -> Note {

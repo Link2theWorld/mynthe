@@ -12,6 +12,7 @@ mod dns;
 mod dns_policy;
 mod group;
 mod hide;
+mod keys;
 mod line;
 mod line_other;
 mod line_proxy;

@@ -4,9 +4,12 @@
 //! `secure` 和 `carry` 表结构拼装，以及从 Clash YAML 提取加密/传输配置。
 //! 不管：具体协议的外层解析（见 `line.rs`、`line_other.rs`、`uri.rs`）。
 
+use std::borrow::Cow;
+
 use toml::Table;
 
 use crate::hide::HideSpec;
+use crate::keys::is_written;
 use crate::text::{
     is_domain_host, is_utls_name, normalize_host, normalize_key32_url, normalize_short_id,
     parse_pin_sha256,
@@ -201,8 +204,7 @@ pub(crate) fn resolve_tls_verify(
         }
     }
 
-    let chosen = pick_sni(input.explicit_sni, input.carry_host, input.server)
-        .ok_or("缺少可核对的服务器域名")?;
+    let chosen = pick_sni(input.explicit_sni, input.carry_host, input.server)?;
 
     // 照样核对，这里不提醒：很多订阅都写着“不核对”，证书其实是好的。真连不上时会说是证书的事。
     if input.skip_verify && pin.is_none() && !is_domain_host(&chosen) {
@@ -211,20 +213,35 @@ pub(crate) fn resolve_tls_verify(
     Ok((chosen, pin))
 }
 
+/// 握手时写哪个网站名。写了又读不懂的不用别的代替：换成服务器自己的名字，就露出来了。
 pub(crate) fn pick_sni(
     explicit: Option<&str>,
     carry_host: Option<&str>,
     server: &str,
-) -> Option<String> {
-    if let Some(s) = explicit.and_then(normalize_host) {
-        return Some(s);
+) -> Result<String, &'static str> {
+    if let Some(s) = explicit.filter(|s| !s.trim().is_empty()) {
+        return normalize_host(s).ok_or("网站名（sni）写得不对，已跳过");
     }
     if !is_domain_host(server)
         && let Some(h) = carry_host.filter(|h| is_domain_host(h)).and_then(normalize_host)
     {
-        return Some(h);
+        return Ok(h);
     }
-    normalize_host(server)
+    normalize_host(server).ok_or("缺少可核对的服务器域名")
+}
+
+/// 配置里写的网站名。两个键都认，用写了东西的那个。
+pub(crate) fn read_sni<'a>(
+    val: &'a Val,
+    keys: [&str; 2],
+) -> Result<Option<Cow<'a, str>>, &'static str> {
+    for key in keys {
+        if let Some(name) = val.text(key).map_err(|()| "网站名（sni）写得不对，已跳过")?
+        {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
 }
 
 /// 从 WebSocket 路径里剥离 Xray/v2rayN 风格的 `?ed=2048`。
@@ -272,19 +289,22 @@ pub(crate) fn parse_secure_yaml(
     always_tls: bool,
     notes: &mut Vec<Note>,
 ) -> Result<Option<SecureSpec>, &'static str> {
-    let explicit_sni = val.get_any(&["servername", "sni"]).and_then(Val::as_non_empty);
-    if let Some(ro) = val.get("reality-opts").filter(|v| v.as_map().is_some()) {
+    let explicit_sni = read_sni(val, ["servername", "sni"])?;
+    if let Some(ro) = val.get("reality-opts").filter(|v| is_written(v)) {
+        if ro.as_map().is_none() {
+            return Err("reality-opts 写得读不懂，已跳过");
+        }
         let raw_pk =
             ro.get("public-key").and_then(Val::as_non_empty).ok_or("REALITY 缺少 public-key")?;
         let public_key = normalize_key32_url(&raw_pk).ok_or("REALITY 的 public-key 格式不对")?;
         let raw_sid = ro.get("short-id").and_then(Val::as_str).unwrap_or_default();
         let short_id = normalize_short_id(&raw_sid).ok_or("REALITY 的 short-id 格式不对")?;
-        let sni = pick_sni(explicit_sni.as_deref(), carry_host, server)
-            .ok_or("REALITY 缺少有效的 sni")?;
+        let sni = pick_sni(explicit_sni.as_deref(), carry_host, server)?;
         return Ok(Some(SecureSpec::Reality { sni, public_key, short_id }));
     }
 
-    let tls_on = always_tls || val.get("tls").and_then(Val::as_bool) == Some(true);
+    // 读不懂的当成没开，就整条不加密了。
+    let tls_on = always_tls || val.switch("tls").map_err(|()| "tls 写得读不懂，已跳过")?;
     if !tls_on {
         return Ok(None);
     }

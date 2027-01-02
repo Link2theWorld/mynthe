@@ -72,7 +72,8 @@ fn parse_ss_plugin_yaml(
     server: &str,
     notes: &mut Vec<Note>,
 ) -> Result<(Option<Table>, bool), &'static str> {
-    let Some(plugin_raw) = val.get("plugin").and_then(Val::as_non_empty) else {
+    let plugin = val.text("plugin").map_err(|()| "不支持这种 Shadowsocks 插件")?;
+    let Some(plugin_raw) = plugin else {
         return Ok((None, false));
     };
     let opts = val.get("plugin-opts");

@@ -89,17 +89,32 @@ impl Val {
         (!s.trim().is_empty()).then_some(s)
     }
 
-    /// 宽松转真假：`true`/`"true"`/`1`/`"yes"`/`"on"` 认作真，反之认作假。
+    /// 取一项文字。没写、空着的是 `None`；写了别的（一串、一张表），报错。
+    pub(crate) fn text(&self, key: &str) -> Result<Option<Cow<'_, str>>, ()> {
+        match self.get(key) {
+            None | Some(Self::Null) => Ok(None),
+            Some(val) => val.as_str().map(|s| Some(s).filter(|s| !s.trim().is_empty())).ok_or(()),
+        }
+    }
+
+    /// 取一个开关。没写是关着；写了又读不懂，报错。
+    pub(crate) fn switch(&self, key: &str) -> Result<bool, ()> {
+        match self.get(key) {
+            None | Some(Self::Null) => Ok(false),
+            Some(Self::Str(text)) if text.trim().is_empty() => Ok(false),
+            Some(val) => val.as_bool().ok_or(()),
+        }
+    }
+
+    /// 宽松转真假：`true`/`"true"`/`1`/`1.0`/`"yes"`/`"on"` 认作真，反之认作假。
     pub(crate) fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Bool(b) => Some(*b),
             Self::Int(0) | Self::UInt(0) => Some(false),
             Self::Int(1) | Self::UInt(1) => Some(true),
-            Self::Str(s) => match s.trim().to_ascii_lowercase().as_str() {
-                "true" | "1" | "yes" | "on" => Some(true),
-                "false" | "0" | "no" | "off" => Some(false),
-                _ => None,
-            },
+            Self::Float(f) if *f == 0.0 => Some(false),
+            Self::Float(f) if *f == 1.0 => Some(true),
+            Self::Str(s) => read_switch(s),
             _ => None,
         }
     }
@@ -139,6 +154,15 @@ impl Val {
             }
             _ => self.as_str().map(|s| vec![s.into_owned()]),
         }
+    }
+}
+
+/// 写成文字的真假。
+pub(crate) fn read_switch(text: &str) -> Option<bool> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "1.0" | "yes" | "on" | "y" | "t" => Some(true),
+        "false" | "0" | "0.0" | "no" | "off" | "n" | "f" => Some(false),
+        _ => None,
     }
 }
 
