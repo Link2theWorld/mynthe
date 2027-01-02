@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::hide::to_opts;
 use crate::line_other::parse_wg_reserved_str;
 use crate::share::Raw;
 use crate::share::decode_v::{decode_trojan, decode_vless, decode_vmess};
@@ -180,6 +181,7 @@ fn decode_hy2(body: &str) -> Option<Raw> {
         "fingerprint",
         query_get(&params, &["pinSHA256", "fingerprint"]).unwrap_or(""),
     );
+    to_opts(&mut raw, query_get(&params, &["ech"]));
     put_str(&mut raw, "down", query_get(&params, &["down", "downmbps"]).unwrap_or(""));
     put_str(&mut raw, "up", query_get(&params, &["up", "upmbps"]).unwrap_or(""));
     put_str(&mut raw, "password", password);
@@ -212,6 +214,7 @@ fn decode_naive(body: &str, quic: bool) -> Option<Raw> {
     put_str(&mut raw, "username", username);
     put_str(&mut raw, "password", password);
     put_bool(&mut raw, "quic", quic);
+    to_opts(&mut raw, query_get(&params, &["ech"]));
     if let Some(sni) = query_get(&params, &["sni", "servername"]) {
         put_str(&mut raw, "sni", sni);
     }

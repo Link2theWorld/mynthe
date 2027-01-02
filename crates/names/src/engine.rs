@@ -238,7 +238,7 @@ impl Inner {
         &self.ask
     }
 
-    fn pick_policy(&self, lower_name: &str, whose: Whose) -> PolicyKey {
+    pub(crate) fn pick_policy(&self, lower_name: &str, whose: Whose) -> PolicyKey {
         for (idx, check) in self.checks.only.iter().enumerate() {
             if idx < self.only.len() && check(lower_name) {
                 return PolicyKey::Only(idx);
@@ -375,16 +375,22 @@ impl Inner {
     }
 
     async fn execute_policy(self: &Arc<Self>, name: &str, policy: PolicyKey) -> LookupRes {
-        let ids: &[usize] = match policy {
+        match policy {
+            PolicyKey::Doubt => self.query_doubt(name).await,
+            _ => self.query_dual(self.ids(policy), name).await,
+        }
+    }
+
+    /// 该问哪几台。
+    pub(crate) fn ids(&self, policy: PolicyKey) -> &[usize] {
+        match policy {
             PolicyKey::Only(idx) => self.only.get(idx).map_or(&[], Vec::as_slice),
             PolicyKey::Direct => &self.for_direct,
             PolicyKey::Line => &self.for_lines,
             PolicyKey::First => &self.first,
             PolicyKey::Target => &self.ask,
-            PolicyKey::DoubtOnly => self.doubt_ask.as_deref().unwrap_or(&[]),
-            PolicyKey::Doubt => return self.query_doubt(name).await,
-        };
-        self.query_dual(ids, name).await
+            PolicyKey::DoubtOnly | PolicyKey::Doubt => self.doubt_ask.as_deref().unwrap_or(&[]),
+        }
     }
 
     async fn query_doubt(self: &Arc<Self>, name: &str) -> LookupRes {

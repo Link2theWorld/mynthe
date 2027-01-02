@@ -232,10 +232,15 @@ impl Inner {
         lower_name: &str,
         query: Query,
     ) -> Option<(Message, usize)> {
-        let ids = self.raw_group(lower_name);
-        if ids.is_empty() {
-            return None;
-        }
+        self.ask_all(self.raw_group(lower_name), query).await
+    }
+
+    /// 同时问这几台，先要有内容的回答。一台都没有就是空的。
+    pub(crate) async fn ask_all(
+        self: &Arc<Self>,
+        ids: &[usize],
+        query: Query,
+    ) -> Option<(Message, usize)> {
         let mut set = JoinSet::new();
         for &id in ids {
             let this = self.clone();

@@ -5,7 +5,7 @@
 
 mod decode;
 mod decode_v;
-mod encode;
+pub(crate) mod encode;
 mod encode_v;
 mod inspect;
 mod ruleset;

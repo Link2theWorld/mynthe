@@ -20,6 +20,9 @@ pub enum HelloError {
     NotReality,
     #[error("证书通不过：{0}")]
     Cert(#[from] CertError),
+    /// 里面是它给的新公钥，能确认是它给的才有。
+    #[error("服务器不认隐藏网站名用的公钥，可能过期了")]
+    Hidden(Option<Arc<[u8]>>),
     #[error("握手太慢")]
     Timeout,
 }

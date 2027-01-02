@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
+use crate::hide::to_link;
 use crate::share::Raw;
 use crate::share::encode::{
     finish_uri, format_host, get_bool, get_non_empty, get_str, get_str_list, pct_encode,
@@ -35,6 +36,9 @@ pub(crate) fn encode_trojan(line: &Raw) -> Option<String> {
     }
     if let Some(pin) = get_non_empty(line, &["fingerprint"]) {
         params.insert("pinSHA256", pin);
+    }
+    if let Some(ech) = to_link(line) {
+        params.insert("ech", ech);
     }
     if let Some(ro) = line.get("reality-opts").and_then(Value::as_object) {
         params.insert("security", "reality".to_string());
@@ -98,6 +102,9 @@ pub(crate) fn encode_vless(line: &Raw) -> Option<String> {
         if let Some(pin) = get_non_empty(line, &["fingerprint"]) {
             params.insert("pinSHA256", pin);
         }
+        if let Some(ech) = to_link(line) {
+            params.insert("ech", ech);
+        }
     }
     if let Some(flow) = get_non_empty(line, &["flow"]) {
         params.insert("flow", flow);
@@ -158,6 +165,9 @@ pub(crate) fn encode_vmess(line: &Raw) -> Option<String> {
         }
         if let Some(pin) = get_non_empty(line, &["fingerprint"]) {
             put(&mut obj, "pinSHA256", pin);
+        }
+        if let Some(ech) = to_link(line) {
+            put(&mut obj, "ech", ech);
         }
     }
 

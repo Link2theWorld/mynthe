@@ -117,6 +117,11 @@ pub trait Dial: Send + Sync {
     /// 查服务器的地址。
     fn resolve<'a>(&'a self, host: &'a Host) -> BoxFuture<'a, io::Result<IpAddr>>;
 
+    /// 查 `name` 公布的隐藏网站名要用的公钥（RFC 9848）。没公布是空的。
+    fn sealing<'a>(&'a self, _name: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+        Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
+    }
+
     /// 开一个 UDP 套接字，准备往 `to` 发。没有 connect，可以换端口。
     fn udp(&self, to: SocketAddr) -> io::Result<UdpSocket>;
 

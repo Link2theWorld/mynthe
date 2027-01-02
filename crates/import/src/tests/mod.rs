@@ -1,6 +1,7 @@
 //! `import` 的测试集：22 份不同风格的 Clash 样本、SIP008、7 种分享链接各 5+ 种写法、
 //! 1 万线路 + 10 万规则性能基准，以及乱数据变异校验。
 
+mod hide;
 mod links;
 mod no_leak;
 mod perf_fuzz;

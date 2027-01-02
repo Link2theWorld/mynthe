@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::hide::to_opts;
 use crate::share::Raw;
 use crate::share::decode::{
     fallback_name, put_bool, put_str, split_csv_values, split_host_port_opt, split_raw_uri,
@@ -45,6 +46,7 @@ pub(crate) fn decode_trojan(body: &str) -> Option<Raw> {
     if let Some(fp) = query_get(&params, &["pinSHA256", "pcs", "fingerprint"]) {
         put_str(&mut raw, "fingerprint", fp);
     }
+    to_opts(&mut raw, query_get(&params, &["ech"]));
     let sec = query_get(&params, &["security"]).unwrap_or("").to_ascii_lowercase();
     if sec == "reality" || query_get(&params, &["pbk"]).is_some() {
         insert_reality_opts(&mut raw, &params);
@@ -98,6 +100,7 @@ pub(crate) fn decode_vless(body: &str) -> Option<Raw> {
         if let Some(fp) = query_get(&params, &["pinSHA256", "pcs", "fingerprint"]) {
             put_str(&mut raw, "fingerprint", fp);
         }
+        to_opts(&mut raw, query_get(&params, &["ech"]));
         if sec == "reality" {
             insert_reality_opts(&mut raw, &params);
         }
@@ -181,6 +184,7 @@ fn decode_vmess_json(json_text: &str, frag: Option<&str>) -> Option<Raw> {
         if let Some(pin) = val.get_any(&["pinSHA256", "pcs"]).and_then(Val::as_non_empty) {
             put_str(&mut raw, "fingerprint", pin.trim());
         }
+        to_opts(&mut raw, val.get("ech").and_then(Val::as_str).as_deref());
     }
 
     let net = val.get("net").and_then(Val::as_str).unwrap_or_default().to_ascii_lowercase();
@@ -242,6 +246,7 @@ fn decode_vmess_std_uri(body: &str) -> Option<Raw> {
         if let Some(pin) = query_get(&params, &["pinSHA256", "pcs", "fingerprint"]) {
             put_str(&mut raw, "fingerprint", pin);
         }
+        to_opts(&mut raw, query_get(&params, &["ech"]));
     }
     insert_transport_from_params(&mut raw, &params, false);
     Some(raw)

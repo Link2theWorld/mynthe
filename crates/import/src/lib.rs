@@ -10,6 +10,7 @@ mod condition;
 mod dns;
 mod dns_policy;
 mod group;
+mod hide;
 mod line;
 mod line_other;
 mod line_proxy;

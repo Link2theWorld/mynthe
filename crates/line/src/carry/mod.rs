@@ -6,6 +6,7 @@
 
 mod grpc;
 mod h2;
+mod hide;
 mod http;
 mod secure;
 mod upgrade;

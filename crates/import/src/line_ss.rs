@@ -8,6 +8,7 @@ use toml::Table;
 
 use crate::Note;
 use crate::carry::{TlsVerifyInput, resolve_tls_verify};
+use crate::hide::HideSpec;
 use crate::line::read_server_port;
 use crate::uri_ss::{strip_host_port, valid_header_token, valid_header_value, valid_ws_path};
 use crate::yaml::Val;
@@ -231,9 +232,12 @@ fn build_v2ray_tls_yaml(
         notes,
     )?;
     let mut tls_tbl = Table::new();
-    tls_tbl.insert("sni".into(), toml::Value::String(sni));
+    tls_tbl.insert("sni".into(), toml::Value::String(sni.clone()));
     if let Some(p) = pin {
         tls_tbl.insert("pin_sha256".into(), toml::Value::String(p));
+    }
+    if let Some(ech) = opts.map(|o| HideSpec::from_yaml(o, &sni)).transpose()?.flatten() {
+        ech.insert(&mut tls_tbl);
     }
     Ok(tls_tbl)
 }

@@ -11,6 +11,7 @@ use crate::book::DIRECT;
 use crate::carry::{
     insert_carry, insert_secure, note_client_fp, parse_carry_yaml, parse_secure_yaml,
 };
+use crate::hide;
 use crate::line_other::{parse_hy2_yaml, parse_naive_yaml, parse_two_simple_yaml, parse_wg_yaml};
 use crate::line_proxy::{parse_direct_yaml, parse_http_yaml, parse_socks_yaml};
 use crate::line_ss::parse_ss_yaml;
@@ -77,7 +78,7 @@ pub(crate) fn parse_proxy_yaml_opts(
             return None;
         }
     };
-    match res {
+    match res.and_then(|line| if hide_is_lost(val, &line) { Err(hide::UNUSED) } else { Ok(line) }) {
         Ok(mut line) => {
             // `LineDraft.name` 始终用清洗后的名字，只有 `notes` 保留原名。
             line.name = name.into();
@@ -91,6 +92,14 @@ pub(crate) fn parse_proxy_yaml_opts(
             None
         }
     }
+}
+
+/// 写了要隐藏网站名，可是这条线路的设置里没有这一项。本来就不加密的线路没有网站名可藏，不算。
+fn hide_is_lost(val: &Val, line: &LineDraft) -> bool {
+    let secure = line.settings.get("secure");
+    let done = secure.and_then(|s| s.get("tls")).is_some_and(|tls| tls.get("ech").is_some());
+    let always = matches!(&*line.kind, "hy2" | "naive" | "2simple");
+    hide::is_asked(val) && !done && (always || secure.is_some())
 }
 
 fn drop_note(name: &str, why: &str) -> Note {

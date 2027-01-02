@@ -6,6 +6,7 @@
 
 use toml::Table;
 
+use crate::hide::HideSpec;
 use crate::text::{
     is_domain_host, is_utls_name, normalize_host, normalize_key32_url, normalize_short_id,
     parse_pin_sha256,
@@ -18,7 +19,7 @@ pub(crate) const SKIP_VERIFY_NOTE: &str = "订阅要求不核对证书，我们�
 
 /// 加密层中间结构，供 YAML 和分享链接共用。
 pub(crate) enum SecureSpec {
-    Tls { sni: String, alpn: Vec<String>, pin_sha256: Option<String> },
+    Tls { sni: String, alpn: Vec<String>, pin_sha256: Option<String>, ech: Option<HideSpec> },
     Reality { sni: String, public_key: String, short_id: String },
 }
 
@@ -71,11 +72,14 @@ pub(crate) struct TlsVerifyInput<'a> {
 pub(crate) fn insert_secure(settings: &mut Table, spec: SecureSpec) {
     let mut outer = Table::new();
     match spec {
-        SecureSpec::Tls { sni, alpn, pin_sha256 } => {
+        SecureSpec::Tls { sni, alpn, pin_sha256, ech } => {
             let mut t = Table::new();
             t.insert("sni".into(), toml::Value::String(sni));
             insert_str_list(&mut t, "alpn", alpn);
             insert_opt_str(&mut t, "pin_sha256", pin_sha256);
+            if let Some(ech) = ech {
+                ech.insert(&mut t);
+            }
             outer.insert("tls".into(), toml::Value::Table(t));
         }
         SecureSpec::Reality { sni, public_key, short_id } => {
@@ -309,7 +313,8 @@ pub(crate) fn parse_secure_yaml(
         notes,
     )?;
     let alpn = val.get("alpn").and_then(Val::as_str_list).unwrap_or_default();
-    Ok(Some(SecureSpec::Tls { sni, alpn, pin_sha256 }))
+    let ech = HideSpec::from_yaml(val, &sni)?;
+    Ok(Some(SecureSpec::Tls { sni, alpn, pin_sha256, ech }))
 }
 
 /// 读取 Clash YAML 里的传输层配置，并顺带返回提取出的 `host` 方便无 SNI 时兜底。

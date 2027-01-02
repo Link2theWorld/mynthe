@@ -67,7 +67,7 @@ impl StreamPool {
             async move {
                 let tcp = open_any(env.road, env.via, env.targets).await?;
                 // RFC 7858 / IANA：DoT 的 ALPN 为 "dot"，不附带 HTTP/2 扩展。
-                let want = Want { name: &sni, alpn: Alpn::Only(&[b"dot"]), pin: None };
+                let want = Want { name: &sni, alpn: Alpn::Only(&[b"dot"]), pin: None, ech: None };
                 let tls = hello.browser().ok()?.connect_as(&want, tcp).await.ok()?;
                 Some(Box::new(tls) as Stream)
             }

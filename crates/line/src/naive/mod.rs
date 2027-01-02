@@ -64,7 +64,7 @@ fn make(parts: Parts, timing: Timing) -> Result<Naive, BuildError> {
             let wire = dial.wire(&server).await.map_err(LineError::dial)?;
             let pulse = Arc::new(Pulse::new());
             let below = Below::watched(wire, pulse.clone(), &*dial);
-            let want = Want { name: &sni, alpn: Alpn::Chrome, pin: pin.as_ref() };
+            let want = Want { name: &sni, alpn: Alpn::Chrome, pin: pin.as_ref(), ech: None };
             let tls = hello.browser()?.connect_as(&want, below).await?;
             if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
                 return Err(LineError::Protocol("服务器不支持 HTTP/2"));

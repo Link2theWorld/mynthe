@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value};
 
+use crate::hide::to_link;
 use crate::line_other::parse_wg_reserved_str;
 use crate::share::Raw;
 use crate::share::encode_v::{encode_trojan, encode_vless, encode_vmess};
@@ -168,6 +169,10 @@ fn encode_hy2(line: &Raw) -> Option<String> {
     if let Some(sni) = get_non_empty(line, &["sni", "servername"]) {
         params.insert("sni", sni);
     }
+    // 这种线路还做不到，可是要带上：丢掉的话，收到的人会明着连。
+    if let Some(ech) = to_link(line) {
+        params.insert("ech", ech);
+    }
     if get_bool(line, "skip-cert-verify") == Some(true) {
         params.insert("insecure", "1".to_string());
     }
@@ -206,6 +211,10 @@ fn encode_naive(line: &Raw) -> Option<String> {
     let mut params = BTreeMap::new();
     if let Some(sni) = get_non_empty(line, &["sni", "servername"]) {
         params.insert("sni", sni);
+    }
+    // 这种线路还做不到，可是要带上：丢掉的话，收到的人会明着连。
+    if let Some(ech) = to_link(line) {
+        params.insert("ech", ech);
     }
     if get_bool(line, "skip-cert-verify") == Some(true) {
         params.insert("insecure", "1".to_string());
@@ -399,6 +408,10 @@ fn encode_two_simple(line: &Raw) -> Option<String> {
     let mut params = BTreeMap::new();
     if let Some(sni) = get_non_empty(line, &["sni", "servername"]) {
         params.insert("sni", sni);
+    }
+    // 这种线路还做不到，可是要带上：丢掉的话，收到的人会明着连。
+    if let Some(ech) = to_link(line) {
+        params.insert("ech", ech);
     }
     let host = format_host(&server);
     let port_part =

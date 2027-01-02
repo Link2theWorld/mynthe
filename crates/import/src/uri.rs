@@ -10,6 +10,7 @@ use crate::carry::{
     CarrySpec, SecureSpec, TlsVerifyInput, extract_ws_early_data, insert_carry, insert_secure,
     note_client_fp, resolve_tls_verify,
 };
+use crate::hide::HideSpec;
 use crate::line::{normalize_vmess_cipher, parse_vless_flow};
 use crate::text::{
     clean_name, decode_base64, is_domain_host, normalize_host, normalize_key32_url,
@@ -217,7 +218,9 @@ fn parse_vmess_json_tls(
     )
     .map_err(ImportError::Unsupported)?;
     let alpn = split_csv(val.get("alpn").and_then(Val::as_str).as_deref());
-    Ok(Some(SecureSpec::Tls { sni: sni_out, alpn, pin_sha256: pin }))
+    let ech = val.get("ech").and_then(Val::as_str);
+    let ech = HideSpec::from_link(ech.as_deref(), &sni_out).map_err(ImportError::Unsupported)?;
+    Ok(Some(SecureSpec::Tls { sni: sni_out, alpn, pin_sha256: pin, ech }))
 }
 
 fn parse_vmess_std_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineDraft, ImportError> {
@@ -390,7 +393,9 @@ fn parse_uri_secure(
             )
             .map_err(ImportError::Unsupported)?;
             let alpn = split_csv(query_get(params, &["alpn"]));
-            Ok(Some(SecureSpec::Tls { sni, alpn, pin_sha256 }))
+            let ech = HideSpec::from_link(query_get(params, &["ech"]), &sni)
+                .map_err(ImportError::Unsupported)?;
+            Ok(Some(SecureSpec::Tls { sni, alpn, pin_sha256, ech }))
         }
         _ => Err(ImportError::Unsupported("不支持这种加密层类型")),
     }

@@ -81,6 +81,19 @@ impl Dial for Dialer {
         })
     }
 
+    fn sealing<'a>(&'a self, name: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+        Box::pin(async move {
+            let setup = self.now.get();
+            let resolver = setup.as_deref().and_then(|s| s.resolver.as_ref());
+            let why = "要查隐藏网站名用的公钥，可是没有写解析服务器";
+            resolver
+                .ok_or_else(|| io::Error::other(why))?
+                .sealing(name)
+                .await
+                .map_err(io::Error::other)
+        })
+    }
+
     fn udp(&self, to: SocketAddr) -> io::Result<UdpSocket> {
         let any: IpAddr =
             if to.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };

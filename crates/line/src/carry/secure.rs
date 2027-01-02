@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use boring::ssl::SslMode;
+use hello::HelloError;
 use hello::browser::{Alpn, SslStream, Want};
 use hello::reality::Reality;
 use hello::template::hex;
@@ -13,6 +14,7 @@ use hello::tls13::TlsStream;
 use model::{Dest, Host};
 use serde::Deserialize;
 
+use super::hide::{Hide, HideSpec};
 use crate::h2pool::Connector;
 use crate::pulse::Pulse;
 use crate::shell::{Below, Tracked, watch};
@@ -37,6 +39,8 @@ pub struct TlsSpec {
     pub sni: Box<str>,
     pub alpn: Option<Vec<Box<str>>>,
     pub pin_sha256: Option<Box<str>>,
+    /// 写了就隐藏网站名。
+    pub ech: Option<HideSpec>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +62,7 @@ pub struct TlsConfig {
     pub sni: Box<str>,
     pub alpn: Option<Vec<Vec<u8>>>,
     pub pin: Option<[u8; 32]>,
+    pub hide: Option<Hide>,
 }
 
 impl Secure {
@@ -100,16 +105,14 @@ impl Secure {
         hello: &hello::Hello,
         server: &Dest,
     ) -> Result<Stream, LineError> {
-        let wire = dial.wire(server).await.map_err(LineError::dial)?;
         match self {
-            Self::None => Ok(wire.into_stream()),
+            Self::None => Ok(wire(dial, server).await?.into_stream()),
             Self::Tls(t) => {
-                let below = Below::new(wire, None);
-                let tls = connect_tls(hello, t, below).await?;
-                Ok(Box::new(tls) as Stream)
+                let below = |wire| Below::new(wire, None);
+                Ok(Box::new(open_tls(hello, t, dial, server, below).await?) as Stream)
             }
             Self::Reality(r) => {
-                let tls = r.connect(wire, &hello.shape).await?;
+                let tls = r.connect(wire(dial, server).await?, &hello.shape).await?;
                 Ok(Box::new(tls) as Stream)
             }
         }
@@ -122,10 +125,12 @@ impl Secure {
         hello: &hello::Hello,
         server: &Dest,
     ) -> Result<RawTls, LineError> {
-        let wire = dial.wire(server).await.map_err(LineError::dial)?;
         match self {
-            Self::Reality(r) => Ok(RawTls::Reality(Box::new(r.connect(wire, &hello.shape).await?))),
-            Self::Tls(t) => Ok(RawTls::Tls(connect_tls(hello, t, wire).await?)),
+            Self::Reality(r) => {
+                let tls = r.connect(wire(dial, server).await?, &hello.shape).await?;
+                Ok(RawTls::Reality(Box::new(tls)))
+            }
+            Self::Tls(t) => Ok(RawTls::Tls(open_tls(hello, t, dial, server, |wire| wire).await?)),
             Self::None => Err(LineError::Protocol("flow 需要外层加密")),
         }
     }
@@ -142,21 +147,22 @@ impl Secure {
             let (secure, dial, hello, server) =
                 (secure.clone(), dial.clone(), hello.clone(), server.clone());
             Box::pin(async move {
-                let wire = dial.wire(&server).await.map_err(LineError::dial)?;
                 let pulse = Arc::new(Pulse::new());
+                let below = |wire| Below::watched(wire, pulse.clone(), &*dial);
                 match &*secure {
                     Self::None => {
-                        Ok((Box::new(Below::watched(wire, pulse.clone(), &*dial)) as Stream, pulse))
+                        let plain = below(wire(&*dial, &server).await?);
+                        Ok((Box::new(plain) as Stream, pulse))
                     }
                     Self::Tls(t) => {
-                        let below = Below::watched(wire, pulse.clone(), &*dial);
-                        let tls = connect_tls(&hello, t, below).await?;
+                        let tls = open_tls(&hello, t, &*dial, &server, below).await?;
                         if tls.ssl().selected_alpn_protocol() != Some(b"h2") {
                             return Err(LineError::Protocol("服务器不支持 HTTP/2"));
                         }
                         Ok((Box::new(tls) as Stream, pulse))
                     }
                     Self::Reality(r) => {
+                        let wire = wire(&*dial, &server).await?;
                         watch(&pulse, &wire, &*dial);
                         let tls = r.connect(wire, &hello.shape).await?;
                         Ok((Box::new(Tracked::new(tls, pulse.clone())) as Stream, pulse))
@@ -167,9 +173,38 @@ impl Secure {
     }
 }
 
+async fn wire(dial: &dyn Dial, server: &Dest) -> Result<Wire, LineError> {
+    dial.wire(server).await.map_err(LineError::dial)
+}
+
+/// 拨通，再握手。隐藏网站名的公钥旧了，就换成新的再来一次。
+async fn open_tls<S>(
+    hello: &hello::Hello,
+    t: &TlsConfig,
+    dial: &dyn Dial,
+    server: &Dest,
+    wrap: impl Fn(Wire) -> S,
+) -> Result<SslStream<S>, LineError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let Some(hide) = &t.hide else {
+        return connect_tls(hello, t, None, wrap(wire(dial, server).await?)).await;
+    };
+    let list = hide.list(dial).await?;
+    match connect_tls(hello, t, Some(&list), wrap(wire(dial, server).await?)).await {
+        Err(LineError::Hello(HelloError::Hidden(fresh))) if hide.replace(&list, fresh.clone()) => {
+            let list = hide.list(dial).await?;
+            connect_tls(hello, t, Some(&list), wrap(wire(dial, server).await?)).await
+        }
+        done => done,
+    }
+}
+
 async fn connect_tls<S>(
     hello: &hello::Hello,
     t: &TlsConfig,
+    ech: Option<&[u8]>,
     io: S,
 ) -> Result<SslStream<S>, LineError>
 where
@@ -181,7 +216,7 @@ where
         Some(list) => Alpn::Only(list),
         None => Alpn::Chrome,
     };
-    let want = Want { name: &t.sni, alpn, pin: t.pin.as_ref() };
+    let want = Want { name: &t.sni, alpn, pin: t.pin.as_ref(), ech };
     let mut tls = hello.browser()?.connect_as(&want, io).await?;
     // 允许异步写入在 WANT_WRITE 后使用移动后的缓冲、允许部分写入，并在空闲时释放内部 TLS 缓冲。
     tls.ssl_mut().set_mode(
@@ -219,7 +254,12 @@ fn parse_tls(t: TlsSpec, force_http1: bool) -> Result<TlsConfig, BuildError> {
     } else {
         None
     };
-    Ok(TlsConfig { sni: t.sni, alpn, pin })
+    let hide = t.ech.map(Hide::parse).transpose()?;
+    // 对方是地址时本来就不写网站名，没有可藏的。
+    if hide.is_some() && !matches!(Host::parse(&t.sni), Ok(Host::Name(_))) {
+        return Err(BuildError::Field("sni"));
+    }
+    Ok(TlsConfig { sni: t.sni, alpn, pin, hide })
 }
 
 fn parse_reality(r: RealitySpec) -> Result<Reality, BuildError> {
@@ -235,8 +275,13 @@ fn parse_reality(r: RealitySpec) -> Result<Reality, BuildError> {
 
 /// 不带补位的 base64url（RFC 4648 第 5 节）解成 32 字节。
 pub fn decode_base64url(text: &str) -> Option<[u8; 32]> {
+    decode_base64(text)?.try_into().ok()
+}
+
+/// 两种字母表都认，带不带补位都行。
+pub(super) fn decode_base64(text: &str) -> Option<Vec<u8>> {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let (mut out, mut bits, mut have) = (Vec::with_capacity(33), 0u32, 0);
+    let (mut out, mut bits, mut have) = (Vec::with_capacity(text.len() / 4 * 3 + 3), 0u32, 0);
     for c in text.trim_end_matches('=').bytes() {
         let c = match c {
             b'+' => b'-',
@@ -251,5 +296,5 @@ pub fn decode_base64url(text: &str) -> Option<[u8; 32]> {
             out.push(u8::try_from(bits >> have & 0xff).ok()?);
         }
     }
-    out.try_into().ok()
+    Some(out)
 }

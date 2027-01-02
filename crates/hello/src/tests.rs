@@ -170,7 +170,7 @@ async fn browser_checks_pins_and_protocols() {
         });
         let tls = tls.build();
         let (near, far) = tokio::io::duplex(1 << 16);
-        let want = Want { name, alpn, pin: pin.as_ref() };
+        let want = Want { name, alpn, pin: pin.as_ref(), ech: None };
         let browser = hello.browser().unwrap();
         let (ours, theirs) =
             tokio::join!(browser.connect_as(&want, near), tokio_boring::accept(&tls, far));

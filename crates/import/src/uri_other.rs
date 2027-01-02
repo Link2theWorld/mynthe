@@ -52,6 +52,9 @@ pub(crate) fn parse_hy2_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineDra
         ports_setting = Some(norm);
     }
 
+    if query_get(&params, &["ech"]).is_some_and(|ech| !ech.trim().is_empty()) {
+        return Err(ImportError::Unsupported(crate::hide::UNUSED));
+    }
     let skip = query_bool(&params, &["insecure", "allowInsecure"]);
     let explicit_sni = query_get(&params, &["sni"]);
     let pin_raw = query_get(&params, &["pinSHA256", "fingerprint"]);
@@ -134,6 +137,9 @@ pub(crate) fn parse_naive_uri(body: &str, notes: &mut Vec<Note>) -> Result<LineD
     let server = normalize_host(h).ok_or(ImportError::Syntax { line: 1 })?;
     let port = p.unwrap_or(443);
 
+    if query_get(&params, &["ech"]).is_some_and(|ech| !ech.trim().is_empty()) {
+        return Err(ImportError::Unsupported(crate::hide::UNUSED));
+    }
     let explicit_sni = query_get(&params, &["sni", "servername"]);
     let skip = query_bool(&params, &["insecure", "allowInsecure"]);
     let fp = query_get(&params, &["pinSHA256", "fingerprint"]);

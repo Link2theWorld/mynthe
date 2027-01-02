@@ -120,6 +120,15 @@ struct TlsSpec {
     #[serde(default)]
     alpn: Vec<Box<str>>,
     pin_sha256: Option<Box<str>>,
+    ech: Option<Ech>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[allow(dead_code)]
+enum Ech {
+    Config(Box<str>),
+    Ask(Box<str>),
 }
 
 #[derive(Deserialize)]

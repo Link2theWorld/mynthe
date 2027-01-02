@@ -9,6 +9,7 @@ mod conn;
 mod engine;
 mod fake;
 mod fixed;
+mod seal;
 mod server;
 #[cfg(test)]
 mod tests;
@@ -138,6 +139,11 @@ impl Resolver {
     pub async fn find(&self, name: &str, whose: Whose) -> Result<Arc<[IpAddr]>, NameError> {
         let (ips, _) = self.inner.find_with_ttl(name, whose).await?;
         Ok(ips)
+    }
+
+    /// 这个网站公布的隐藏网站名用的公钥（`ECHConfigList`）。没公布是空的。
+    pub async fn sealing(&self, name: &str) -> Result<Option<Vec<u8>>, NameError> {
+        self.inner.sealing(name).await
     }
 
     /// 回答截下来的一个 UDP 查询报文，超过上限时截断并标 TC。读不懂的返回 `None`。

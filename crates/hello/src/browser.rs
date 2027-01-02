@@ -32,6 +32,9 @@ pub struct Want<'a> {
     pub alpn: Alpn<'a>,
     /// 写了就只认指纹（SHA-256）是它的那一张证书。
     pub pin: Option<&'a [u8; 32]>,
+    /// 写了就用里面的公钥（`ECHConfigList`）把 `name` 加密，明着写的是公钥里带的那个名字。
+    /// 对方解不开就失败，绝不改成明着写。
+    pub ech: Option<&'a [u8]>,
 }
 
 /// 说明自己会哪几种上层协议。
@@ -106,7 +109,7 @@ impl Browser {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        self.connect_as(&Want { name, alpn: Alpn::Chrome, pin: None }, io).await
+        self.connect_as(&Want { name, alpn: Alpn::Chrome, pin: None, ech: None }, io).await
     }
 
     /// 只说 HTTP/1.1。
@@ -114,7 +117,8 @@ impl Browser {
     where
         S: AsyncRead + AsyncWrite + Unpin,
     {
-        self.connect_as(&Want { name, alpn: Alpn::Only(&[b"http/1.1"]), pin: None }, io).await
+        let alpn = Alpn::Only(&[b"http/1.1"]);
+        self.connect_as(&Want { name, alpn, pin: None, ech: None }, io).await
     }
 
     pub async fn connect_as<S>(&self, want: &Want<'_>, io: S) -> Result<SslStream<S>, HelloError>
@@ -137,7 +141,13 @@ impl Browser {
             expected_slot()?,
             Expected { name: want.name.into(), pin: want.pin.copied() },
         );
-        ssl.set_enable_ech_grease(self.ech);
+        match want.ech {
+            Some(list) => {
+                let bad = |_| HelloError::Shape("隐藏网站名用的公钥读不懂，或者里面没有会用的");
+                ssl.set_ech_config_list(list).map_err(bad)?;
+            }
+            None => ssl.set_enable_ech_grease(self.ech),
+        }
         apply_raw(&mut ssl, &self.shares, alps)?;
         let connecting = tokio_boring::SslStreamBuilder::new(ssl, io).connect();
         connecting.await.map_err(|e| failure(&e))
@@ -171,6 +181,12 @@ fn check(ssl: &boring::ssl::SslRef, trust: &Trust) -> Result<(), CertError> {
     let chain = ssl.peer_cert_chain().ok_or(CertError::Broken)?;
     let ders: Result<Vec<Vec<u8>>, _> = chain.iter().map(boring::x509::X509Ref::to_der).collect();
     let ders = ders.map_err(|_| CertError::Broken)?;
+    // 对方没解开加密的名字：它只能证明自己是明着写的那个，证明了才信它给的新公钥。
+    // 握手接着还是会失败。
+    if let Some(public) = ssl.get_ech_name_override() {
+        let public = std::str::from_utf8(public).map_err(|_| CertError::WrongName)?;
+        return trust.verify(&ders, public);
+    }
     match &expected.pin {
         Some(pin) => verify_pinned(ders.first().ok_or(CertError::Broken)?, pin, &expected.name),
         None => trust.verify(&ders, &expected.name),
@@ -183,7 +199,14 @@ thread_local! {
 }
 
 fn failure<S>(e: &tokio_boring::HandshakeError<S>) -> HelloError {
-    if let Some(cert) = LAST.take() {
+    let cert = LAST.take();
+    if let Some(ssl) = e.ssl().filter(|ssl| ssl.get_ech_name_override().is_some()) {
+        // 只有这一种错时，BoringSSL 才准许去拿新公钥。
+        let sure = cert.is_none() && e.to_string().contains("ECH_REJECTED");
+        let fresh = sure.then(|| ssl.get_ech_retry_configs()).flatten();
+        return HelloError::Hidden(fresh.map(Into::into));
+    }
+    if let Some(cert) = cert {
         return HelloError::Cert(cert);
     }
     match e.as_io_error() {

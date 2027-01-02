@@ -2,6 +2,7 @@
 
 mod answer_fake;
 mod resolve;
+mod seal;
 mod transport;
 mod watch;
 
