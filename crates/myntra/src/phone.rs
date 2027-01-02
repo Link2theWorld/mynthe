@@ -7,13 +7,17 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
-use model::{Aim, Draft, FORMAT, NameServer, Names, Own, TunSpec};
+use model::TunSpec;
+#[cfg(unix)]
+use model::{Aim, Draft, FORMAT, NameServer, Names, Own};
 use run::{Moved, Net};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
-use crate::host::{Fault, Host, Stage, free};
+#[cfg(unix)]
+use crate::host::Stage;
+use crate::host::{Fault, Host, free};
 use crate::rpc::{Answer, Bad, read};
 
 /// 通知栏问得再勤，也至少隔这么久才重新算一次网速。
@@ -21,6 +25,7 @@ const PACE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// 收着的网卡。
 pub struct Given {
+    #[cfg(unix)]
     fd: i32,
     pub spec: TunSpec,
 }

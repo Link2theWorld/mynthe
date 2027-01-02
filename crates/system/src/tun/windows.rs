@@ -89,7 +89,10 @@ impl PlatformTun {
             dev.if_index().map_err(|e| TunError::System("读取 Windows 网卡编号失败", e))?;
         let luid = index_to_luid(if_index)
             .map_err(|e| TunError::System("读取 Windows 网卡 LUID 失败", e))?;
-        // 以系统登记的为准。名字撞上了别的，系统会悄悄换一个，不会报错。
+        if !seat.owns(luid) {
+            return Err(TunError::Taken("，系统给的是另一张网卡".into()));
+        }
+        // 以系统登记的为准。上次留下的记录会改成这次的名字；名字撞上了别的，系统会悄悄换一个，不会报错。
         let real_name =
             name_of(luid).map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
         if real_name.to_lowercase() != seat.name.to_lowercase() {

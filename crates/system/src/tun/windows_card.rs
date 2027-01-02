@@ -10,6 +10,7 @@
 //!
 //! 编号、描述和锁的名字可以由启动核心的程序用环境变量指定（`CARD_ID` 那几个）。算出来的编号别的程序
 //! 照着也算得出来，能拿它认出这是哪个软件；每台电脑随机取一个，就只有启动的程序自己认得。
+//! 所以这三样不许写进日志和报错：用户会把它们贴到网上。
 
 use std::io;
 use std::ptr::null;
@@ -127,6 +128,11 @@ impl Seat {
         }
     }
 
+    /// 开好的是不是要的那一张。编号不对的，是接到了别的程序的网卡上。
+    pub(crate) fn owns(&self, card: NET_LUID_LH) -> bool {
+        id_of(card) == Some(self.id)
+    }
+
     /// 还占着这个名字，或者还占着这个编号的那张网卡。
     fn holder(&self) -> Option<Card> {
         // 自己上次的那张，名字可能先没了，设备还在收尾。
@@ -186,8 +192,7 @@ struct Row {
 
 impl std::fmt::Display for Card {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let id = self.id.map_or_else(|| "不明".into(), id_text);
-        write!(f, "编号 {id}，设备 {:?}", self.device)?;
+        write!(f, "设备 {:?}", self.device)?;
         let Some(Row { code, oper, admin, media, kind }) = self.row else { return Ok(()) };
         write!(f, "，查状态 {code}，oper {oper}，admin {admin}，media {media}，种类 {kind}")
     }
@@ -201,10 +206,7 @@ impl Card {
         if code != NO_ERROR {
             return None;
         }
-        let mut id = GUID::from_u128(0);
-        // SAFETY: 两个指针在调用期间都有效，`id` 可写。
-        let code = unsafe { ConvertInterfaceLuidToGuid(&raw const luid, &raw mut id) };
-        let id = (code == NO_ERROR).then(|| number(id));
+        let id = id_of(luid);
         // SAFETY: 这个结构里都是数字，全零是合法的。
         let mut row: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
         row.InterfaceLuid = luid;
@@ -288,6 +290,13 @@ impl Drop for Lock {
         // SAFETY: 句柄是自己开的，只关一次。
         unsafe { CloseHandle(self.0) };
     }
+}
+
+fn id_of(card: NET_LUID_LH) -> Option<u128> {
+    let mut id = GUID::from_u128(0);
+    // SAFETY: 两个指针在调用期间都有效，`id` 可写。
+    let code = unsafe { ConvertInterfaceLuidToGuid(&raw const card, &raw mut id) };
+    (code == NO_ERROR).then(|| number(id))
 }
 
 fn number(id: GUID) -> u128 {
