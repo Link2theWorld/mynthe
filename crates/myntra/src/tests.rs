@@ -427,7 +427,8 @@ async fn what_works_stays_when_the_next_one_does_not() {
     assert_eq!(ui.ask("config.patch", json!({ "mixedPort": taken })).await, refused);
     assert_eq!(ui.apply(&text.replace(&port.to_string(), &taken.to_string())).await, refused);
     let state = ui.ask("engine.state", json!({})).await.unwrap();
-    assert_eq!(state["snapshot"], json!({ "state": "running" }), "{state}");
+    let state = &state["snapshot"];
+    assert!(state["state"] == "running" && state["faults"].is_null(), "{state}");
     let now = ui.ask("config.general", json!({})).await.unwrap();
     assert_eq!(now["mixedPort"], port);
     old.write_all(&[5, 1, 0]).await.unwrap();

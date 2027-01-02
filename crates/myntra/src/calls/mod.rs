@@ -234,7 +234,8 @@ pub fn allowed(stage: Stage, greeted: bool, method: &str) -> Result<(), Bad> {
     match method {
         "core.hello" | "core.capabilities" => Ok(()),
         _ if !greeted => Err(Bad::Conflict("created")),
-        "core.init" => Ok(()),
+        // 现在是什么网络，早点知道才好：交配置时就用得上。
+        "core.init" | "network.update" => Ok(()),
         _ if stage == Stage::Created => Err(Bad::Conflict("created")),
         _ => Ok(()),
     }

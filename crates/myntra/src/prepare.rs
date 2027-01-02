@@ -67,7 +67,7 @@ pub fn prepare(
     let short = |g: &&GroupFace| matches!(&g.aim, Aim::Group(name) if lost.contains(&**name));
     let short = faces.groups.iter().filter(short).map(fewer);
     let warnings = other.into_iter().map(warning).chain(short).collect();
-    let digest = Sha256::digest(&*text).iter().map(|b| format!("{b:02x}")).collect();
+    let digest = digest(&text);
     let (mut draft, text, log, logins) = (own.draft, Packed::new(&text), own.log, own.logins);
     let files = own.files;
     let wanted = match draft.send {
@@ -75,6 +75,11 @@ pub fn prepare(
         _ => Vec::new(),
     };
     Ok(Ready { draft, files, faces, warnings, digest, text, wanted, log, logins })
+}
+
+/// 一份配置的指纹。
+pub fn digest(text: &[u8]) -> String {
+    Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn load(

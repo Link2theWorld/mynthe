@@ -24,6 +24,7 @@ use tokio::task::{AbortHandle, JoinHandle, JoinSet};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
+use crate::bulk;
 use crate::calls;
 use crate::feed::{Credit, Feed, Gone};
 use crate::host::Host;
@@ -166,17 +167,25 @@ async fn serve(
 /// 一件要排队办的事。整条留着，读参数时再看。
 struct Order {
     id: u64,
+    greeted: bool,
     text: Zeroizing<Vec<u8>>,
 }
 
-/// 换配置、开、关、选线路：按来的先后一件一件办。
+/// 换配置、开、关、选线路：按来的先后一件一件办。许不许做，轮到它时再看：
+/// 一串请求可以一口气交过来，不用等前一件有了回答。
 async fn in_order(
     host: Arc<Host>,
     mut orders: mpsc::UnboundedReceiver<Order>,
     out: mpsc::Sender<Vec<u8>>,
 ) {
-    while let Some(Order { id, text }) = orders.recv().await {
-        if out.send(answer(&host, id, &text).await).await.is_err() {
+    while let Some(Order { id, greeted, text }) = orders.recv().await {
+        let method = serde_json::from_slice::<Request<'_>>(&text).map(|said| said.method);
+        let allowed = calls::allowed(host.state().state, greeted, &method.unwrap_or_default());
+        let said = match allowed {
+            Ok(()) => answer(&host, id, &text).await,
+            Err(bad) => reply(id, &Err(bad)),
+        };
+        if out.send(said).await.is_err() {
             return;
         }
     }
@@ -192,10 +201,11 @@ async fn try_answer(host: &Arc<Host>, id: u64, text: &[u8]) -> Vec<u8> {
     let Ok(Request { method, params, .. }) = serde_json::from_slice(text) else {
         return reply(id, &Err(Bad::internal("听不懂")));
     };
-    match &*method {
+    let said = match &*method {
         "rule.list" => calls::lists::rules(host, id),
         _ => reply(id, &calls::call(host, &method, params).await),
-    }
+    };
+    if bulk::wanted(params) { bulk::shrink(host, id, said).await } else { said }
 }
 
 /// 正在办的事和开着的订阅，按请求的编号找。
@@ -245,12 +255,14 @@ impl Talk {
                 self.notice(&said);
                 continue;
             };
-            if let Err(bad) = calls::allowed(self.host.state().state, self.greeted, &said.method) {
+            if calls::in_turn(&said.method) {
+                let _ = self.orders.send(Order { id, greeted: self.greeted, text });
+            } else if let Err(bad) =
+                calls::allowed(self.host.state().state, self.greeted, &said.method)
+            {
                 self.say(reply(id, &Err(bad))).await;
             } else if watches::is_watch(&said.method) {
                 self.watch(id, &said).await;
-            } else if calls::in_turn(&said.method) {
-                let _ = self.orders.send(Order { id, text });
             } else {
                 self.greeted |= said.method == "core.hello";
                 self.work(id, text).await;
@@ -309,7 +321,8 @@ impl Talk {
         struct Credit {
             credit: Option<usize>,
         }
-        let credit = read::<Credit>(said.params).map_or(None, |c| c.credit);
+        let params = said.params;
+        let credit = read::<Credit>(params).map_or(None, |c| c.credit);
         let watch = match watches::open(&self.host, &said.method, said.params) {
             Ok(watch) => watch,
             Err(bad) => return self.say(reply(id, &Err(bad))).await,
@@ -321,7 +334,11 @@ impl Talk {
             answer.insert("snapshot".into(), snapshot);
         }
         // 先回答，再说后来的事：界面要先知道编号。
-        self.say(reply(id, &Ok(answer))).await;
+        let mut said = reply(id, &Ok(answer));
+        if bulk::wanted(params) {
+            said = bulk::shrink(&self.host, id, said).await;
+        }
+        self.say(said).await;
         let (feed, credit) = Feed::new(sub, credit, self.out.clone());
         let going = self.going.clone();
         let run = (watch.run)(feed);

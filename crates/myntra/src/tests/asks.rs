@@ -129,3 +129,49 @@ async fn testing_has_usual_values() {
     let got = ui.ask("probe.outboundIp", ask).await.unwrap();
     assert_eq!((&got["error"], &got["code"]), (&json!("failed"), &json!("blocked_by_rule")));
 }
+
+/// 同一份配置再交一遍：什么都不重来，连“换上了”都不说。指纹看状态就有。
+#[tokio::test]
+async fn the_same_config_twice_changes_nothing() {
+    let mut ui = Ui::new("同一份").await;
+    ui.greet().await;
+    let digest = ui.apply(PLAN).await.unwrap()["digest"].clone();
+    ui.ask("events.watch", json!({ "credit": 10, "state": true })).await.unwrap();
+    assert_eq!(ui.apply(PLAN).await.unwrap()["digest"], digest);
+    let state = ui.ask("engine.state", json!({})).await.unwrap();
+    assert_eq!(state["snapshot"]["digest"], digest);
+    assert!(ui.said.is_empty(), "{:?}", ui.said);
+
+    // 内容变了的照样换。
+    let other = ui.apply(&format!("{PLAN}log-level: warning\n")).await.unwrap();
+    assert_ne!(other["digest"], digest);
+    assert!(ui.event().await["data"].to_string().contains("applied"));
+}
+
+/// 大回答写成文件，只回在哪里。小的照常回，下次启动把剩下的清掉。
+#[tokio::test]
+async fn big_answers_go_to_a_file() {
+    let mut ui = Ui::new("大回答").await;
+    ui.greet().await;
+    let rules = |n: usize| {
+        let all = (0..n).map(|n| format!("- DOMAIN,一条很长的名字-{n}.example,选择\n"));
+        PLAN.replace(
+            "rules:\n",
+            &format!("rules:\n{}", all.map(|r| format!("  {r}")).collect::<String>()),
+        )
+    };
+    let ask = json!({ "toFile": true });
+    ui.apply(&rules(3)).await.unwrap();
+    assert_eq!(
+        ui.ask("rule.list", ask.clone()).await.unwrap()["rules"].as_array().unwrap().len(),
+        4
+    );
+    ui.apply(&rules(20_000)).await.unwrap();
+    let told = ui.ask("rule.list", ask).await.unwrap();
+    let at = PathBuf::from(told["file"].as_str().unwrap());
+    let read: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    assert_eq!(read["rules"].as_array().unwrap().len(), 20_001);
+    let home = ui.home.0.clone();
+    ui.ask("core.init", json!({ "home": home })).await.unwrap();
+    assert!(!at.exists());
+}

@@ -66,7 +66,11 @@ pub fn open(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> Result
 
 fn state(host: Arc<Host>) -> Result<Watch, Bad> {
     let mut states = host.watch_state();
-    let now = value(states.borrow_and_update().clone())?;
+    let mut now = value(states.borrow_and_update().clone())?;
+    // 现在这份配置的指纹，和交配置时回的一样。界面看一眼就知道用不用再交。
+    if let (Some(told), Some(loaded)) = (now.as_object_mut(), host.now()) {
+        told.insert("digest".into(), json!(loaded.digest));
+    }
     Ok(Watch::new(Some(now), |mut feed| async move {
         loop {
             feed.ready().await?;

@@ -9,7 +9,7 @@ use serde::Deserialize;
 /// 界面临时改的几项，盖在配置文件上面，换一份配置就作废。
 ///
 /// 界面每次都把所有的发来，哪怕只改了一项。没变的不能动，这靠引擎自己比：计划一样就什么都不做。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Patch {
     pub mixed_port: Option<u16>,

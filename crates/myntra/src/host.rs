@@ -8,9 +8,10 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use control::{Desk, DeskError, News};
 use model::{Draft, How};
@@ -20,12 +21,13 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex as Turn, broadcast, watch};
 
+use crate::bulk;
 use crate::faces::Faces;
 use crate::geo::Wanted;
 use crate::ledger::Ledger;
 use crate::patch::{Look, Patch};
 use crate::phone::{Given, Pace};
-use crate::prepare::{Packed, Ready, Text, lan_needs_login, prepare};
+use crate::prepare::{Packed, Ready, Text, digest, lan_needs_login, prepare};
 use crate::quota::{Quota, Quotas};
 use crate::rpc::{Bad, Issue};
 use crate::tally::Zero;
@@ -74,6 +76,17 @@ pub struct Loaded {
     /// 还缺哪些地区数据。
     pub wanted: Vec<Wanted>,
     log: Option<Box<str>>,
+    /// 读的时候，线路名单那几个文件是什么样。
+    lists: Vec<Option<(SystemTime, u64)>>,
+}
+
+/// 线路名单那几个文件现在是什么样。
+fn lists(faces: &Faces) -> Vec<Option<(SystemTime, u64)>> {
+    let look = |at: &Path| -> io::Result<_> {
+        let about = std::fs::metadata(at)?;
+        Ok((about.modified()?, about.len()))
+    };
+    faces.sources.iter().map(|s| run::as_user(|| look(&s.path)).ok()).collect()
 }
 
 impl Loaded {
@@ -192,6 +205,7 @@ impl Host {
     }
 
     pub fn init(&self, home: PathBuf) {
+        bulk::clear(&home);
         self.desk.engine().keep_inside(home.clone());
         *free(&self.quotas) = Quotas::load(&home);
         *self.home.write().unwrap_or_else(PoisonError::into_inner) = Some(home);
@@ -213,6 +227,21 @@ impl Host {
         });
     }
 
+    /// 正用着的就是这一份，选的线路也一样：什么都不用重来。
+    /// 有东西没开成、缺数据、名单有了新内容的不算，再来一遍可能就好了。
+    fn same(&self, text: &Text, picks: &BTreeMap<Box<str>, Box<str>>) -> Option<Arc<Loaded>> {
+        let (now, state) = (self.now()?, self.state());
+        let well = matches!(state.state, Stage::Running | Stage::Configured);
+        let same = well
+            && state.faults.is_empty()
+            && now.wanted.is_empty()
+            && *free(&self.patch) == Patch::default()
+            && *free(&now.picks) == *picks
+            && now.digest == digest(text)
+            && now.lists == lists(&now.faces);
+        same.then_some(now)
+    }
+
     /// 换上一份配置。正在跑就接着跑，不断网。
     pub async fn apply(
         &self,
@@ -220,6 +249,9 @@ impl Host {
         picks: BTreeMap<Box<str>, Box<str>>,
     ) -> Result<Arc<Loaded>, Bad> {
         let _turn = self.turn.lock().await;
+        if let Some(now) = self.same(&text, &picks) {
+            return Ok(now);
+        }
         let before = std::mem::take(&mut *free(&self.patch));
         let loaded = match self.put_on(text, picks, self.running()).await {
             Ok(loaded) => loaded,
@@ -331,14 +363,15 @@ impl Host {
         let work = move || {
             let ready = prepare(home.clone(), text, &picks, fits).and_then(|mut ready| {
                 ready.save(&home)?;
-                Ok((ready, picks))
+                let lists = lists(&ready.faces);
+                Ok((ready, picks, lists))
             });
             run::tidy();
             ready
         };
         // 大配置要算几百毫秒，放到一边去，不耽误正在传的数据。
         let work = tokio::task::spawn_blocking(work).await;
-        let (ready, picks) = work.map_err(|_| Bad::internal("读配置时出了意外"))??;
+        let (ready, picks, lists) = work.map_err(|_| Bad::internal("读配置时出了意外"))??;
         let Ready { mut draft, faces, mut warnings, digest, text, wanted, log, logins, .. } = ready;
         free(&self.patch).put(&mut draft, &logins);
         let look = Look::new(&draft);
@@ -354,7 +387,8 @@ impl Host {
         }
         let faults = self.open(draft).await?;
         let picks = Mutex::new(picks);
-        let loaded = Arc::new(Loaded { text, faces, picks, warnings, digest, look, wanted, log });
+        let loaded = Loaded { text, faces, picks, warnings, digest, look, wanted, log, lists };
+        let loaded = Arc::new(loaded);
         *self.now.write().unwrap_or_else(PoisonError::into_inner) = Some(loaded.clone());
         self.settle(on, faults, true);
         Ok(loaded)
