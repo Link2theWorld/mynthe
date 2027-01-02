@@ -348,6 +348,8 @@ async fn failed_connections_report_kind_text_retry_once_and_no_live_leak() {
         };
         let fail = f.failure().expect("失败连接必须带 failure");
         assert_eq!(fail.kind, want_kind, "port={port}, text={}", fail.text);
+        // 证书的事用户自己能办，要说清楚是哪一种。
+        assert_eq!(fail.code, (want_kind == "tls").then_some("certificate_untrusted"));
         assert!(!fail.text.contains("192.0.2.9"), "文字不能带地址：{}", fail.text);
         assert_eq!(f.meter.read(), Moved::default());
         assert!(f.timing().routed.is_some());

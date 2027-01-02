@@ -139,15 +139,14 @@ fn said(note: &import::Note) -> String {
 
 /// 界面只认四种 `warning`，出现别的会把整份订阅拒绝掉，所以其余一律写 `info`。
 fn warning(note: &import::Note) -> Value {
-    let (level, code) = match note.place {
-        Place::Line if note.level == Level::Dropped => ("warning", "proxy_quarantined"),
-        _ => ("info", "config_changed"),
-    };
+    let code = note.code();
+    let level = if code == "proxy_quarantined" { "warning" } else { "info" };
     let (kind, path) = match note.place {
         Place::Line => ("node", "proxies"),
         Place::Group => ("group", "proxy-groups"),
         Place::Rule => ("rule", "rules"),
         Place::Set => ("provider", "rule-providers"),
+        Place::List => ("provider", "proxy-providers"),
         Place::Names => ("dns", "dns"),
         Place::Other => ("config", "config"),
     };

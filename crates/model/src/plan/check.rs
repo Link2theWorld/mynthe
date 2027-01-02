@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use super::group::{GroupSpec, How, Picked};
-use super::line::{LineDraft, LineSpec, line_id};
+use super::line::{LineDraft, LineSpec, also, line_id};
 use super::{
     Aim, Draft, FORMAT, Group, Listen, NameServer, Names, Plan, PlanError, Rule, Send, ServeSpec,
     SetSpec, TakeSpec, TunSpec, Update, WebSpec,
@@ -206,12 +206,15 @@ fn unique<K: Hash + Eq + Clone, V>(
 fn read_lines(drafts: Vec<LineDraft>, book: &mut Book) -> Result<Vec<LineSpec>, PlanError> {
     let mut vias = Vec::new();
     let mut out = Vec::with_capacity(drafts.len());
+    let mut taken = HashSet::with_capacity(drafts.len());
     for (at, draft) in drafts.into_iter().enumerate() {
         let why =
             PlanError::At { what: "条线路", at: at + 1, why: "服务器地址写得不对" };
         let server = Dest::new(Host::parse(&draft.server).map_err(|_| why)?, draft.port);
         let LineDraft { name, kind, via, udp_via, no_udp, settings, .. } = draft;
-        let id = line_id(&kind, &server, via.as_ref(), &settings);
+        let same = line_id(&kind, &server, via.as_ref(), &settings);
+        // 内容一样、名字不同的是两条，各选各的、各测各的。名字不会重，编号也就不会重。
+        let id = if taken.insert(same) { same } else { also(same, &name) };
         unique(&mut book.lines, "条线路", at, &name, id)?;
         vias.push(udp_via);
         out.push(LineSpec { id, name, kind, server, via, udp_via: None, no_udp, settings });

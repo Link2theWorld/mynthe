@@ -95,7 +95,7 @@ impl Setup {
             To::Direct => Aim::Direct,
             To::Refuse => Aim::Refuse,
             To::Line(id) => {
-                let name = self.lines.get(&id).and_then(|e| e.names.first());
+                let name = self.lines.get(&id).map(|e| &e.name);
                 name.map_or(Aim::Refuse, |n| Aim::Line(n.clone()))
             }
             To::Group(id) => self.groups.name(id).map_or(Aim::Refuse, |n| Aim::Group(n.into())),
@@ -117,7 +117,7 @@ impl Setup {
             Aim::Direct => Some(To::Direct),
             Aim::Refuse => Some(To::Refuse),
             Aim::Line(name) => {
-                let found = self.lines.iter().find(|(_, e)| e.names.contains(name));
+                let found = self.lines.iter().find(|(_, e)| *e.name == **name);
                 found.map(|(id, _)| To::Line(*id))
             }
             Aim::Group(name) => self.groups.find(name).map(To::Group),
@@ -165,14 +165,7 @@ impl Engine {
             let way = Way::Line(*id);
             let udp = !matches!(setup.for_datagrams(way), Way::Refuse(_));
             let history = self.hub.tools.health.latest(way);
-            for name in &entry.names {
-                out.push(LineView {
-                    name: name.clone(),
-                    kind: entry.kind.clone(),
-                    udp,
-                    history: history.clone(),
-                });
-            }
+            out.push(LineView { name: entry.name.clone(), kind: entry.kind.clone(), udp, history });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out

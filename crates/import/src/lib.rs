@@ -6,6 +6,7 @@
 mod book;
 mod carry;
 mod clash;
+mod code;
 mod condition;
 mod dns;
 mod dns_policy;
@@ -109,6 +110,8 @@ pub enum Place {
     Group,
     Rule,
     Set,
+    /// 线路名单。
+    List,
     Names,
     Other,
 }

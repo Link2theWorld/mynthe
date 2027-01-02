@@ -115,7 +115,11 @@ pub fn show(host: &Host, now: Option<&Loaded>, flow: &Flow) -> Value {
             told.insert("ruleIndex".into(), rule.at.into());
         }
         if let Some(why) = flow.failure() {
-            told.insert("failure".into(), json!({ "kind": why.kind, "message": why.text }));
+            let mut failure = json!({ "kind": why.kind, "message": why.text });
+            if let (Some(code), Some(failure)) = (why.code, failure.as_object_mut()) {
+                failure.insert("code".into(), code.into());
+            }
+            told.insert("failure".into(), failure);
         }
     }
     told

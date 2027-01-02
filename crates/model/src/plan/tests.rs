@@ -92,6 +92,18 @@ fn line_ids_follow_content_not_names() {
         toml::from_str(&format!("format=2\n{}", line("a", "[line.settings]\nx=1\ny=2"))).unwrap();
     assert_eq!(draft.line[0].id(), Some(a));
 
+    // 一份计划里内容一样、名字不同的是两条。头一条的编号不变，第二条每次算出来也一样。
+    let twins = |second: &str| {
+        let text =
+            line("a", "[line.settings]\nx=1\ny=2") + &line(second, "[line.settings]\nx=1\ny=2");
+        let lines = plan(&text).unwrap().lines;
+        (lines[0].id, lines[1].id)
+    };
+    assert_eq!(twins("b").0, a);
+    assert_ne!(twins("b").1, a);
+    assert_eq!(twins("b"), twins("b"));
+    assert_ne!(twins("b").1, twins("c").1);
+
     // 先走的线路不一样，就是两条不一样的线路。
     let two = |via: &str| {
         let text = line("b", "") + &line("a", &format!("{via}\n[line.settings]\nx=1\ny=2"));

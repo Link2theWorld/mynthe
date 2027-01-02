@@ -81,6 +81,9 @@ pub enum TunError {
     Renamed(Box<str>),
     #[error("缺少系统组件：{0}")]
     Missing(&'static str),
+    /// 没有它就拦不住系统从别的网卡查域名，所以不开。
+    #[error("Windows 的“基础筛选引擎”服务（Base Filtering Engine，BFE）没有开，要先打开它")]
+    NoFilter,
     #[error("{0}：{1}")]
     System(&'static str, std::io::Error),
 }
@@ -92,6 +95,14 @@ impl TunError {
             Self::Denied => true,
             Self::System(_, e) => e.kind() == std::io::ErrorKind::PermissionDenied,
             _ => false,
+        }
+    }
+
+    /// 用户自己能办的那几种，给程序认的代码。
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::NoFilter => Some("filter_service_off"),
+            _ => None,
         }
     }
 }

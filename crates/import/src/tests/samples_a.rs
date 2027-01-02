@@ -86,11 +86,8 @@ fn sample_04_trojan_and_cert_policy() {
         imp.draft.line[1].settings["secure"]["tls"]["sni"].as_str(),
         Some("sni.tr1.example")
     );
-    assert!(has_note(
-        &imp.notes,
-        Level::Changed,
-        "订阅要求不核对证书，我们照样核对；这台服务器要是用自己签的证书就会连不上，请向提供订阅的人要证书指纹"
-    ));
+    // 证书多半是好的，不提醒。真因为证书连不上时，那一次会说清楚。
+    assert!(!has_note(&imp.notes, Level::Changed, "核对证书"));
     assert!(has_note(&imp.notes, Level::Dropped, "没有提供可核对的域名或证书指纹"));
     assert!(has_note(&imp.notes, Level::Dropped, "Trojan-Go"));
     assert_no_secrets_in_notes(&imp.notes, &["pass-pin", "pass-strict", "pass-drop", "198.51.100"]);
@@ -188,8 +185,8 @@ fn sample_09_cycles_and_missing_members() {
 #[test]
 fn sample_10_dedup_and_info_nodes() {
     let imp = import_ok(include_bytes!("../samples/10_dedup_and_info_nodes.yaml"));
-    // 8 条里 “相同节点甲” 和 “相同节点乙” 内容完全相同，只留 1 条，所以总计 7 条。
-    assert_eq!(imp.draft.line.len(), 7);
+    // “相同节点甲”和“相同节点乙”内容一样，只是名字不同，两条都留着。
+    assert_eq!(imp.draft.line.len(), 8);
     let names: Vec<&str> = imp.draft.line.iter().map(|l| &*l.name).collect();
     assert!(names.contains(&"香港"));
     assert!(names.contains(&"香港 2"));
@@ -197,9 +194,8 @@ fn sample_10_dedup_and_info_nodes() {
     assert!(names.contains(&"带控制字符"));
     assert!(names.contains(&"剩余流量：100 GB"));
     assert!(names.contains(&"到期时间：2099-01-01"));
-    // 两个组分别引用“相同节点甲”和“相同节点乙”，都能找到同一条规范线路。
     assert_eq!(imp.draft.group[0].members[0], Aim::Line("相同节点甲".into()));
-    assert_eq!(imp.draft.group[1].members[0], Aim::Line("相同节点甲".into()));
+    assert_eq!(imp.draft.group[1].members[0], Aim::Line("相同节点乙".into()));
     assert_eq!(imp.draft.group[1].members[1], Aim::Line("带控制字符".into()));
 }
 

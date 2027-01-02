@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use model::Aim;
 
 use crate::book::LineBook;
+use crate::code::LIST_WAY;
 use crate::group::{GroupBook, resolve_target_aim};
 use crate::own::{Given, Source};
 use crate::provider::{load_own_provider_bytes, load_own_provider_payload};
@@ -165,7 +166,7 @@ fn parse_provider_headers(
     let Some(entries) = hdrs.as_map() else {
         notes.push(provider_note(
             prov_name,
-            Level::Dropped,
+            Level::Changed,
             "线路名单的 header 不是键值表，已跳过",
         ));
         return out;
@@ -176,7 +177,7 @@ fn parse_provider_headers(
         if bad_name {
             notes.push(provider_note(
                 prov_name,
-                Level::Dropped,
+                Level::Changed,
                 "线路名单请求头名字不合法，已跳过",
             ));
             continue;
@@ -184,7 +185,7 @@ fn parse_provider_headers(
         let Some(vals) = v.as_str_list() else {
             notes.push(provider_note(
                 prov_name,
-                Level::Dropped,
+                Level::Changed,
                 "线路名单请求头的值格式不对，已跳过",
             ));
             continue;
@@ -193,7 +194,7 @@ fn parse_provider_headers(
             if raw_val.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')) {
                 notes.push(provider_note(
                     prov_name,
-                    Level::Dropped,
+                    Level::Changed,
                     "线路名单请求头包含控制字符，已跳过",
                 ));
                 continue;
@@ -217,11 +218,7 @@ pub(crate) fn resolve_sources(
             item.source.via = match resolve_target_aim(&raw_proxy, book, groups) {
                 Some(aim) => Some(aim),
                 None => {
-                    notes.push(provider_note(
-                        &item.source.name,
-                        Level::Changed,
-                        "线路名单指定的下载代理不存在，已改为拒绝以免直连泄露",
-                    ));
+                    notes.push(provider_note(&item.source.name, Level::Changed, LIST_WAY));
                     Some(Aim::Refuse)
                 }
             };
@@ -232,5 +229,5 @@ pub(crate) fn resolve_sources(
 }
 
 fn provider_note(name: &str, level: Level, why: &str) -> Note {
-    Note { place: Place::Other, name: name.into(), level, why: why.into() }
+    Note { place: Place::List, name: name.into(), level, why: why.into() }
 }

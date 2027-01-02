@@ -35,7 +35,7 @@ pub enum CertError {
     Expired,
     #[error("证书不是给这个域名的")]
     WrongName,
-    #[error("签发者不可信")]
+    #[error("签发者不可信。是服务器自己签的话，要在线路里写上它的证书指纹")]
     Untrusted,
     #[error("证书指纹对不上")]
     WrongPin,

@@ -55,11 +55,22 @@ impl std::fmt::Debug for LineDraft {
 }
 
 impl LineDraft {
-    /// 去掉名字以后算出编号。
+    /// 去掉名字以后算出编号。一份计划里内容一样的有好几条时，第二条起还要算上名字（`also`）。
     pub fn id(&self) -> Option<LineId> {
         let server = Dest::new(Host::parse(&self.server).ok()?, self.port);
         Some(line_id(&self.kind, &server, self.via.as_ref(), &self.settings))
     }
+}
+
+/// 内容和别的线路一样，只有名字不同的那一条的编号。
+pub(super) fn also(id: LineId, name: &str) -> LineId {
+    first_half(Sha256::new().chain_update(id.0).chain_update(name.as_bytes()))
+}
+
+fn first_half(hash: Sha256) -> LineId {
+    let mut id = [0; 16];
+    id.iter_mut().zip(hash.finalize()).for_each(|(to, from)| *to = from);
+    LineId(id)
 }
 
 pub(super) fn line_id(
@@ -89,9 +100,7 @@ pub(super) fn line_id(
             hash.update(part.as_bytes());
         });
     }
-    let mut id = [0; 16];
-    id.iter_mut().zip(hash.finalize()).for_each(|(to, from)| *to = from);
-    LineId(id)
+    first_half(hash)
 }
 
 /// 线路建好以后，把设置里的文字从内存里抹掉。

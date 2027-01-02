@@ -60,8 +60,7 @@ pub(crate) struct Entry {
     pub line: Arc<dyn Line>,
     /// 协议的名字，和计划里的 `kind` 一样。
     pub kind: Box<str>,
-    /// 内容相同、名字不同的线路合成一条，名字都留着。
-    pub names: Vec<Box<str>>,
+    pub name: Box<str>,
     /// 先走哪一条再去它的服务器。
     pub via: Option<Aim>,
     pub udp_via: Option<LineId>,
@@ -105,8 +104,7 @@ impl Setup {
         let mut lines = self::lines(lines, before, tools)?;
         if let Some(MeshSpec { name, .. }) = mesh {
             let (line, kind) = (tools.gateway.clone(), home::KIND.into());
-            let names = vec![name];
-            let entry = Entry { line, kind, names, via: None, udp_via: None, no_udp: false };
+            let entry = Entry { line, kind, name, via: None, udp_via: None, no_udp: false };
             lines.insert(home::ID, entry);
         }
         let groups = Groups::new(groups, tools.health.clone());
@@ -158,13 +156,6 @@ fn lines(
     let mut out: HashMap<LineId, Entry> = HashMap::with_capacity(specs.len());
     for (at, spec) in specs.into_iter().enumerate() {
         let LineSpec { id, name, kind, server, via, udp_via, no_udp, mut settings } = spec;
-        if let Some(same) = out.get_mut(&id) {
-            wipe(&mut settings);
-            same.names.push(name);
-            same.udp_via = same.udp_via.or(udp_via);
-            same.no_udp |= no_udp;
-            continue;
-        }
         let line = if let Some(line) = before.and_then(|b| b.line(id)) {
             wipe(&mut settings);
             line.clone()
@@ -179,7 +170,7 @@ fn lines(
                 None => line,
             }
         };
-        out.insert(id, Entry { line, kind, names: vec![name], via, udp_via, no_udp });
+        out.insert(id, Entry { line, kind, name, via, udp_via, no_udp });
     }
     Ok(out)
 }

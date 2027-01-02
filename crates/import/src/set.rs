@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use model::{Aim, SetFormat, SetKind, SetSpec, Update};
 
 use crate::book::LineBook;
+use crate::code::SET_WAY;
 use crate::group::{GroupBook, resolve_target_aim};
 use crate::text::{clean_name, sha256_hex16};
 use crate::yaml::Val;
@@ -155,8 +156,7 @@ fn parse_http_set(
     let every_s = cfg.get("interval").and_then(Val::as_u64).unwrap_or(0);
     let via = cfg.get("proxy").and_then(Val::as_non_empty).map(|p| {
         resolve_target_aim(&p, book, groups).unwrap_or_else(|| {
-            let why = "规则集写明的下载线路不存在，先不下载";
-            notes.push(set_note(name, Level::Changed, why));
+            notes.push(set_note(name, Level::Changed, SET_WAY));
             Aim::Refuse
         })
     });

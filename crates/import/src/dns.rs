@@ -10,6 +10,7 @@ use std::net::IpAddr;
 use model::{Aim, Host, NameServer, Names};
 
 use crate::book::LineBook;
+use crate::code::{RESOLVER_CERTIFICATE, RESOLVER_WAY};
 use crate::dns_policy::{parse_doubt, parse_fake_ip, parse_policy, read_hosts};
 use crate::group::{GroupBook, resolve_target_aim};
 use crate::text::{is_ip_literal, split_host_port};
@@ -196,18 +197,13 @@ fn parse_dns_server(
                     return None;
                 }
                 if kl == "skip-cert-verify" && matches!(vl.as_str(), "true" | "1") {
-                    notes.push(dns_note(
-                        section,
-                        Level::Changed,
-                        "解析服务器要求不核对证书，我们照样严格核对",
-                    ));
+                    notes.push(dns_note(section, Level::Changed, RESOLVER_CERTIFICATE));
                 }
             } else if let Some(aim) = resolve_target_aim(p, book, groups) {
                 explicit_via = Some(aim);
             } else {
                 // 跳过它的话，一台都不剩时会换成系统自带的去查，用户的网络就看得到查了什么。
-                let why = "解析服务器指定的线路或线路组用不了，问它的查询都会拒绝";
-                notes.push(dns_note(section, Level::Changed, why));
+                notes.push(dns_note(section, Level::Changed, RESOLVER_WAY));
                 explicit_via = Some(Aim::Refuse);
             }
         }

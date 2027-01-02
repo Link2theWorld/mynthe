@@ -38,6 +38,9 @@ pub struct Fault {
     pub service: &'static str,
     pub address: String,
     pub reason: &'static str,
+    /// 知道具体是什么事时才有。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
     pub message: String,
 }
 
@@ -341,6 +344,7 @@ impl Host {
                     if why.denied() {
                         fault.reason = "permission_denied";
                     }
+                    fault.code = why.code();
                     fault
                 }
                 DeskError::Web(why) => {
@@ -419,6 +423,6 @@ impl Fault {
             io::ErrorKind::AddrNotAvailable => "address_not_available",
             _ => "other",
         };
-        Self { service, address, reason, message: why.to_string() }
+        Self { service, address, reason, code: None, message: why.to_string() }
     }
 }

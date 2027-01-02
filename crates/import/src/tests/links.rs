@@ -37,7 +37,7 @@ fn ss_links_five_plus_variants() {
             assert_eq!(v2["host"].as_str(), Some("ws.ss5.example"));
             assert_eq!(v2["path"].as_str(), Some("/ws"));
             assert_eq!(v2["mux"].as_bool(), Some(true));
-            assert!(has_note(&notes, Level::Changed, "照样核对"));
+            assert!(!has_note(&notes, Level::Changed, "核对"));
         }
     }
     // 坏加密方式拒绝
@@ -85,7 +85,7 @@ fn ss_v2ray_plugin_yaml_and_links() {
     assert_eq!(l2["mux"].as_bool(), Some(false));
     assert_eq!(l2["upgrade"].as_bool(), Some(true));
 
-    assert!(has_note(&imp.notes, Level::Changed, "照样核对"));
+    assert!(!has_note(&imp.notes, Level::Changed, "核对"));
     assert!(has_note(&imp.notes, Level::Dropped, "没有提供可核对的域名或证书指纹"));
     assert!(has_note(&imp.notes, Level::Dropped, "websocket"));
     assert!(has_note(&imp.notes, Level::Dropped, "path"));
@@ -180,7 +180,7 @@ fn vless_links_five_plus_variants() {
             assert!(has_note(&notes, Level::Ignored, "Chrome"));
         }
         if i == 3 {
-            assert!(has_note(&notes, Level::Changed, "照样核对"));
+            assert!(!has_note(&notes, Level::Changed, "核对"));
         }
     }
 }
@@ -239,7 +239,7 @@ fn hy2_links_five_plus_variants() {
             assert_eq!(line.settings["ports"].as_str(), Some("20000-20100,30000"));
         }
         if i == 4 {
-            assert!(has_note(&notes, Level::Changed, "照样核对"));
+            assert!(!has_note(&notes, Level::Changed, "核对"));
         }
     }
 }
@@ -258,7 +258,7 @@ fn naive_and_wireguard_links_five_plus_variants() {
         assert_line_settings_schema(&line);
         assert_eq!(&*line.kind, "naive");
         if i == 3 {
-            assert!(has_note(&notes, Level::Changed, "照样核对"));
+            assert!(!has_note(&notes, Level::Changed, "核对"));
         }
     }
     assert!(matches!(link("naive+quic://u:p@nv.example:443#q"), Err(ImportError::Unsupported(_))));

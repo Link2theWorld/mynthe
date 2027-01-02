@@ -43,7 +43,8 @@ pub(crate) struct LineBook {
     pub keep_raw: bool,
     pub line_raws: Vec<Option<Map<String, Value>>>,
     pub line_raw_names: Vec<Box<str>>,
-    by_content: HashMap<(LineId, bool), Box<str>>,
+    /// 名字和内容都一样的才算同一条。只是内容一样的各留各的：用户看得到两个名字，就该有两条。
+    known: HashMap<(String, LineId, bool), Box<str>>,
     alias_to_canonical: HashMap<Box<str>, Box<str>>,
     used_names: HashSet<Box<str>>,
     /// 哪些是直连的别名。
@@ -80,11 +81,11 @@ impl LineBook {
         };
         let face_raw_name: Box<str> = raw_name.into();
         let entry_raw = if self.keep_raw { raw.clone().map(Box::new) } else { None };
-        let key = line.id().map(|id| (id, line.no_udp));
-        if let Some(k) = key
-            && let Some(existing) = self.by_content.get(&k).cloned()
+        let key = line.id().map(|id| (cleaned.clone(), id, line.no_udp));
+        if let Some(key) = &key
+            && let Some(existing) = self.known.get(key).cloned()
         {
-            // 内容完全一样：不重复放进 draft.line，但把新名字记成别名，组里两个名字都能找到。
+            // 写了两遍，只留一条。
             self.alias_to_canonical
                 .entry(cleaned.clone().into())
                 .or_insert_with(|| existing.clone());
@@ -105,8 +106,8 @@ impl LineBook {
         let canonical = self.alloc_name(&cleaned);
         line.name = canonical.clone();
         let kind = line.kind.clone();
-        if let Some(k) = key {
-            self.by_content.insert(k, canonical.clone());
+        if let Some(key) = key {
+            self.known.insert(key, canonical.clone());
         }
         if &*kind == DIRECT {
             self.directs.insert(canonical.clone());

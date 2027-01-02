@@ -14,9 +14,6 @@ use crate::text::{
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
 
-/// 订阅要求不核对证书但给出了可核对域名时的固定说明。
-pub(crate) const SKIP_VERIFY_NOTE: &str = "订阅要求不核对证书，我们照样核对；这台服务器要是用自己签的证书就会连不上，请向提供订阅的人要证书指纹";
-
 /// 加密层中间结构，供 YAML 和分享链接共用。
 pub(crate) enum SecureSpec {
     Tls { sni: String, alpn: Vec<String>, pin_sha256: Option<String>, ech: Option<HideSpec> },
@@ -207,17 +204,9 @@ pub(crate) fn resolve_tls_verify(
     let chosen = pick_sni(input.explicit_sni, input.carry_host, input.server)
         .ok_or("缺少可核对的服务器域名")?;
 
-    if input.skip_verify && pin.is_none() {
-        if is_domain_host(&chosen) {
-            notes.push(Note {
-                place: Place::Line,
-                name: input.name.into(),
-                level: Level::Changed,
-                why: SKIP_VERIFY_NOTE.into(),
-            });
-        } else {
-            return Err("订阅要求不核对证书，又没有提供可核对的域名或证书指纹，已跳过");
-        }
+    // 照样核对，这里不提醒：很多订阅都写着“不核对”，证书其实是好的。真连不上时会说是证书的事。
+    if input.skip_verify && pin.is_none() && !is_domain_host(&chosen) {
+        return Err("订阅要求不核对证书，又没有提供可核对的域名或证书指纹，已跳过");
     }
     Ok((chosen, pin))
 }

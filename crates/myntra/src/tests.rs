@@ -237,6 +237,45 @@ rules: ['MATCH,少了']
     );
 }
 
+/// 界面要照着办的几种事各有固定的代码，不用去认说的是哪句话。
+#[tokio::test]
+async fn what_changed_has_a_code() {
+    let mut ui = Ui::new("代码").await;
+    ui.greet().await;
+    let text = "
+proxies: [{name: 行, type: trojan, server: a.example, port: 1, password: x, skip-cert-verify: true}]
+proxy-providers:
+  没网址: {type: http}
+  没代理: {type: http, url: 'https://192.0.2.1/a', proxy: 没有}
+  头不对: {type: http, url: 'https://192.0.2.1/b', proxy: REJECT, header: 不是}
+rule-providers:
+  没网址: {type: http, behavior: domain}
+  没代理: {type: http, behavior: domain, url: 'https://192.0.2.1/c', proxy: 没有}
+dns:
+  enable: true
+  nameserver: ['https://192.0.2.1/q#skip-cert-verify=true', 'tcp://192.0.2.1#没有']
+rules: ['MATCH,行']
+";
+    let got = ui.apply(text).await.unwrap();
+    let told = got["warnings"].as_array().unwrap().iter();
+    let told = told.map(|w| {
+        assert_eq!(w["level"], "info", "{w}");
+        (w["code"].as_str().unwrap(), w["subject"]["kind"].as_str().unwrap())
+    });
+    let mut told: Vec<_> = told.collect();
+    told.sort_unstable();
+    let want = [
+        ("config_changed", "provider"),
+        ("proxy_list_download_refused", "provider"),
+        ("proxy_list_dropped", "provider"),
+        ("resolver_certificate_checked", "dns"),
+        ("resolver_refused", "dns"),
+        ("rule_set_download_refused", "provider"),
+        ("rule_set_dropped", "provider"),
+    ];
+    assert_eq!(told, want, "{}", got["warnings"]);
+}
+
 /// 有一条规则不支持，别的照用，说清楚是哪一条。检查和换上说的一样。
 #[tokio::test]
 async fn one_unknown_rule_does_not_spoil_the_rest() {

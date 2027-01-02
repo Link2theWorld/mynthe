@@ -51,7 +51,7 @@ rules:
     assert_eq!(&*own.lines[2].name, "同甲");
     assert_eq!(own.lines[2].aim, Aim::Line("同甲".into()));
     assert_eq!(&*own.lines[3].name, "同乙");
-    assert_eq!(own.lines[3].aim, Aim::Line("同甲".into()));
+    assert_eq!(own.lines[3].aim, Aim::Line("同乙".into()));
     assert_eq!(&*own.lines[4].name, "含\t控制符");
     assert_eq!(own.lines[4].aim, Aim::Line("含控制符".into()));
     assert!(own.lines.iter().all(|l| l.source.is_none()));
@@ -193,7 +193,7 @@ fn sources_http_file_inline_first_pass_metadata() {
         first.sources[0].headers,
         vec![("User-Agent".into(), "Myntra/1.0".into()), ("X-Tag".into(), "alpha".into())]
     );
-    assert!(has_note(&first.notes, Level::Dropped, "控制字符"));
+    assert!(has_note(&first.notes, Level::Changed, "控制字符"));
     assert!(has_note(&first.notes, Level::Dropped, "不在工作文件夹里"));
     // 不存在的下载代理改为拒绝，不偷偷直连。
     assert_eq!(&*first.sources[1].name, "remote-default-path");

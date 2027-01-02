@@ -36,7 +36,7 @@ pub(crate) fn load_proxy_providers(
         known_providers.insert(prov_name.clone());
         if cfg.as_map().is_none() {
             notes.push(Note {
-                place: Place::Other,
+                place: Place::List,
                 name: prov_name.clone(),
                 level: Level::Dropped,
                 why: "线路提供者配置不是键值表，已跳过".into(),
@@ -86,7 +86,7 @@ fn load_one_provider(
                     wanted.push((prov_name.into(), u.into()));
                 } else {
                     notes.push(Note {
-                        place: Place::Other,
+                        place: Place::List,
                         name: prov_name.into(),
                         level: Level::Dropped,
                         why: "线路提供者的网址不是 http/https，已跳过".into(),
@@ -95,7 +95,7 @@ fn load_one_provider(
                 return;
             } else {
                 notes.push(Note {
-                    place: Place::Other,
+                    place: Place::List,
                     name: prov_name.into(),
                     level: Level::Dropped,
                     why: "http 类型线路提供者缺少网址，已跳过".into(),
@@ -108,7 +108,7 @@ fn load_one_provider(
                 parse_provider_bytes(prov_name, bytes, &mut sub_book, notes);
             } else {
                 notes.push(Note {
-                    place: Place::Other,
+                    place: Place::List,
                     name: prov_name.into(),
                     level: Level::Ignored,
                     why: "本模块不直接读磁盘上的本地线路文件，该提供者暂为空".into(),
@@ -118,7 +118,7 @@ fn load_one_provider(
         }
         _ => {
             notes.push(Note {
-                place: Place::Other,
+                place: Place::List,
                 name: prov_name.into(),
                 level: Level::Dropped,
                 why: "不支持的线路提供者类型，已跳过".into(),
@@ -178,7 +178,7 @@ fn parse_provider_bytes(
 ) {
     if bytes.len() > MAX_PART_BYTES {
         notes.push(Note {
-            place: Place::Other,
+            place: Place::List,
             name: prov_name.into(),
             level: Level::Dropped,
             why: "线路提供者内容超过 32 MB 上限，已跳过".into(),
@@ -187,7 +187,7 @@ fn parse_provider_bytes(
     }
     let Ok(text) = std::str::from_utf8(bytes) else {
         notes.push(Note {
-            place: Place::Other,
+            place: Place::List,
             name: prov_name.into(),
             level: Level::Dropped,
             why: "线路提供者内容不是合法 UTF-8，已跳过".into(),
@@ -248,14 +248,6 @@ fn merge_provider_lines(
 ) {
     let ov = cfg.get("override");
     let via = ov.and_then(|o| o.get("dialer-proxy")).and_then(Val::as_non_empty);
-    if ov.and_then(|o| o.get("skip-cert-verify")).and_then(Val::as_bool) == Some(true) {
-        notes.push(Note {
-            place: Place::Other,
-            name: prov_name.into(),
-            level: Level::Changed,
-            why: crate::carry::SKIP_VERIFY_NOTE.into(),
-        });
-    }
     let prefix = ov
         .and_then(|o| o.get("additional-prefix"))
         .and_then(Val::as_str)
@@ -270,7 +262,7 @@ fn merge_provider_lines(
     let renames = compile_proxy_renames(ov);
     let has_name_ov = !prefix.is_empty() || !suffix.is_empty() || !renames.is_empty();
 
-    let filters = GroupFilters::compile(prov_name, Place::Other, cfg, notes);
+    let filters = GroupFilters::compile(prov_name, Place::List, cfg, notes);
     if sub_book.keep_raw {
         let iter = sub_book.lines.into_iter().zip(sub_book.line_raws).zip(sub_book.line_raw_names);
         for ((mut line, mut raw_map), orig_raw_name) in iter {

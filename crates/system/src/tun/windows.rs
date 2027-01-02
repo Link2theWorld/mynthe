@@ -415,9 +415,7 @@ fn map_open_error(err: io::Error) -> TunError {
 /// 系统的过滤引擎没开着，就拦不住别的网卡。有的“优化”软件会关掉它。
 fn map_names_error(err: io::Error) -> TunError {
     match err.raw_os_error() {
-        Some(RPC_S_SERVER_UNAVAILABLE | EPT_S_NOT_REGISTERED) => {
-            TunError::Missing("Base Filtering Engine（BFE）服务没有运行")
-        }
+        Some(RPC_S_SERVER_UNAVAILABLE | EPT_S_NOT_REGISTERED) => TunError::NoFilter,
         _ => map_win_error("接管 Windows 的域名查询失败", err),
     }
 }
