@@ -184,8 +184,8 @@ impl WatchView<'_> {
             Err(NameError::NoAnswer) => {
                 (u16::from(RecordType::A), Box::default(), meta.code, Some(NameError::NoAnswer))
             }
-            Err(NameError::UnknownFake) => {
-                (u16::from(RecordType::A), Box::default(), None, Some(NameError::UnknownFake))
+            Err(why @ (NameError::UnknownFake | NameError::NotPrivate)) => {
+                (u16::from(RecordType::A), Box::default(), None, Some(*why))
             }
         };
         let _ = self.tx.send(Arc::new(Asked {

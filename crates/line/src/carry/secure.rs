@@ -254,7 +254,7 @@ fn parse_tls(t: TlsSpec, force_http1: bool) -> Result<TlsConfig, BuildError> {
     } else {
         None
     };
-    let hide = t.ech.map(Hide::parse).transpose()?;
+    let hide = t.ech.map(|spec| Hide::parse(spec, &t.sni)).transpose()?;
     // 对方是地址时本来就不写网站名，没有可藏的。
     if hide.is_some() && !matches!(Host::parse(&t.sni), Ok(Host::Name(_))) {
         return Err(BuildError::Field("sni"));

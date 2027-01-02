@@ -96,14 +96,18 @@ impl Dial for Dialer {
         })
     }
 
-    fn sealing<'a>(&'a self, name: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+    fn sealing<'a>(
+        &'a self,
+        name: &'a str,
+        secret: bool,
+    ) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
         Box::pin(async move {
             let setup = self.now.get();
             let resolver = setup.as_deref().and_then(|s| s.resolver.as_ref());
             let why = "要查隐藏网站名用的公钥，可是没有写解析服务器";
             resolver
                 .ok_or_else(|| io::Error::other(why))?
-                .sealing(name)
+                .sealing(name, secret)
                 .await
                 .map_err(io::Error::other)
         })

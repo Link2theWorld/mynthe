@@ -135,8 +135,12 @@ impl Dial for Published {
     fn udp(&self, to: SocketAddr) -> io::Result<UdpSocket> {
         self.1.udp(to)
     }
-    fn sealing<'a>(&'a self, name: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
-        assert_eq!(name, "keys.example");
+    fn sealing<'a>(
+        &'a self,
+        name: &'a str,
+        secret: bool,
+    ) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+        assert_eq!((name, secret), ("keys.example", false));
         let mut left = self.0.lock().unwrap();
         let now = if left.len() > 1 { left.remove(0) } else { left[0].clone() };
         let now = now.map(|text| decode_base64(&text).unwrap());

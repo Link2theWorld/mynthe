@@ -29,13 +29,20 @@ impl Inner {
     pub(crate) async fn sealing(
         self: &Arc<Self>,
         name: &str,
+        secret: bool,
     ) -> Result<Option<Vec<u8>>, NameError> {
         let mut name = Name::from_ascii(normalize_name(name)).map_err(|_| NameError::NoSuchName)?;
         name.set_fqdn(true);
         for _ in 0..HOPS {
             let text = name.to_ascii();
             let lower = normalize_name(&text);
-            let ids = self.ids(self.pick_policy(&lower, Whose::Line)).to_vec();
+            let mut ids = self.ids(self.pick_policy(&lower, Whose::Line)).to_vec();
+            if secret {
+                ids.retain(|id| self.servers.get(*id).is_some_and(|s| s.is_private()));
+                if ids.is_empty() {
+                    return Err(NameError::NotPrivate);
+                }
+            }
             let query = Query::query(name.clone(), RecordType::HTTPS);
             let (answer, _) = self.ask_all(&ids, query).await.ok_or(NameError::NoAnswer)?;
             if answer.metadata.response_code == ResponseCode::NXDomain {

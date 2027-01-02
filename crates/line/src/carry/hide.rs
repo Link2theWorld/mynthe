@@ -30,11 +30,14 @@ pub enum HideSpec {
 pub struct Hide {
     /// 去哪里查。设置里直接给了公钥的没有。
     ask: Option<Box<str>>,
+    /// 去查的就是要藏的那个名字。
+    secret: bool,
     now: Mutex<Option<(Arc<[u8]>, Instant)>>,
 }
 
 impl Hide {
-    pub fn parse(spec: HideSpec) -> Result<Self, BuildError> {
+    /// `hidden` 是要藏的那个名字。
+    pub fn parse(spec: HideSpec, hidden: &str) -> Result<Self, BuildError> {
         let (ask, now) = match spec {
             HideSpec::Config(text) => {
                 let list = decode_base64(&text).filter(|l| is_list(l));
@@ -46,7 +49,10 @@ impl Hide {
             },
         };
         let now = Mutex::new(now.map(|list| (list.into(), Instant::now())));
-        Ok(Self { ask, now })
+        let same = |ask: &str| {
+            ask.trim_end_matches('.').eq_ignore_ascii_case(hidden.trim_end_matches('.'))
+        };
+        Ok(Self { secret: ask.as_deref().is_some_and(same), ask, now })
     }
 
     /// 现在该用的公钥。
@@ -60,7 +66,7 @@ impl Hide {
         {
             return Ok(list);
         }
-        let list = dial.sealing(name).await.map_err(LineError::dial)?;
+        let list = dial.sealing(name, self.secret).await.map_err(LineError::dial)?;
         let list = list
             .filter(|l| is_list(l))
             .ok_or(LineError::Protocol("这个网站没有公布隐藏网站名要用的公钥，所以没有连"))?;

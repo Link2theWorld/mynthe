@@ -63,6 +63,8 @@ async fn the_key_comes_from_the_resolvers_for_lines() {
         ("empty.example", Ok(None)),
         ("gone.example", Err(NameError::NoSuchName)),
     ] {
-        assert_eq!(r.sealing(name).await, want, "{name}");
+        assert_eq!(r.sealing(name, false).await, want, "{name}");
     }
+    // 名字本身要藏的，不加密的一台都不问。
+    assert_eq!(r.sealing("has.example", true).await, Err(NameError::NotPrivate));
 }

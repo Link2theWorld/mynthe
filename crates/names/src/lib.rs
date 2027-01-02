@@ -94,6 +94,8 @@ pub enum NameError {
     NoAnswer,
     #[error("这个假地址没有对应的域名")]
     UnknownFake,
+    #[error("要藏的网站名只能问加密的解析服务器（https://、tls://、quic://），可是一台都没有")]
+    NotPrivate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -153,8 +155,9 @@ impl Resolver {
     }
 
     /// 这个网站公布的隐藏网站名用的公钥（`ECHConfigList`）。没公布是空的。
-    pub async fn sealing(&self, name: &str) -> Result<Option<Vec<u8>>, NameError> {
-        pool::steps::quiet(self.inner.sealing(name)).await
+    /// `secret` 是这个名字本身就是要藏的：只问路上看不见问了什么的。
+    pub async fn sealing(&self, name: &str, secret: bool) -> Result<Option<Vec<u8>>, NameError> {
+        pool::steps::quiet(self.inner.sealing(name, secret)).await
     }
 
     /// 回答截下来的一个 UDP 查询报文，超过上限时截断并标 TC。读不懂的返回 `None`。

@@ -114,6 +114,7 @@ pub fn name(why: NameError) -> &'static str {
         NameError::NoAddress => "name_without_address",
         NameError::NoAnswer => "resolver_no_answer",
         NameError::UnknownFake => "fake_ip_unknown",
+        NameError::NotPrivate => "resolver_not_private",
     }
 }
 

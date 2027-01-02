@@ -118,7 +118,12 @@ pub trait Dial: Send + Sync {
     fn resolve<'a>(&'a self, host: &'a Host) -> BoxFuture<'a, io::Result<IpAddr>>;
 
     /// 查 `name` 公布的隐藏网站名要用的公钥（RFC 9848）。没公布是空的。
-    fn sealing<'a>(&'a self, _name: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+    /// `secret` 是这个名字本身就是要藏的，不能让路上的人看见在查它。
+    fn sealing<'a>(
+        &'a self,
+        _name: &'a str,
+        _secret: bool,
+    ) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
         Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
     }
 

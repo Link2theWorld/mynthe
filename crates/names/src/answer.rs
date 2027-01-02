@@ -174,7 +174,7 @@ impl Inner {
             Ok((ips, ttl)) => (make_addr_resp(req, qname, &ips, ttl, qtype), None),
             Err(NameError::NoAddress) => (base_response(req, ResponseCode::NoError), None),
             Err(NameError::NoSuchName) => (base_response(req, ResponseCode::NXDomain), None),
-            Err(NameError::NoAnswer | NameError::UnknownFake) => {
+            Err(NameError::NoAnswer | NameError::UnknownFake | NameError::NotPrivate) => {
                 (base_response(req, ResponseCode::ServFail), Some(NO_ANSWER))
             }
         };

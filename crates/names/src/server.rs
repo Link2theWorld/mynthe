@@ -45,6 +45,12 @@ pub(crate) struct Upstream {
 }
 
 impl Upstream {
+    /// 路上的人看不见问了什么：问的时候加密，或者从线路里去问。走组的不算，组里可能选了直连。
+    pub(crate) fn is_private(&self) -> bool {
+        let sealed = matches!(self.proto, Proto::Tls(..) | Proto::Https(..) | Proto::Quic(..));
+        sealed || (matches!(self.via, To::Line(_)) && !matches!(self.proto, Proto::System))
+    }
+
     pub(crate) fn parse(spec: &NameServer<To>, at: usize) -> Result<Self, NamesError> {
         let bad = |why| NamesError { at, why };
         let addr = spec.address.trim();

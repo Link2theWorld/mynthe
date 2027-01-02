@@ -118,7 +118,7 @@ impl Dial for Chain {
     }
 
     /// 去查的话，就在本机露出了要去的是哪个网站。
-    fn sealing<'a>(&'a self, _: &'a str) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
+    fn sealing<'a>(&'a self, _: &'a str, _: bool) -> BoxFuture<'a, io::Result<Option<Vec<u8>>>> {
         let why = "先走另一条线路的，隐藏网站名用的公钥要直接写在设置里";
         Box::pin(async move { Err(io::Error::other(why)) })
     }
