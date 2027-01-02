@@ -1,4 +1,4 @@
-Please update if you share the proxy port with other devices: a port opened to your network without a password now only answers this computer.
+Please update if you share the proxy port with other devices: a port opened to your network without a password now only answers this computer. If you run Mynthe as a router, also replace `mynthe.service` and `router.sh`, so that home devices can `ping`.
 
 **Fixed**
 
@@ -9,9 +9,10 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 **New**
 
+- **Five more server entries:** WireGuard for the ordinary WireGuard apps, Trojan, VMess, 2Simple, and Shadowsocks with `aes-128-gcm`, `aes-256-gcm` or `chacha20-ietf-poly1305`. `examples/server.toml` shows how to write each kind, and `mynthe keys` says which keys and passwords fit.
+- **`ping` from home devices** works through the router. Addresses your rules send direct are really pinged. Over a line, the answer takes as long as a round trip on that line.
 - **NaiveProxy over QUIC:** write `quic = true`, or use a `naive+quic://` link.
 - **Encrypted name lookups over QUIC:** `h3://` and `quic://` servers.
-- **Shadowsocks server:** it now also takes `aes-128-gcm`, `aes-256-gcm` and `chacha20-ietf-poly1305`, over TCP and UDP, with a password for each user.
 - HTTP and SOCKS5 lines can be imported from share links.
 - **Automatic groups** test their lines at start, and one line can be fixed from the dashboard or with `picked`.
 - Subscriptions encrypted with age can be opened with a key or a passphrase.
@@ -29,7 +30,7 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 ---
 
-把代理端口开给别的设备用的，请更新：没设密码的端口，现在只有这台电脑自己能连。
+把代理端口开给别的设备用的，请更新：没设密码的端口，现在只有这台电脑自己能连。当软路由用的，把 `mynthe.service` 和 `router.sh` 也一起换成新的，家里设备才能 `ping` 外面。
 
 **修好的**
 
@@ -40,9 +41,10 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 **新增**
 
+- **服务端多了五种：** WireGuard（手机、电脑用现成的 WireGuard 就能连）、Trojan、VMess、2Simple，还有用 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305` 加密的 Shadowsocks。每种怎么写看 `examples/server.toml`，哪把钥匙、哪个密码给谁用，`mynthe keys` 会说明。
+- **软路由后面的设备能 `ping` 了：** 规则让直连的真的去 ping；走线路的，回音的快慢就是这条线路来回一趟的时间。
 - **NaiveProxy 走 QUIC：** 写 `quic = true`，或者用 `naive+quic://` 链接。
 - **走 QUIC 的加密域名查询：** `h3://` 和 `quic://` 两种服务器。
-- **Shadowsocks 服务端：** 多了 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305` 三种加密方式，TCP 和 UDP 都行，每个人各用各的密码。
 - HTTP、SOCKS5 线路的分享链接能导入。
 - **自动挑线路的组** 一启动就测一遍；能在面板里或者用 `picked` 固定用其中一条。
 - 用 age 加密的订阅，给钥匙或口令就能打开。
