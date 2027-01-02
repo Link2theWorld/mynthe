@@ -95,6 +95,14 @@ impl NaiveStream {
         Poll::Ready(Err(e.into()))
     }
 
+    /// 发不出去了。可能是服务器不答应才不收的，它说了为什么就报那个。
+    fn fail_sending<T>(&mut self, cx: &mut Context<'_>, e: LineError) -> Poll<io::Result<T>> {
+        match self.poll_response(cx, WRITER) {
+            Poll::Ready(Err(why)) => Poll::Ready(Err(why)),
+            _ => self.fail(e),
+        }
+    }
+
     fn wake(&mut self) {
         for waker in &mut self.waiting {
             if let Some(waker) = waker.take() {
@@ -155,8 +163,8 @@ impl NaiveStream {
             }
             match ready!(self.send.poll_capacity(cx)) {
                 Some(Ok(_)) => {}
-                Some(Err(e)) => return self.fail(failure(e)),
-                None => return self.fail(LineError::Closed),
+                Some(Err(e)) => return self.fail_sending(cx, failure(e)),
+                None => return self.fail_sending(cx, LineError::Closed),
             }
         }
     }
@@ -165,7 +173,7 @@ impl NaiveStream {
         let Some(mut pad) = self.pad.filter(|p| p.active()) else {
             let room = ready!(self.poll_window(cx, 1, data.len().min(CHUNK)))?;
             let piece = data.get(..room).unwrap_or(data);
-            return self.push(Bytes::copy_from_slice(piece), piece.len());
+            return self.push(cx, Bytes::copy_from_slice(piece), piece.len());
         };
         let [padding] = match random() {
             Ok(byte) => byte,
@@ -178,16 +186,21 @@ impl NaiveStream {
         match pad.block(piece, padding) {
             Ok(block) => {
                 self.pad = Some(pad);
-                self.push(block.into(), piece.len())
+                self.push(cx, block.into(), piece.len())
             }
             Err(e) => self.fail(e),
         }
     }
 
-    fn push(&mut self, bytes: Bytes, content: usize) -> Poll<io::Result<usize>> {
+    fn push(
+        &mut self,
+        cx: &mut Context<'_>,
+        bytes: Bytes,
+        content: usize,
+    ) -> Poll<io::Result<usize>> {
         match self.send.send_data(bytes, false) {
             Ok(()) => Poll::Ready(Ok(content)),
-            Err(e) => self.fail(failure(e)),
+            Err(e) => self.fail_sending(cx, failure(e)),
         }
     }
 }
@@ -278,11 +291,11 @@ impl AsyncWrite for NaiveStream {
         Poll::Ready(self.check())
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.check()?;
         if !self.ended {
             if let Err(e) = self.send.send_data(Bytes::new(), true) {
-                return self.fail(failure(e));
+                return self.fail_sending(cx, failure(e));
             }
             self.ended = true;
         }

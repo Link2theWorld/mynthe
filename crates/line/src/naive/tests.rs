@@ -67,7 +67,8 @@ async fn wrong_password_fails() {
         let mut s = open(&*line, &target().await).await;
         let error = within(s.read_u8()).await.unwrap_err();
         let error = error.into_inner().unwrap().downcast::<LineError>().unwrap();
-        assert!(matches!((hide, *error), (true, LineError::Target) | (false, LineError::Auth)));
+        let right = matches!((hide, &*error), (true, LineError::Target) | (false, LineError::Auth));
+        assert!(right, "{hide} {road:?} {error}");
         assert!(s.write_all(b"again").await.is_err() && s.read_u8().await.is_err());
     }
 }

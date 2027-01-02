@@ -152,6 +152,33 @@ async fn data_goes_first_once_padding_is_known() {
 }
 
 /// 服务器说要走了：旧的流继续，新的流另开连接。
+/// 服务器说完“密码不对”就不收了。程序先写的那一下也要说密码不对，不能说成断了。
+#[tokio::test]
+async fn a_refused_write_says_why() {
+    let fake = Fake::new(H2).await;
+    let line = fake.line(Timing::default());
+    let (mut server, mut first) = tokio::join!(fake.serve(), open(&line, &DEST));
+    let (_, mut answer) = next(&mut server).await;
+    let _first = agree(&mut answer);
+    let a_while = Duration::from_millis(50);
+    let (wrote, _) = tokio::join!(first.write_all(b"x"), timeout(a_while, server.accept()));
+    wrote.unwrap();
+
+    // 会不会填充已经知道了，这一条不等回应就写。
+    let mut second = open(&line, &DEST).await;
+    let (_, mut answer) = next(&mut server).await;
+    let no =
+        Response::builder().status(StatusCode::PROXY_AUTHENTICATION_REQUIRED).body(()).unwrap();
+    answer.send_response(no, true).unwrap();
+    // 先让回应发出去：马上作废会连它一起扔掉。
+    let _ = timeout(a_while, server.accept()).await;
+    answer.send_reset(Reason::NO_ERROR);
+    let _ = timeout(a_while, server.accept()).await;
+    let error = second.write_all(b"hello").await.unwrap_err();
+    let error = error.into_inner().unwrap().downcast::<LineError>().unwrap();
+    assert!(matches!(*error, LineError::Auth), "{error}");
+}
+
 #[tokio::test]
 async fn a_leaving_server_gets_no_new_streams() {
     let fake = Fake::new(H2).await;
