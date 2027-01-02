@@ -39,7 +39,8 @@ pub struct User {
 pub struct TunSpec {
     /// 网卡的名字，空着由系统定。断网保护靠它认，所以 Myntra 会写明。
     pub name: Box<str>,
-    /// 网卡自己的地址，带长度。至少要有一个 IPv4 的；没有 IPv6 的就不接管 IPv6。
+    /// 网卡自己的地址，带长度。至少要有一个 IPv4 的；没有 IPv6 的话，
+    /// 去 IPv6 的马上回绝，软件会改用 IPv4，不会从原来的网卡出去。
     pub address: Vec<Own>,
     pub mtu: u16,
     pub routes: Routes,
