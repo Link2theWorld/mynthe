@@ -1,29 +1,23 @@
-Please update if you share the proxy port with other devices: a port opened to your network without a password now only answers this computer. If you run Mynthe as a router, also replace `mynthe.service` and `router.sh`, so that home devices can `ping`.
+Please update if your configuration hides site names or sends one line through another: a setting written in an unusual way could be skipped without a word.
 
 **Fixed**
 
-- **Shared ports need a password.** A port open to other devices without a user and password could be used by anyone on the same network. It now accepts only this computer, and Mynthe says why. Add `users` to let other devices in.
-- **A change that fails keeps the old configuration.** If a new port is taken or the virtual network card cannot be opened, the old configuration keeps running and open connections stay open.
-- **Fake addresses** no longer include the address of the virtual network card, so the first site you open works even when both use the same range.
-- **Ports written as `[::]`** accept IPv4 and IPv6 on every system. On Windows they took only IPv6, and elsewhere SOCKS5 UDP failed for programs that connected over IPv4.
-- An encrypted subscription that cannot be read is now reported as an error.
+- **Settings that hide a name or choose a way out** are no longer skipped. Loose spellings such as `yes`, `on` and `1.0` are understood, and so are key names with the wrong case or a letter off. If a setting still cannot be read, that line, list or DNS server is not used, and Mynthe says why.
+- **Hidden site names (ECH):** the key is asked for only through an encrypted DNS server or through a line.
+- **DNS servers** with a group name that contains `=` now go through that group. If the servers named for a domain cannot be used, lookups for it fail.
+- **Filters** that cannot be read leave the group empty. Before, they let every line in.
+- Lines and lists tied to a network card are not used, as Mynthe cannot tie them to one.
+- **NaiveProxy:** a wrong password is always reported as a wrong password.
 
-**New**
+**Better**
 
-- **Five more server entries:** WireGuard for the ordinary WireGuard apps, Trojan, VMess, 2Simple, and Shadowsocks with `aes-128-gcm`, `aes-256-gcm` or `chacha20-ietf-poly1305`. `examples/server.toml` shows how to write each kind, and `mynthe keys` says which keys and passwords fit.
-- **`ping` from home devices** works through the router. Addresses your rules send direct are really pinged. Over a line, the answer takes as long as a round trip on that line.
-- **NaiveProxy over QUIC:** write `quic = true`, or use a `naive+quic://` link.
-- **Encrypted name lookups over QUIC:** `h3://` and `quic://` servers.
-- HTTP and SOCKS5 lines can be imported from share links.
-- **Automatic groups** test their lines at start, and one line can be fixed from the dashboard or with `picked`.
-- Subscriptions encrypted with age can be opened with a key or a passphrase.
-- The connection list shows traffic per line while a connection is open, and how long each step took.
-- Line lists show how much data is left and when they expire.
-- `mynthe --version`.
+- Large configurations need far less memory to load: about a third for 3,000 lines and 200,000 rules.
+- Starting and stopping is faster, and applying the configuration that is already in use interrupts nothing.
+- After a restart, a program that still holds an old fake address is refused at once and looks the name up again.
 
-**Changed**
+**For developers**
 
-- Every error has a fixed code, so other programs can show it in their own words.
+- `lib/` builds for Android and iPhone. `lib/mynthe.h` is the whole interface.
 
 **Which file:** `windows-x64` for Windows, `macos-arm64` for Macs with Apple silicon, `linux-x64` for most servers and PCs, `linux-arm64` for ARM machines. The Linux files need glibc 2.34 or newer, such as Debian 12 or Ubuntu 22.04.
 
@@ -31,32 +25,26 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 ---
 
-把代理端口开给别的设备用的，请更新：没设密码的端口，现在只有这台电脑自己能连。当软路由用的，把 `mynthe.service` 和 `router.sh` 也一起换成新的，家里设备才能 `ping` 外面。
+配置里要隐藏网站名，或者要一条线路先走另一条的，请更新：以前写法不标准时，这些设置可能会被跳过，也不提醒。
 
 **修好的**
 
-- **共享端口要有密码。** 以前开给别的设备用、又没写账号密码的端口，同一个网络里谁都能用。现在只有本机能连，并说明原因。写上 `users`，别的设备就能连了。
-- **换配置没换成，旧的接着用。** 新端口被占着、虚拟网卡开不了的时候，旧配置照常跑，正在用的连接不断。
-- **假地址** 不再用到虚拟网卡自己的地址。两边写成同一段时，打开的第一个网站也正常了。
-- **写成 `[::]` 的端口**，在哪个系统上都是 IPv4、IPv6 两种都收。以前在 Windows 上只收 IPv6；在别的系统上，用 IPv4 连上来的程序走不了 SOCKS5 的 UDP。
-- 加密的订阅解不开时，会当成错误报出来。
+- **要隐藏网站名、要选走哪条路的设置，** 不再跳过。`yes`、`on`、`1.0` 这类写法认得了，键名大小写不对、错一个字母也认得。还是读不懂的，那条线路、那份名单或那台域名服务器就不用，并说明原因。
+- **隐藏网站名（ECH）：** 要用的公钥只向加密的域名服务器问，或者从线路里去问。
+- **域名服务器** 后面跟的组名带 `=` 的，现在会走那个组。给某个域名指定的服务器都用不了时，这个域名的查询会失败。
+- **筛选条件** 读不懂时，这一组一条线路都不放。以前会全放进来。
+- 指定了网卡的线路和名单不再使用，因为 Mynthe 没法让它们只走那张网卡。
+- **NaiveProxy：** 密码不对时，都会说密码不对。
 
-**新增**
+**改进**
 
-- **服务端多了五种：** WireGuard（手机、电脑用现成的 WireGuard 就能连）、Trojan、VMess、2Simple，还有用 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305` 加密的 Shadowsocks。每种怎么写看 `examples/server.toml`，哪把钥匙、哪个密码给谁用，`mynthe keys` 会说明。
-- **软路由后面的设备能 `ping` 了：** 规则让直连的真的去 ping；走线路的，回音的快慢就是这条线路来回一趟的时间。
-- **NaiveProxy 走 QUIC：** 写 `quic = true`，或者用 `naive+quic://` 链接。
-- **走 QUIC 的加密域名查询：** `h3://` 和 `quic://` 两种服务器。
-- HTTP、SOCKS5 线路的分享链接能导入。
-- **自动挑线路的组** 一启动就测一遍；能在面板里或者用 `picked` 固定用其中一条。
-- 用 age 加密的订阅，给钥匙或口令就能打开。
-- 连接还开着时，就能看到每条线路用了多少流量、每一步花了多久。
-- 线路名单会说明还剩多少流量、什么时候到期。
-- `mynthe --version`。
+- 装很大的配置省内存：三千条线路加二十万条规则，只要原来的三分之一左右。
+- 开始和停止更快；把正在用的配置再套用一遍，连接不会断。
+- 重启以后，还拿着旧假地址的程序会马上被拒绝，自己重新查一次就好。
 
-**有变化的**
+**给开发者**
 
-- 每种出错都有固定的代码，别的程序可以换成自己的话来说。
+- `lib/` 能编出安卓和 iPhone 用的库，接口都在 `lib/mynthe.h`。
 
 **下哪个：** Windows 用 `windows-x64`，苹果芯片的 Mac 用 `macos-arm64`，一般的服务器和电脑用 `linux-x64`，ARM 机器用 `linux-arm64`。Linux 版要 glibc 2.34 以上，比如 Debian 12 或 Ubuntu 22.04 起。
 
