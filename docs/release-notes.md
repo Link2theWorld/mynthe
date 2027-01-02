@@ -5,6 +5,7 @@ Please update if you share the proxy port with other devices: a port opened to y
 - **Shared ports need a password.** A port open to other devices without a user and password could be used by anyone on the same network. It now accepts only this computer, and Mynthe says why. Add `users` to let other devices in.
 - **A change that fails keeps the old configuration.** If a new port is taken or the virtual network card cannot be opened, the old configuration keeps running and open connections stay open.
 - **Fake addresses** no longer include the address of the virtual network card, so the first site you open works even when both use the same range.
+- **Ports written as `[::]`** accept IPv4 and IPv6 on every system. On Windows they took only IPv6, and SOCKS5 UDP over IPv4 did not work on them.
 - An encrypted subscription that cannot be read is now reported as an error.
 
 **New**
@@ -37,6 +38,7 @@ Please update if you share the proxy port with other devices: a port opened to y
 - **共享端口要有密码。** 以前开给别的设备用、又没写账号密码的端口，同一个网络里谁都能用。现在只有本机能连，并说明原因。写上 `users`，别的设备就能连了。
 - **换配置没换成，旧的接着用。** 新端口被占着、虚拟网卡开不了的时候，旧配置照常跑，正在用的连接不断。
 - **假地址** 不再用到虚拟网卡自己的地址。两边写成同一段时，打开的第一个网站也正常了。
+- **写成 `[::]` 的端口**，在哪个系统上都是 IPv4、IPv6 两种都收。以前在 Windows 上只收 IPv6，用 IPv4 连上来时 SOCKS5 的 UDP 也不通。
 - 加密的订阅解不开时，会当成错误报出来。
 
 **新增**
