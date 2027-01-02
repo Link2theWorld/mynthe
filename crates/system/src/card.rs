@@ -284,9 +284,13 @@ mod tests {
 
     use super::*;
 
-    fn is_open(fd: RawFd) -> bool {
-        // SAFETY: 只问标志。
-        unsafe { libc::fcntl(fd, libc::F_GETFD) >= 0 }
+    /// 这个号码现在是哪一个套接字，没开着就是空的。只看开没开不行：
+    /// 一关掉，同时跑的别的测试马上可能拿到同一个号码。
+    fn which(fd: RawFd) -> Option<u64> {
+        // SAFETY: 全是数字，清零就是一份好的。
+        let mut now: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: `now` 可写，描述符不对时报错。
+        (unsafe { libc::fstat(fd, &raw mut now) } == 0).then_some(now.st_ino)
     }
 
     fn v4(size: usize) -> BytesMut {
@@ -331,12 +335,15 @@ mod tests {
     #[tokio::test]
     async fn descriptors_are_closed_once_or_never() {
         let (a, b) = pair().unwrap();
+        let (first, second) = (which(a), which(b));
+        assert!(first.is_some() && second.is_some() && first != second);
         drop(Card::new(Handle::take(a, true), false, true).unwrap());
-        assert!(!is_open(a) && is_open(b));
+        assert_ne!(which(a), first);
+        assert_eq!(which(b), second);
         drop(Card::new(Handle::take(b, false), false, true).unwrap());
-        assert!(is_open(b));
+        assert_eq!(which(b), second);
         drop(Handle::take(b, true));
-        assert!(!is_open(b));
+        assert_ne!(which(b), second);
         // 号码不对的当场报错，不会去关别人的。
         assert!(Card::new(Handle::take(-1, true), false, true).is_err());
     }

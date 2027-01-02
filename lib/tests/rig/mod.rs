@@ -169,6 +169,8 @@ impl Ui {
 pub struct Far {
     /// 交给核心的那个描述符。
     pub near: RawFd,
+    /// 它是哪一个套接字。关掉以后，核心可能马上又拿到同一个号码。
+    mark: Option<u64>,
     card: Arc<Card>,
     stack: Stack,
     runtime: Runtime,
@@ -186,11 +188,11 @@ impl Far {
         let shape = Shape { own, mtu: 1500, accept: false, connections: 1000 };
         let stack = Stack::start(shape, card.clone()).0;
         drop(_inside);
-        Self { near, card, stack, runtime }
+        Self { near, mark: which(near), card, stack, runtime }
     }
 
     pub fn is_held(&self) -> bool {
-        is_open(self.near)
+        which(self.near) == self.mark
     }
 
     /// 核心不该关的那个，自己关。
@@ -342,6 +344,14 @@ fn socks(mut conn: TcpStream, asked: &Mutex<Vec<String>>) -> io::Result<()> {
     conn.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])?;
     copy(conn);
     Ok(())
+}
+
+/// 这个号码现在是哪一个套接字，没开着就是空的。
+fn which(fd: RawFd) -> Option<u64> {
+    // SAFETY: 全是数字，清零就是一份好的。
+    let mut now: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: `now` 可写，描述符不对时报错。
+    (unsafe { libc::fstat(fd, &raw mut now) } == 0).then_some(now.st_ino)
 }
 
 pub fn is_open(fd: RawFd) -> bool {

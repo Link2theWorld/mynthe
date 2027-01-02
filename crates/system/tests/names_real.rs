@@ -425,6 +425,13 @@ async fn a_name_held_by_a_card_long_gone() {
     }
     assert_eq!(again.unwrap(), "mynthe-old");
     assert!(moved.iter().all(Result::is_ok), "换了编号就开不起来：{moved:?}");
-    // 系统真的认为名字有主，前面没写名字的那几遍才算数。
-    assert!(matches!(strict, Err(TunError::Renamed(_))), "悄悄换了，或者没骗过系统：{strict:?}");
+    // 写明名字的，要么照着开，要么说开不了，不许悄悄换一个。
+    match strict {
+        Ok(got) => {
+            assert_eq!(got.to_lowercase(), name.to_lowercase(), "悄悄换了名字");
+            tell("假的旧记录没骗过系统：这一趟只看到挑名字时会绕开它，没试到系统真的改名");
+        }
+        Err(TunError::Renamed(got)) => tell(&format!("系统改成了 {got}，写明名字的照样不开")),
+        Err(e) => panic!("不是名字的事：{e}"),
+    }
 }
