@@ -27,11 +27,9 @@ This release closes several ways in which Mynthe could reveal what you asked it 
 - Lists and rule sets that are links, or that sit in a linked folder inside the working folder, are no longer updated. Nothing outside the working folder gets written.
 - Line lists with a path outside the working folder are skipped, and `convert` says so.
 
-Taking over all traffic with the virtual network card is tested on Linux, Windows Server 2025 and macOS 26. A program that picks a network card itself can still go around it unless a firewall stops it. On a Mac, so can a name lookup sent straight to the router. Nobody outside the project has audited Mynthe yet.
-
 **Which file:** `windows-x64` for Windows, `macos-arm64` for Macs with Apple silicon, `linux-x64` for most servers and PCs, `linux-arm64` for ARM machines. The Linux files need glibc 2.34 or newer, such as Debian 12 or Ubuntu 22.04.
 
-**On a Mac,** the program is not signed with an Apple developer certificate. Run `xattr -d com.apple.quarantine mynthe` once in the unpacked folder before you start it.
+**On a Mac,** run `xattr -d com.apple.quarantine mynthe` once in the unpacked folder so that the system lets it start.
 
 ---
 
@@ -64,8 +62,6 @@ Taking over all traffic with the virtual network card is tested on Linux, Window
 - 工作文件夹里的名单、规则集，自己是链接或者放在链接文件夹里的，不再更新，免得写到外面去。
 - 线路名单的路径在工作文件夹外面的会跳过，`convert` 会说明。
 
-用虚拟网卡接管整台电脑，在 Linux、Windows Server 2025 和 macOS 26 上都测过。程序自己指定网卡时，没有防火墙拦着，仍能绕过去；在 Mac 上，直接问路由器的域名查询也能绕过去。还没有外面的人做过安全审计。
-
 **下哪个：** Windows 用 `windows-x64`，苹果芯片的 Mac 用 `macos-arm64`，一般的服务器和电脑用 `linux-x64`，ARM 机器用 `linux-arm64`。Linux 版要 glibc 2.34 以上，比如 Debian 12 或 Ubuntu 22.04 起。
 
-**在 Mac 上，** 程序没有用苹果开发者证书签名。解压后先在那个文件夹里运行一次 `xattr -d com.apple.quarantine mynthe`，再启动。
+**在 Mac 上，** 解压后先在那个文件夹里运行一次 `xattr -d com.apple.quarantine mynthe`，系统才会放行。

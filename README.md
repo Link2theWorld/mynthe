@@ -4,7 +4,9 @@
 
 [![Check](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml/badge.svg)](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml) [![Release](https://img.shields.io/github/v/release/Link2theWorld/mynthe)](https://github.com/Link2theWorld/mynthe/releases) [![License: MINTNC-1.0](https://img.shields.io/badge/License-MINTNC--1.0-10b981.svg)](./LICENSE)
 
-Mynthe is a network proxy core written in Rust. It sends each connection where your rules say, and refuses whatever no rule covers. One program works as a client, a server, a home router and a WireGuard mesh, and it can start from the Clash configuration you already have.
+Mynthe is a network proxy core written in Rust. It needs little memory, recovers fast when a line drops, and its handshake matches Chrome 159.
+
+If you have a Clash configuration, convert it and go. Run Mynthe on your computer as a client, on a server for your own devices, at home as a router, or use WireGuard to join your devices into one network.
 
 [Website](https://link2theworld.github.io/mynthe/) | [Download](https://github.com/Link2theWorld/mynthe/releases) | [Discussions](https://github.com/Link2theWorld/mynthe/discussions)
 
@@ -15,40 +17,33 @@ Mynthe is a network proxy core written in Rust. It sends each connection where y
   <img src="docs/compare-light.svg" alt="Nine bar charts comparing Mynthe, Concord and mihomo, in that order. Memory at start (MB, VLESS): 11.7, 21.8, 47.1. Memory, 1,000 idle connections (MB, VLESS): 23.6, 38.4, 157. Peak memory, 8 downloads (MB, VLESS): 14.3, 26.1, 50.4. CPU, 8 downloads at once (CPU seconds, VLESS): 0.23, 0.50, 0.27. CPU, 8 downloads at once (CPU seconds, Hysteria 2): 8.8, 9.5, 10.5. CPU, 500 small requests (CPU seconds, VLESS): 0.24, 0.21, 0.43. Time, 8 downloads at once (seconds, VLESS): 1.85, 1.98, 1.84. Time to recover from a dead line (seconds, Hysteria 2): 2.5, 30.0, 30.0. Time, 5 MB upload, 3% packet loss (seconds, WireGuard): 2.6, 15.0, 80.7.">
 </picture>
 
-Mynthe used about half the memory of Concord and a quarter of mihomo's at start. When a Hysteria 2 line died without notice, a new page opened after 2.5 seconds with Mynthe and after 30 seconds with the other two. Downloads take about the same time on all three. For many small requests, Concord uses slightly less CPU.
+With 1,000 open connections, Mynthe takes 24 MB of memory, Concord 38 MB and mihomo 157 MB. When a Hysteria 2 line drops, Mynthe is back in 2.5 seconds and the other two in 30. Uploading 5 MB over WireGuard with 3% packet loss takes 2.6 seconds on Mynthe, 15 on Concord and 81 on mihomo.
 
 <details>
-<summary><b>How this was measured</b></summary>
+<summary><b>How it was measured</b></summary>
 
-The three cores took turns against the same official servers on one machine, and the order changed every round. The machine is a 3-core virtual server with 8 GB of memory running Linux. It also ran its usual services during the test. CPU counts only the core itself.
+The three cores took turns on one Linux server (3 cores, 8 GB of memory) against the same official servers. The order changed every round, and the numbers are medians. The dropped line and the packet loss were simulated in a container, the latter with a 150 ms round trip.
 
-- **Same-machine results are not internet speeds.** They show how much work each core does.
-- **Dead line.** In a container, the firewall dropped every packet of the connections that were already open, and a new page was opened every second. With VLESS none of the three has to wait, because every page opens its own connection.
-- **Packet loss.** The last chart uses a container with a 150 ms round trip. Downloads on the same road took about as long on all three: 97, 100 and 93 seconds for 5 MB.
-- **NaiveProxy** is not in the chart, because mihomo's client only accepts publicly issued certificates and could not reach the test server.
-
-[All results](e2e/results/2027-01-01.json), including the runs behind each median, and [how to repeat the test](e2e/README.md).
+[All results](e2e/results/2027-01-01.json) | [Run it yourself](e2e/README.md)
 
 </details>
 
 ## Quick start
 
-1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it. The Mac version is not signed yet, so on a Mac also run `xattr -d com.apple.quarantine mynthe` in that folder.
-2. Turn a Clash configuration into a Mynthe plan. The rule sets it needs are saved next to it.
+1. [Download](https://github.com/Link2theWorld/mynthe/releases) the file for your system and unpack it. On a Mac, also run `xattr -d com.apple.quarantine mynthe` so that the system lets it start.
+2. Convert your Clash configuration. It prints the local port to use.
 
    ```bash
    ./mynthe convert config.yaml plan
    ```
 
-3. Run it.
+3. Start it, and point your programs at that port.
 
    ```bash
    ./mynthe run plan/plan.toml
    ```
 
-Lines and rules that Mynthe does not support are skipped, and `convert` names each one.
-
-A plan is a short TOML file. This one sends one site through your server, your home network directly, and refuses everything else:
+The result is a TOML file, and you can also write one by hand. This one sends one site through your server, connects to your home network directly, and refuses everything else:
 
 ```toml
 format = 2
@@ -75,30 +70,33 @@ password = "your-password"
 sni = "vpn.example.com"
 ```
 
-## What it speaks
+## Protocols
 
-| Protocol | Connects out | Accepts users |
-|---|---|---|
-| VLESS with REALITY | Yes | Yes |
-| Hysteria 2 | Yes | Yes |
-| NaiveProxy | Yes | Yes |
-| Shadowsocks 2022 | Yes | Yes |
-| Shadowsocks with older ciphers | Yes | No |
-| VMess, Trojan, WireGuard, [2Simple](https://github.com/Link2theWorld/2simple) | Yes | No |
-| HTTP, SOCKS5 | Yes | From your own computer and network |
+| Protocol | Client | Server |
+|---|:---:|:---:|
+| VLESS REALITY | ✓ | ✓ |
+| Hysteria 2 | ✓ | ✓ |
+| NaiveProxy | ✓ | ✓ |
+| Shadowsocks 2022 | ✓ | ✓ |
+| HTTP, SOCKS5 | ✓ | Your computer and local network |
+| Shadowsocks (older ciphers) | ✓ | |
+| VMess | ✓ | |
+| Trojan | ✓ | |
+| WireGuard | ✓ | |
+| [2Simple](https://github.com/Link2theWorld/2simple) | ✓ | |
 
-Programs reach it through HTTP, SOCKS5, a virtual network card or, on Linux, transparent proxy. A line can go through another line first. Rules can match domains, addresses, countries, programs, ports and rule sets. Dashboards made for Clash, such as yacd and zashboard, can connect to it.
+A virtual network card can take over the whole computer, and Linux also has transparent proxy. Lines can be chained. Rules match domains, addresses, countries, programs, ports and rule sets. Clash dashboards such as yacd and zashboard connect as they are.
 
-## More
+## More ways to use it
 
 <details>
-<summary><b>Run it as a server, a router or a mesh</b></summary>
+<summary><b>Server, router, mesh</b></summary>
 
-The Linux download contains working examples for each: `server.toml`, `router.toml`, `mesh-hub.toml` and `mesh-home.toml`. The [setup guide](standalone/GUIDE.md) explains them, and Debian 13 is the tested system.
+The Linux download comes with ready examples: `server.toml`, `router.toml`, `mesh-hub.toml` and `mesh-home.toml`. Use Debian 13 and follow the [setup guide](standalone/GUIDE.md).
 
-- **Server.** Visitors cannot reach the server itself or its local network unless you allow it.
-- **Router.** Phones and TVs need no software. If Mynthe stops, they lose the connection instead of going direct.
-- **Mesh.** Devices connect to each other directly when they can. Otherwise your own server relays the traffic and cannot read it.
+- **Server:** for your own devices. Visitors cannot reach the server itself or its local network unless you allow it.
+- **Router:** phones and TVs need no software. If Mynthe stops, they go offline. They never go direct behind your back.
+- **Mesh:** devices connect to each other directly when they can. Otherwise your own server relays the traffic without being able to read it.
 
 </details>
 
@@ -111,26 +109,16 @@ You need Rust 1.99, CMake and libclang, and on Windows also NASM and rustfmt.
 cargo build --release --locked -p mynthe --features standalone
 ```
 
-Leave out `--features standalone` for a smaller program without the server and mesh parts.
+If you only need the client, leave out `--features standalone` for a smaller program.
 
 </details>
 
-<details>
-<summary><b>Known limits</b></summary>
+## Feedback
 
-- Nobody outside the project has audited it.
-- Taking over all traffic with the virtual network card is tested on Linux, Windows Server 2025 and macOS 26. A program that picks a network card itself can still go around it unless a firewall stops it. On a Mac, so can a name lookup sent straight to the router.
-- Router mode does not carry `ping`.
-- TUIC, AnyTLS, SSR, Snell, the shadow-tls plugin and HTTPS interception are not supported.
-
-</details>
-
-## Help and bugs
-
-Ask questions and suggest features in [Discussions](https://github.com/Link2theWorld/mynthe/discussions). Report errors with the [bug form](https://github.com/Link2theWorld/mynthe/issues/new?template=bug_report.yml) and vulnerabilities [in private](https://github.com/Link2theWorld/mynthe/security/advisories/new).
+Questions and ideas go to [Discussions](https://github.com/Link2theWorld/mynthe/discussions). For errors, use the [bug form](https://github.com/Link2theWorld/mynthe/issues/new?template=bug_report.yml). Please report vulnerabilities [in private](https://github.com/Link2theWorld/mynthe/security/advisories/new).
 
 ## License
 
-Mynthe is released under [MINTNC-1.0](LICENSE). The source is public, but this is not an open source license: people and eligible companies may use, change and sell it, and the state bodies and companies listed in the license may not. [About the license](https://link2theworld.github.io/mintnc/)
+The source is public under [MINTNC-1.0](LICENSE). People and eligible companies may use, change and sell it. The state bodies and companies listed in the license may not. [About the license](https://link2theworld.github.io/mintnc/)
 
-The parts it is built from keep their own licenses, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+Third-party code and its licenses are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

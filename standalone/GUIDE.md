@@ -146,6 +146,7 @@ On Windows, three environment variables set how the virtual network card appears
 
 - **It does not start.** Run `mynthe check`. If a port cannot be opened, another program is using it, or the port is below 1024 and Mynthe has no permission for it. The included service file grants that permission.
 - **It connects, but nothing opens.** The plan does not say where connections may go. On a server, write `[send] all = "direct"`.
+- **A program goes around the virtual network card.** It picks a network card itself. Add a firewall rule that lets only Mynthe out. On a Mac, the same rule also stops name lookups sent straight to the router.
 - **Only Hysteria 2 fails.** The firewall is probably blocking UDP.
 - **REALITY fails.** The clocks on both sides must agree within a minute, and `names`, `ids` and the public key must match the client.
 - **Mesh devices stopped connecting directly after a clock change.** If a clock was set back, they use the meeting point until it catches up.
