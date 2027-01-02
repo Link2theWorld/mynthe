@@ -1,4 +1,4 @@
-//! Shadowsocks 2022 服务端 TCP 数据流：把请求头之后的加解密块接到 `pool::Duplex`。
+//! Shadowsocks 服务端 TCP 数据流：把请求头之后的加解密块接到 `pool::Duplex`。
 //!
 //! 管：先交出请求头自带的首批明文，再用 `pool::Held` 批量解后续上传块；
 //! 下载方向把回应头（含请求盐）和首批数据合在一起发出，后续一次加密多块、少复制，
@@ -7,11 +7,12 @@
 
 use std::io;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
-use line::parts::ss::crypto::{Aead, KeyBuf, Method, Nonce, TAG_LEN};
+use line::parts::ss::crypto::{Aead, KeyBuf, Method, Nonce, SaltFilter, TAG_LEN};
 use line::parts::ss::frame::{
-    LEN_CHUNK_LEN, MAX_CHUNK_2022, TcpEncoder, open_chunk_body, open_chunk_len,
+    LEN_CHUNK_LEN, MAX_CHUNK_2022, MAX_CHUNK_LEGACY, TcpEncoder, open_chunk_body, open_chunk_len,
 };
 use pool::Held;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -24,12 +25,20 @@ use super::header::StreamInit;
 const BATCH_MIN_ROOM: usize = 16 * 1024 + LEN_CHUNK_LEN + TAG_LEN;
 
 enum OutState {
-    /// 还没发过回应数据：记住用户密钥和请求盐，等第一批非空数据一起封进回应头。
-    Pending { user_key: KeyBuf, request_salt: [u8; 32] },
+    /// 还没发过回应数据：等第一批非空数据一起发。
+    Pending { user_key: KeyBuf, opening: Opening },
     /// 回应头已发出，直接复用客户端同一套 `TcpEncoder` 批量封块。
     Active(TcpEncoder),
     /// 已经出错或放弃。
     Closed,
+}
+
+/// 回应的开头怎么写。
+pub(crate) enum Opening {
+    /// 2022 版有回应头，里面要带上请求的盐。
+    New([u8; 32]),
+    /// 旧版只有盐。发过的都记下来，别人送回来时认得出。
+    Old(Arc<SaltFilter>),
 }
 
 pub(crate) struct SsServerStream {
@@ -58,6 +67,7 @@ impl SsServerStream {
         method: Method,
         user_key: KeyBuf,
         init: StreamInit,
+        opening: Opening,
         clock: Clock,
     ) -> Self {
         Self {
@@ -67,7 +77,7 @@ impl SsServerStream {
             dec: init.dec,
             dec_nonce: init.dec_nonce,
             dec_pending_len: None,
-            out_state: OutState::Pending { user_key, request_salt: init.request_salt },
+            out_state: OutState::Pending { user_key, opening },
             out: Held::default(),
             raw: init.leftover,
             initial: init.initial,
@@ -114,8 +124,9 @@ impl SsServerStream {
 
     fn decode_next(&mut self) -> Result<bool, &'static str> {
         if self.dec_pending_len.is_none() {
+            let most = most_in_a_chunk(self.method);
             let Some(len) =
-                open_chunk_len(&mut self.dec, &mut self.dec_nonce, MAX_CHUNK_2022, &mut self.raw)?
+                open_chunk_len(&mut self.dec, &mut self.dec_nonce, most, &mut self.raw)?
             else {
                 return Ok(false);
             };
@@ -144,10 +155,14 @@ impl SsServerStream {
     }
 
     fn start_response(&mut self, data: &[u8]) -> io::Result<usize> {
-        let OutState::Pending { user_key, request_salt } =
+        let OutState::Pending { user_key, opening } =
             std::mem::replace(&mut self.out_state, OutState::Closed)
         else {
             return Err(self.fail("回应状态不对"));
+        };
+        let request_salt = match opening {
+            Opening::New(salt) => salt,
+            Opening::Old(used) => return self.start_old_response(&user_key, &used, data),
         };
         let salt_len = self.method.salt_len();
         let req_salt = request_salt.get(..salt_len).unwrap_or(&[]);
@@ -182,6 +197,28 @@ impl SsServerStream {
         self.out_state = OutState::Active(enc);
         Ok(total_used)
     }
+
+    fn start_old_response(
+        &mut self,
+        key: &KeyBuf,
+        used: &SaltFilter,
+        data: &[u8],
+    ) -> io::Result<usize> {
+        let mut salt = [0; 32];
+        let salt = salt.get_mut(..self.method.salt_len()).unwrap_or_default();
+        hello::random(salt).map_err(|_| self.fail("随机数失败"))?;
+        used.check_and_insert(salt);
+        let start =
+            TcpEncoder::start_legacy_response(self.method, key, salt, data, self.out.room());
+        let (enc, written, taken) = start.map_err(|e| self.fail(e))?;
+        self.out.fill(written);
+        self.out_state = OutState::Active(enc);
+        Ok(taken)
+    }
+}
+
+fn most_in_a_chunk(method: Method) -> usize {
+    if method.is_2022() { MAX_CHUNK_2022 } else { MAX_CHUNK_LEGACY }
 }
 
 impl AsyncRead for SsServerStream {
@@ -254,7 +291,7 @@ impl AsyncWrite for SsServerStream {
             ready!(me.poll_flush_out(cx))?;
             me.start_response(data)?
         } else {
-            let need = data.len().min(MAX_CHUNK_2022) + LEN_CHUNK_LEN + TAG_LEN;
+            let need = data.len().min(most_in_a_chunk(me.method)) + LEN_CHUNK_LEN + TAG_LEN;
             if !me.out.is_empty()
                 && pool::LARGE.saturating_sub(me.out.len()) < need.min(BATCH_MIN_ROOM)
             {

@@ -1,30 +1,32 @@
-//! Shadowsocks 2022 服务端（SIP022 / SIP023）：同端口收 TCP 和 UDP。
+//! Shadowsocks 服务端：2022 版（SIP022 / SIP023）和旧版三种 AEAD，同端口收 TCP 和 UDP。
 //!
 //! 管：配置与密钥校验、单用户/多用户（SIP023 身份头）索引、60 秒防重放盐表、
 //! 登录前门卫与访客名额控制，以及把连接和 UDP 会话交进 `inbox`。
-//! 不管：目标能不能连、怎么往外拨号（那些在 `run`），也不收 2022 以前的旧加密。
+//! 不管：目标能不能连、怎么往外拨号（那些在 `run`），也不收没有防篡改的老流式加密。
 
 mod header;
+mod old;
 mod packet;
 mod stream;
 #[cfg(test)]
 mod tests;
 mod udp;
-#[cfg(test)]
-mod units;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use line::parts::ss::crypto::{BLOCK_LEN, KeyBuf, Method, decode_base64, key_hash, wipe};
+use line::parts::ss::crypto::{
+    BLOCK_LEN, KeyBuf, Method, SaltFilter, decode_base64, evp_bytes_to_key, key_hash, wipe,
+};
 use model::{Secret, User};
 use pool::{BoxFuture, Duplex, Stream};
 use serde::Deserialize;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::Instant;
 
+use self::stream::{Opening, SsServerStream};
 use crate::gate::Gate;
 use crate::{Answer, Arrival, Door, Guests, Inbox, Kind, Needs, Parts, ServeError};
 
@@ -36,7 +38,11 @@ pub(crate) const MAX_SALTS: usize = 131_072;
 pub const KIND: Kind = Kind {
     name: "ss",
     build,
-    fuzz: &[("ss-serve-tcp", header::fuzz), ("ss-serve-udp", packet::fuzz)],
+    fuzz: &[
+        ("ss-serve-tcp", header::fuzz),
+        ("ss-serve-udp", packet::fuzz),
+        ("ss-serve-old", old::fuzz),
+    ],
 };
 
 #[derive(Deserialize)]
@@ -64,7 +70,7 @@ impl Auth {
         server_key: Option<&str>,
         users: &[User],
     ) -> Result<Self, ServeError> {
-        if !method.is_2022() {
+        if method.is_plain() {
             return Err(ServeError::Field("method"));
         }
         let server_key = match server_key {
@@ -75,8 +81,9 @@ impl Auth {
                 }
                 Some(decode_key(method, raw).ok_or(ServeError::Field("key"))?)
             }
+            // 旧版没有身份头，几个人也不用总密钥，来了挨个试。
             None => {
-                if users.len() != 1 {
+                if method.is_2022() && users.len() != 1 {
                     return Err(ServeError::Field("key"));
                 }
                 None
@@ -86,8 +93,7 @@ impl Auth {
         let mut by_hash =
             HashMap::with_capacity(if server_key.is_some() { users.len() } else { 0 });
         for (idx, user) in users.iter().enumerate() {
-            let key =
-                decode_key(method, user.password.reveal()).ok_or(ServeError::Field("users"))?;
+            let key = user_key(method, user.password.reveal()).ok_or(ServeError::Field("users"))?;
             let hash = key_hash(key.as_slice());
             if by_hash.insert(hash, idx).is_some() {
                 return Err(ServeError::Field("users"));
@@ -99,6 +105,15 @@ impl Auth {
         }
         Ok(Self { method, server_key, users: parsed.into_boxed_slice(), by_hash })
     }
+}
+
+/// 2022 版的密码就是密钥本身；旧版的是随便一句话，算出密钥来。
+fn user_key(method: Method, password: &str) -> Option<KeyBuf> {
+    if method.is_2022() {
+        return decode_key(method, password);
+    }
+    let some = !password.is_empty();
+    some.then(|| evp_bytes_to_key(password.as_bytes(), method.key_len()).ok()).flatten()
 }
 
 fn decode_key(method: Method, raw: &str) -> Option<KeyBuf> {
@@ -211,6 +226,8 @@ pub(crate) struct SsDoor {
     pub(crate) guests: Arc<Guests>,
     pub(crate) gate: Gate,
     pub(crate) salts: Arc<SaltTable>,
+    /// 旧版用过的盐。没有时间戳可看，所以记最近的十来万个。
+    pub(crate) used: Arc<SaltFilter>,
     pub(crate) clock: Clock,
     pub(crate) udp_limits: udp::Limits,
 }
@@ -235,6 +252,7 @@ pub(crate) fn build_with(
         guests: Arc::new(guests),
         gate: Gate::new(),
         salts: Arc::new(SaltTable::new(max_salts)),
+        used: Arc::default(),
         clock,
         udp_limits,
     }))
@@ -247,9 +265,14 @@ impl Door for SsDoor {
             let Some(permit) = self.gate.admit(from.ip()) else {
                 return;
             };
-            let outcome = permit
-                .listen(header::read_handshake(&mut conn, &self.auth, &self.salts, &self.clock))
-                .await;
+            let talk = async {
+                if self.auth.method.is_2022() {
+                    header::read_handshake(&mut conn, &self.auth, &self.salts, &self.clock).await
+                } else {
+                    old::read_handshake(&mut conn, &self.auth, &self.used).await
+                }
+            };
+            let outcome = permit.listen(talk).await;
             let Some((Some(ok), permit)) = outcome else {
                 return;
             };
@@ -260,13 +283,14 @@ impl Door for SsDoor {
             let Some(user_key) = self.auth.users.get(ok.user_idx).cloned() else {
                 return;
             };
-            let s = stream::SsServerStream::new(
-                conn,
-                self.auth.method,
-                user_key,
-                ok.init,
-                self.clock.clone(),
-            );
+            let opening = if self.auth.method.is_2022() {
+                Opening::New(ok.init.request_salt)
+            } else {
+                Opening::Old(self.used.clone())
+            };
+            let method = self.auth.method;
+            let clock = self.clock.clone();
+            let s = SsServerStream::new(conn, method, user_key, ok.init, opening, clock);
             let boxed: Stream = Box::new(s) as Box<dyn Duplex>;
             let arrival =
                 Arrival::Stream { seat, from, to: ok.dest, stream: boxed, answer: Answer::none() };
@@ -278,6 +302,7 @@ impl Door for SsDoor {
         Box::pin(udp::serve(
             self.auth.clone(),
             self.guests.clone(),
+            self.used.clone(),
             self.clock.clone(),
             self.udp_limits,
             socket,

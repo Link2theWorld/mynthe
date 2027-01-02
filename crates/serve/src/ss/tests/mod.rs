@@ -1,8 +1,11 @@
-//! Shadowsocks 2022 服务端端到端集成测试与性能/万级空闲内存量测。
+//! Shadowsocks 服务端端到端集成测试与性能/万级空闲内存量测。
 //!
-//! 覆盖：我们自己的 `line::ss` 客户端与官方 `xray` 的 `shadowsocks` 出口
-//! （2022 三种算法，单用户与 SIP023 多用户）：TCP、半关闭、10 MB 大文件、100 条并发、
-//! UDP 多目标往返与大包；以及吞吐对比官方 xray 服务端和 1 万条空闲连接内存量测。
+//! 覆盖：我们自己的客户端和官方 `xray` 的 `shadowsocks` 出口（2022 三种、旧版三种，一个人用和
+//! 几个人用）：TCP、半关闭、10 MB 大文件、100 条并发、UDP 多目标往返与大包；吞吐和万条空闲内存。
+
+mod old;
+mod rig;
+mod units;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -23,6 +26,25 @@ const K16_SRV: &str = "AAAAAAAAAAAAAAAAAAAAAA==";
 const K16_U1: &str = "AQEBAQEBAQEBAQEBAQEBAQ==";
 const K32_SRV: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const K32_U1: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+
+/// 加密方式、总密钥、访客的密钥。
+const CASES: [(&str, Option<&str>, &str); 8] = [
+    ("2022-blake3-aes-128-gcm", None, K16_U1),
+    ("2022-blake3-aes-256-gcm", None, K32_U1),
+    ("2022-blake3-chacha20-poly1305", None, K32_U1),
+    ("2022-blake3-aes-128-gcm", Some(K16_SRV), K16_U1),
+    ("2022-blake3-aes-256-gcm", Some(K32_SRV), K32_U1),
+    ("aes-128-gcm", None, "a password"),
+    ("aes-256-gcm", None, "一句密码"),
+    ("chacha20-ietf-poly1305", None, "a password"),
+];
+
+/// 能写几个访客的，前面再放一个别人。
+fn users<'a>(method: &str, server: Option<&str>, key: &'a str) -> Vec<(&'a str, &'a str)> {
+    let many = server.is_some() || !method.starts_with("2022");
+    let other = if method.ends_with("256-gcm") { K32_SRV } else { K16_SRV };
+    if many { vec![("别人", other), ("u1", key)] } else { vec![("u1", key)] }
+}
 
 struct SsRelay {
     port: u16,
@@ -186,20 +208,13 @@ async fn exercise_our_client(
 
 /// 我们的客户端连我们的服务端：三种加密，带和不带 `key`（共 5 种组合）。
 #[tokio::test(flavor = "multi_thread")]
-async fn our_client_all_2022_ciphers_single_and_multi_user() {
+async fn our_client_works_with_every_cipher() {
     let target = tcp_target().await;
     let talker = start_talker().await;
     let (udp1, udp2) = (udp_target().await, udp_target().await);
 
-    let cases: [(&str, Option<&str>, &str); 5] = [
-        ("2022-blake3-aes-128-gcm", None, K16_U1),
-        ("2022-blake3-aes-256-gcm", None, K32_U1),
-        ("2022-blake3-chacha20-poly1305", None, K32_U1),
-        ("2022-blake3-aes-128-gcm", Some(K16_SRV), K16_U1),
-        ("2022-blake3-aes-256-gcm", Some(K32_SRV), K32_U1),
-    ];
-    for (method, sk, uk) in cases {
-        let door = build_ss_door(method, sk, vec![("u1", uk)], 256);
+    for (method, sk, uk) in CASES {
+        let door = build_ss_door(method, sk, users(method, sk, uk), 256);
         let relay = start_ss_relay(door).await;
         let pass = client_pass(sk, uk);
         let cfg = format!("method = \"{method}\"\npassword = \"{pass}\"\n");
@@ -321,21 +336,14 @@ async fn exercise_xray_client(
     socks5_udp_check(label, socks_port, udp1.port, udp2.port).await;
 }
 
-/// 官方 `xray` 的 `shadowsocks` 出口连我们的服务端：三种加密、带和不带用户密钥（共 5 种）。
+/// 官方 `xray` 的 `shadowsocks` 出口连我们的服务端：每一种加密，一个人用和几个人用。
 #[tokio::test(flavor = "multi_thread")]
-async fn official_xray_client_all_2022_ciphers_single_and_multi_user() {
+async fn official_xray_client_works_with_every_cipher() {
     let target = tcp_target().await;
     let (udp1, udp2) = (udp_target().await, udp_target().await);
 
-    let cases: [(&str, Option<&str>, &str); 5] = [
-        ("2022-blake3-aes-128-gcm", None, K16_U1),
-        ("2022-blake3-aes-256-gcm", None, K32_U1),
-        ("2022-blake3-chacha20-poly1305", None, K32_U1),
-        ("2022-blake3-aes-128-gcm", Some(K16_SRV), K16_U1),
-        ("2022-blake3-aes-256-gcm", Some(K32_SRV), K32_U1),
-    ];
-    for (method, sk, uk) in cases {
-        let door = build_ss_door(method, sk, vec![("u1", uk)], 256);
+    for (method, sk, uk) in CASES {
+        let door = build_ss_door(method, sk, users(method, sk, uk), 256);
         let relay = start_ss_relay(door).await;
         let pass = client_pass(sk, uk);
         let socks_port = free_port();

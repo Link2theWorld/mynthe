@@ -368,6 +368,12 @@ pub fn legacy_subkey(master: &[u8], salt: &[u8], key_len: usize) -> Result<KeyBu
     KeyBuf::from_slice(okm.0.get(..key_len).unwrap_or(&[])).ok_or("密钥长度不对")
 }
 
+/// 建旧版的加密器，TCP 和 UDP 都是每条（每包）一把由盐推出来的密钥。
+pub fn legacy_aead(method: Method, key: &KeyBuf, salt: &[u8]) -> Result<Aead, &'static str> {
+    let alg = method.tcp_algorithm().filter(|_| !method.is_2022()).ok_or("不是旧版加密")?;
+    Aead::new(alg, legacy_subkey(key.as_slice(), salt, method.key_len())?.as_slice())
+}
+
 /// 计算 2022 版密钥的 BLAKE3 摘要前 16 字节，用于 SIP023 身份头匹配。
 pub fn key_hash(key: &[u8]) -> [u8; BLOCK_LEN] {
     let digest = blake3::hash(key);

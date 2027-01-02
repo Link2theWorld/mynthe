@@ -1,6 +1,6 @@
-//! Shadowsocks 2022 服务端 UDP 会话表与 `Datagrams` 通道（SIP022 / SIP023）。
+//! Shadowsocks 服务端 UDP 会话表与 `Datagrams` 通道。
 //!
-//! 管：按 `(访客编号, 客户端会话编号)` 维护会话、2048 包滑动窗口防重放（复用客户端实现）、
+//! 管：按 `(访客编号, 会话)` 维护会话（2022 版看客户端给的会话编号，旧版看来源地址）、2048 包滑动窗口防重放（复用客户端实现）、
 //! 认证并入窗后跟随来源地址迁移、5 分钟空闲回收、总会话数与单访客会话数上限、
 //! 以及 `Door::udp` 被丢掉时立刻全停。
 //! 不管：UDP 报文编解码细节（在 `packet`）和目标外网转发（在 `run`）。
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use line::parts::ss::crypto::{Aead, TAG_LEN, udp_aead_2022};
+use line::parts::ss::crypto::{Aead, KeyBuf, Method, SaltFilter, TAG_LEN, udp_aead_2022};
 use line::parts::ss::packet::ReplayWindow;
 use line::{BoxFuture, Datagrams, LineError};
 use model::Dest;
@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use super::packet::{
     RecvCiphers, ServerUdpSend, open_aes_head, open_xchacha_packet, parse_client_body,
 };
-use super::{Auth, Clock, SALT_TTL};
+use super::{Auth, Clock, SALT_TTL, old};
 use crate::{Arrival, Guests, Inbox};
 
 /// 会话空闲超时：5 分钟（任务书第 4 条）。
@@ -56,7 +56,13 @@ impl Default for Limits {
     }
 }
 
-type SessionKey = (usize, [u8; 8]);
+type SessionKey = (usize, Sid);
+/// 2022 版是客户端给的会话编号，旧版是它的来源地址。
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Sid {
+    New([u8; 8]),
+    Old(SocketAddr),
+}
 type Arrived = (Dest, Bytes);
 
 struct State {
@@ -187,6 +193,36 @@ impl Drop for DropGuard {
     }
 }
 
+/// 收到的包怎么解。
+enum Opener {
+    New(Box<RecvCiphers>),
+    Old(Arc<SaltFilter>),
+}
+
+/// 回去的包怎么封。
+enum Sealer {
+    New(ServerUdpSend),
+    Old(KeyBuf, Arc<SaltFilter>),
+}
+
+impl Sealer {
+    fn new(shared: Shared<'_>, (user, sid): SessionKey) -> Option<Self> {
+        let (method, key) = (shared.auth.method, shared.auth.users.get(user)?);
+        Some(match sid {
+            Sid::New(sid) => Self::New(ServerUdpSend::new(method, key, sid).ok()?),
+            Sid::Old(_) => Self::Old(key.clone(), shared.used.clone()),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shared<'a> {
+    auth: &'a Auth,
+    used: &'a Arc<SaltFilter>,
+    guests: &'a Guests,
+    clock: &'a Clock,
+}
+
 struct NewSession {
     key: SessionKey,
     packet_id: u64,
@@ -199,12 +235,18 @@ struct NewSession {
 pub(crate) async fn serve(
     auth: Arc<Auth>,
     guests: Arc<Guests>,
+    used: Arc<SaltFilter>,
     clock: Clock,
     limits: Limits,
     socket: UdpSocket,
     inbox: Inbox,
 ) {
-    let Ok(mut ciphers) = RecvCiphers::new(&auth) else { return };
+    let ciphers = auth.method.is_2022().then(|| RecvCiphers::new(&auth)).transpose();
+    let Ok(ciphers) = ciphers else { return };
+    let mut opener = match ciphers {
+        Some(ciphers) => Opener::New(Box::new(ciphers)),
+        None => Opener::Old(used.clone()),
+    };
     let socket = Arc::new(socket);
     let state = Arc::new(State::new(auth.users.len(), limits));
     let _guard = DropGuard(state.clone());
@@ -220,9 +262,10 @@ pub(crate) async fn serve(
                 if res.is_err() {
                     break;
                 }
-                match recv_one(&socket, &auth, &state, &mut ciphers, &clock) {
+                match recv_one(&socket, &auth, &state, &mut opener, &clock) {
                     Ok(Some(new_sess)) => {
-                        if !open_session(&auth, &guests, &clock, &socket, &state, &inbox, new_sess).await {
+                        let shared = Shared { auth: &auth, used: &used, guests: &guests, clock: &clock };
+                        if !open_session(shared, &socket, &state, &inbox, new_sess).await {
                             break;
                         }
                     }
@@ -238,7 +281,7 @@ fn recv_one(
     socket: &UdpSocket,
     auth: &Auth,
     state: &State,
-    ciphers: &mut RecvCiphers,
+    opener: &mut Opener,
     clock: &Clock,
 ) -> Result<Option<NewSession>, ()> {
     let mut buf = Buf::large();
@@ -254,6 +297,10 @@ fn recv_one(
     };
     let Some(pkt) = buf.get_mut(..n) else { return Ok(None) };
     let now = clock.unix_secs();
+    let ciphers = match opener {
+        Opener::New(ciphers) => ciphers,
+        Opener::Old(used) => return Ok(dispatch_old(pkt, from, auth, used, state)),
+    };
     if let Some(aead) = ciphers.xchacha.as_mut() {
         Ok(dispatch_xchacha(pkt, from, now, state, aead))
     } else if let Some(ecb) = ciphers.sep_ecb.as_mut() {
@@ -272,7 +319,7 @@ fn dispatch_xchacha(
 ) -> Option<NewSession> {
     let (sid, packet_id, dest, range) = open_xchacha_packet(pkt, now, aead)?;
     let payload = Bytes::copy_from_slice(pkt.get(range)?);
-    let key = (0, sid);
+    let key = (0, Sid::New(sid));
     let now_ms = state.now_ms();
     let mut table = state.lock();
     if let Some(entry) = table.sessions.get_mut(&key) {
@@ -302,7 +349,7 @@ fn dispatch_aes(
     let body_len = rest.len().checked_sub(TAG_LEN)?;
     let (body, tag_s) = rest.split_at_mut_checked(body_len)?;
     let tag = tag_s.first_chunk::<TAG_LEN>().copied()?;
-    let key = (head.user_idx, head.sid);
+    let key = (head.user_idx, Sid::New(head.sid));
     let now_ms = state.now_ms();
 
     {
@@ -334,6 +381,27 @@ fn dispatch_aes(
     Some(NewSession { key, packet_id: head.packet_id, from, dest, payload, recv_aead: Some(aead) })
 }
 
+/// 旧版的包没有编号，重复的靠盐认；会话就是来源地址。
+fn dispatch_old(
+    pkt: &mut [u8],
+    from: SocketAddr,
+    auth: &Auth,
+    used: &SaltFilter,
+    state: &State,
+) -> Option<NewSession> {
+    let sid = Sid::Old(from);
+    let known = |user| state.lock().sessions.contains_key(&(user, sid));
+    let got = old::open_packet(auth, used, known, pkt)?;
+    let payload = Bytes::copy_from_slice(pkt.get(got.payload)?);
+    let (key, now_ms) = ((got.user, sid), state.now_ms());
+    if let Some(entry) = state.lock().sessions.get_mut(&key) {
+        update_peer(entry, from, now_ms);
+        let _ = entry.to.try_send((got.dest, payload));
+        return None;
+    }
+    Some(NewSession { key, packet_id: 0, from, dest: got.dest, payload, recv_aead: None })
+}
+
 fn update_peer(entry: &SessionEntry, from: SocketAddr, now_ms: u64) {
     let mut peer = entry.peer.lock().unwrap_or_else(PoisonError::into_inner);
     *peer = from;
@@ -342,15 +410,13 @@ fn update_peer(entry: &SessionEntry, from: SocketAddr, now_ms: u64) {
 
 /// 开一个新的 UDP 会话并交给 `inbox`。返回 `false` 仅表示 `inbox` 已关闭。
 async fn open_session(
-    auth: &Auth,
-    guests: &Guests,
-    clock: &Clock,
+    shared: Shared<'_>,
     socket: &Arc<UdpSocket>,
     state: &Arc<State>,
     inbox: &Inbox,
     new: NewSession,
 ) -> bool {
-    let (user_idx, client_sid) = new.key;
+    let (user_idx, _) = new.key;
     let at_limit = {
         let t = state.lock();
         t.sessions.len() >= state.limits.max_total
@@ -359,9 +425,8 @@ async fn open_session(
     if at_limit {
         state.sweep();
     }
-    let Some(user_key) = auth.users.get(user_idx) else { return true };
-    let Ok(send) = ServerUdpSend::new(auth.method, user_key, client_sid) else { return true };
-    let Some(seat) = guests.seat(user_idx) else { return true };
+    let Some(send) = Sealer::new(shared, new.key) else { return true };
+    let Some(seat) = shared.guests.seat(user_idx) else { return true };
 
     let (to, rx) = mpsc::channel(SESSION_QUEUE);
     let peer = Arc::new(StdMutex::new(new.from));
@@ -409,7 +474,8 @@ async fn open_session(
         id,
         socket: socket.clone(),
         state: state.clone(),
-        clock: clock.clone(),
+        clock: shared.clock.clone(),
+        method: shared.auth.method,
         peer,
         last_active_ms,
         alive,
@@ -429,10 +495,11 @@ struct SsServerDatagrams {
     socket: Arc<UdpSocket>,
     state: Arc<State>,
     clock: Clock,
+    method: Method,
     peer: Arc<StdMutex<SocketAddr>>,
     last_active_ms: Arc<AtomicU64>,
     alive: Arc<AtomicBool>,
-    send: AsyncMutex<ServerUdpSend>,
+    send: AsyncMutex<Sealer>,
     arrived: AsyncMutex<mpsc::Receiver<Arrived>>,
 }
 
@@ -455,9 +522,13 @@ impl Datagrams for SsServerDatagrams {
                 self.socket.writable().await.map_err(|_| LineError::Closed)?;
                 let peer = *self.peer.lock().unwrap_or_else(PoisonError::into_inner);
                 let mut buf = Buf::large();
-                let Ok(len) = sender.encode(from, &data, now, &mut buf) else {
-                    return Ok(());
+                let sealed = match &mut *sender {
+                    Sealer::New(send) => send.encode(from, &data, now, &mut buf),
+                    Sealer::Old(key, used) => {
+                        old::seal_packet(self.method, key, used, from, &data, &mut buf)
+                    }
                 };
+                let Ok(len) = sealed else { return Ok(()) };
                 match self.socket.try_send_to(buf.get(..len).unwrap_or(&[]), peer) {
                     Ok(_) => return Ok(()),
                     Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,

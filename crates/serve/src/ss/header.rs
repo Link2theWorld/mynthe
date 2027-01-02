@@ -227,7 +227,7 @@ async fn finish_var(
 }
 
 /// 静默吃掉对方后续字节直到对方关写端（EOF），确保关闭时不因接收缓冲残留触发 RST（SIP022 3.1）。
-async fn drain(conn: &mut TcpStream, mut drained: usize) {
+pub(crate) async fn drain(conn: &mut TcpStream, mut drained: usize) {
     while drained < MAX_DRAIN {
         if conn.readable().await.is_err() {
             return;

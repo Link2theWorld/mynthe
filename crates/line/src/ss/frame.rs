@@ -11,9 +11,10 @@ use model::Dest;
 use pool::Held;
 
 use super::addr::{addr_len, read_addr, write_addr_into};
+pub use super::chunk::{DecodedChunk, open_chunk_body, open_chunk_len, open_tail};
 use super::crypto::{
     Aead, AesEcb, BLOCK_LEN, CTX_IDENTITY_SUBKEY, KeyBuf, Keys, Method, Nonce, SaltFilter, TAG_LEN,
-    blake3_subkey, tcp_aead_2022,
+    blake3_subkey, legacy_aead, tcp_aead_2022,
 };
 
 /// 2022 版 TCP 请求头类型（SIP022 "TCP" 一节）。
@@ -194,6 +195,22 @@ impl TcpEncoder {
         Ok((Self { method, aead: Some(aead), nonce }, total, take))
     }
 
+    /// 旧版的回应没有头，开头就是盐。返回 `(编码器, 写了多少密文字节, 用了多少明文字节)`。
+    pub fn start_legacy_response(
+        method: Method,
+        key: &KeyBuf,
+        salt: &[u8],
+        initial: &[u8],
+        out: &mut [u8],
+    ) -> Result<(Self, usize, usize), &'static str> {
+        let (salt_slot, rest) = out.split_at_mut_checked(salt.len()).ok_or("发送缓冲不够")?;
+        salt_slot.copy_from_slice(salt);
+        let aead = Some(legacy_aead(method, key, salt)?);
+        let mut encoder = Self { method, aead, nonce: Nonce::default() };
+        let (written, used) = encoder.encode_chunks(initial, rest)?;
+        Ok((encoder, salt.len() + written, used))
+    }
+
     /// 把 `plain` 尽可能多地封成块写进 `out`，一次可处理多块。返回 `(写入密文, 消耗明文)`。
     pub fn encode_chunks(
         &mut self,
@@ -352,12 +369,6 @@ fn seal_2022_var(
     }
     data_slot.copy_from_slice(initial);
     seal_tail(aead, nonce, slot)
-}
-
-/// 解出的一个明文块：内容在 `raw.data()[..plain]`，用完要连同后面的 `tail`（认证标签）一起跳过。
-pub struct DecodedChunk {
-    pub plain: usize,
-    pub tail: usize,
 }
 
 enum DecodeState {
@@ -526,49 +537,6 @@ impl TcpDecoder {
         }
         Ok(chunk)
     }
-}
-
-/// 就地解密 `slot`（末尾 16 字节是认证标签），返回明文切片。
-pub fn open_tail<'a>(
-    aead: &mut Aead,
-    nonce: &mut Nonce,
-    slot: &'a mut [u8],
-) -> Result<&'a mut [u8], &'static str> {
-    let body_len = slot.len().checked_sub(TAG_LEN).ok_or("密文不完整")?;
-    let (body, tag_slice) = slot.split_at_mut_checked(body_len).ok_or("密文不完整")?;
-    let tag = tag_slice.first_chunk::<TAG_LEN>().copied().ok_or("密文不完整")?;
-    let n = nonce.take()?;
-    aead.open_in_place(&n, body, &tag)?;
-    Ok(body)
-}
-
-/// 就地解出一个数据块的 2 字节长度头并消费 `LEN_CHUNK_LEN`；字节不够返回 `Ok(None)`。
-pub fn open_chunk_len(
-    aead: &mut Aead,
-    nonce: &mut Nonce,
-    max_len: usize,
-    raw: &mut Held,
-) -> Result<Option<usize>, &'static str> {
-    let Some(chunk) = raw.data_mut().get_mut(..LEN_CHUNK_LEN) else { return Ok(None) };
-    let body = open_tail(aead, nonce, chunk)?;
-    let len = usize::from(u16::from_be_bytes(body.first_chunk::<2>().copied().ok_or("长度不对")?));
-    if len == 0 || len > max_len {
-        return Err("数据块长度越界");
-    }
-    raw.eat(LEN_CHUNK_LEN);
-    Ok(Some(len))
-}
-
-/// 就地解出 `len` 字节数据块密文；字节不够返回 `Ok(None)`。
-pub fn open_chunk_body(
-    aead: &mut Aead,
-    nonce: &mut Nonce,
-    len: usize,
-    raw: &mut Held,
-) -> Result<Option<DecodedChunk>, &'static str> {
-    let Some(chunk) = raw.data_mut().get_mut(..len + TAG_LEN) else { return Ok(None) };
-    let _ = open_tail(aead, nonce, chunk)?;
-    Ok(Some(DecodedChunk { plain: len, tail: TAG_LEN }))
 }
 
 /// 乱数据测试入口：把任意字节分别喂给 SOCKS5 地址解析、旧版 AEAD 解码、2022 版解码。

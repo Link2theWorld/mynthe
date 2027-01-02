@@ -4,25 +4,23 @@
 //! SIP022 3.1 乱连时的断开外观逐一比对、单字节流、UDP 防重放/漫游/防劫持/5 分钟回收/上限、
 //! 访客名额满、Door future 丢弃即停、以及空闲零缓冲。
 
-use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
 use line::LineError;
 use line::parts::ss::crypto::{AesEcb, Keys, Method};
-use line::parts::ss::frame::TcpEncoder;
 use line::parts::ss::packet::{SEPARATE_HEADER_LEN, UdpSend};
-use model::{Dest, Host, Secret, ServeSpec, User};
+use model::{Dest, Host, Secret, User};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::{Auth, Clock, MAX_SALTS, SALT_TTL, SaltTable, SsDoor, build_with, udp};
-use crate::testing::local_dial;
-use crate::{Arrival, Door, Needs, Parts, ServeError};
+use super::super::{Auth, Clock, MAX_SALTS, SALT_TTL, SaltTable, SsDoor, build_with, udp};
+use super::rig::{ProbeOutcome, encode_req, make_parts, run_probe};
+use crate::{Arrival, Door, Needs, ServeError};
 
 const K16_SRV: &str = "AAAAAAAAAAAAAAAAAAAAAA==";
 const K16_U1: &str = "AQEBAQEBAQEBAQEBAQEBAQ==";
@@ -30,39 +28,6 @@ const K16_U2: &str = "AgICAgICAgICAgICAgICAg==";
 const K16_BAD: &str = "AwMDAwMDAwMDAwMDAwMDAw==";
 const K32_SRV: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const K32_U1: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
-
-fn make_parts(users: Vec<(&str, &str)>, connections: usize, settings: &str) -> Parts {
-    let spec = ServeSpec {
-        name: "ss-unit".into(),
-        kind: "ss".into(),
-        address: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-        users: users
-            .into_iter()
-            .map(|(n, p)| User { name: n.into(), password: Secret::new(p.into()) })
-            .collect(),
-        connections,
-        allow_private: true,
-        settings: toml::from_str(settings).unwrap(),
-    };
-    Parts { spec, dial: local_dial() }
-}
-
-fn encode_req(method: Method, pass: &str, salt: u8, dest: &Dest, body: &[u8], ts: u64) -> Vec<u8> {
-    let keys = Keys::parse(method, pass).unwrap();
-    let salt_bytes = [salt; 32];
-    let mut out = vec![0u8; 4096];
-    let (_, w, _) = TcpEncoder::start_request(
-        &keys,
-        &salt_bytes[..method.salt_len()],
-        dest,
-        body,
-        ts,
-        &mut out,
-    )
-    .unwrap();
-    out.truncate(w);
-    out
-}
 
 #[test]
 fn settings_and_keys_validation_is_strict() {
@@ -91,7 +56,7 @@ fn settings_and_keys_validation_is_strict() {
     .unwrap();
     assert!(matches!(err, ServeError::Field("method")), "{err}");
 
-    for old in ["aes-128-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "none", "plain", "rc4"] {
+    for old in ["none", "plain", "rc4", "aes-256-cfb"] {
         let cfg = format!("method = \"{old}\"\n");
         let err = crate::build(make_parts(vec![("u1", K16_U1)], 8, &cfg)).err().unwrap();
         assert!(matches!(err, ServeError::Field("method")), "{old}: {err}");
@@ -130,34 +95,6 @@ async fn salt_table_remembers_60s_and_never_evicts_unexpired() {
     assert!(!table.seen(&[1; 16], t_exp) && table.check_and_insert(&[3; 16], t_exp));
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct ProbeOutcome {
-    bytes: usize,
-    eof_clean: bool,
-    elapsed_secs: u64,
-}
-
-async fn run_probe(addr: SocketAddr, chunks: &[&[u8]], close_write: bool) -> ProbeOutcome {
-    let start = Instant::now();
-    let mut s = TcpStream::connect(addr).await.unwrap();
-    for chunk in chunks {
-        s.write_all(chunk).await.unwrap();
-        if chunks.len() > 1 {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-    if close_write {
-        s.shutdown().await.unwrap();
-    }
-    let mut buf = Vec::new();
-    let eof_clean = match s.read_to_end(&mut buf).await {
-        Ok(_) => true,
-        Err(e) if e.kind() == io::ErrorKind::ConnectionReset => false,
-        Err(e) => panic!("意外读错: {e}"),
-    };
-    ProbeOutcome { bytes: buf.len(), eof_clean, elapsed_secs: start.elapsed().as_secs() }
-}
-
 async fn spawn_aes128_door(
     clock: Clock,
 ) -> (SocketAddr, Arc<SaltTable>, mpsc::Receiver<Arrival>, tokio::task::JoinHandle<()>) {
@@ -167,6 +104,7 @@ async fn spawn_aes128_door(
         guests: Arc::new(crate::Guests::new(&user, 64)),
         gate: crate::gate::Gate::new(),
         salts: Arc::new(SaltTable::new(MAX_SALTS)),
+        used: Arc::default(),
         clock,
         udp_limits: udp::Limits::default(),
     };
@@ -481,6 +419,7 @@ async fn idle_ss_connections_hold_zero_pool_buffers_inner() {
         guests: Arc::new(crate::Guests::new(&user, 32)),
         gate: crate::gate::Gate::new(),
         salts: Arc::new(SaltTable::new(MAX_SALTS)),
+        used: Arc::default(),
         clock: Clock::system(),
         udp_limits: udp::Limits::default(),
     };

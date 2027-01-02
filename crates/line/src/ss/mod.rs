@@ -8,6 +8,7 @@
 //! 方便以后做服务端时直接复用同一套报文编解码。
 
 pub mod addr;
+pub mod chunk;
 pub mod crypto;
 pub mod frame;
 mod mux;
