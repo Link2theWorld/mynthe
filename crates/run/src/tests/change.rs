@@ -107,7 +107,8 @@ async fn the_old_address_stays_when_the_new_one_fails() {
     // 别的程序占着这个端口的 IPv6 那一半。
     let all = SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), at.port());
     let other = Socket::new(Domain::IPV6, Type::STREAM, None).unwrap();
-    other.set_only_v6(true).unwrap();
+    // Windows 上，只收 IPv6 的和两种都收的能并存，撞不上；两种都收，又不碍着 `127.0.0.1`。
+    other.set_only_v6(!cfg!(windows)).unwrap();
     other.bind(&all.into()).unwrap();
     other.listen(1).unwrap();
     let wide = by("二") + &guarded(all);

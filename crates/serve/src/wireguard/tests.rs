@@ -143,18 +143,21 @@ async fn success_and_failure_are_told_as_they_are() {
 
     // 一个人同时只许两条，走了一条就又有位子。
     let target = start_tcp_target().await;
+    // 位子有时要等一下。上面那条的“拒绝”和客人重发的请求在路上错过了，服务端会当成新来的，
+    // 占着位子再连一回。Windows 连没人听的端口要试两秒，正好赶上重发。
+    let sit = async || loop {
+        match line.open(&target).await {
+            Ok(conn) => return conn,
+            Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+        }
+    };
     let mut held = Vec::new();
     for _ in 0..2 {
-        held.push(within(line.open(&target)).await.unwrap());
+        held.push(within(sit()).await);
     }
     assert!(within(line.open(&target)).await.is_err());
     held.clear();
-    let again = async {
-        while line.open(&target).await.is_err() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    within(again).await;
+    within(sit()).await;
 }
 
 /// 另外约好的钥匙对不上，就连不上。
