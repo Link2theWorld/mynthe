@@ -12,9 +12,7 @@ use super::netlink::{
     self, NetlinkMsg, RT_TABLE_MAIN, RTN_UNICAST, RTN_UNREACHABLE, RouteSpec, RuleSpec,
 };
 use super::plan::{self, TargetOs, V4Prefix, V6Prefix};
-use super::rtmsg::{
-    self, RTF_HOST, RTF_REJECT, RTM_ADD, RTM_DELETE, RTM_GET, RouteAddr, RouteTarget,
-};
+use super::rtmsg::{self, RTF_HOST, RTM_ADD, RTM_DELETE, RTM_GET, RouteAddr, RouteTarget};
 
 fn own(text: &str) -> Own {
     let (ip, bits) = text.split_once('/').unwrap();
@@ -97,6 +95,16 @@ fn a_card_keeps_its_id() {
     assert_eq!(id, plan::card_id("my tun", "pc-1"));
     assert_ne!(id, plan::card_id("My Tun 2", "PC-1"));
     assert_ne!(id, plan::card_id("My Tun", "PC-2"));
+    // 别的程序给的编号：写法要全对，不猜。
+    let text = plan::id_text(id);
+    for good in [text.clone(), text.to_lowercase(), format!("{{{text}}}")] {
+        assert_eq!(plan::parse_id(&good), Some(id), "{good}");
+    }
+    let bare = text.replace('-', "");
+    for bad in ["", "{}", "1", &format!("{{{text}"), &bare, &format!("{text}0"), "+1"] {
+        assert_eq!(plan::parse_id(bad), None, "{bad}");
+    }
+    assert_eq!(plan::parse_id(&plan::id_text(0)), None);
     assert_eq!((id >> 76 & 0xf, id >> 62 & 3), (8, 2));
     let id = 0x0123_4567_89ab_8def_8123_4567_89ab_cdef;
     assert_eq!(plan::id_text(id), "01234567-89AB-8DEF-8123-456789ABCDEF");
@@ -227,29 +235,25 @@ fn mac_routes_never_look_like_the_default_route() {
 #[test]
 fn bsd_route_message_encode_and_decode() {
     let target_v4 = RouteTarget::V4(V4Prefix { addr: Ipv4Addr::new(128, 0, 0, 0), bits: 1 });
-    let raw = rtmsg::encode_interface_route(RTM_ADD, target_v4, 15, "utun7", false, 42, 1234);
+    let raw = rtmsg::encode_interface_route(RTM_ADD, target_v4, 15, "utun7", 42, 1234);
     let msg = rtmsg::decode_reply(&raw).unwrap();
     assert_eq!((msg.msg_type, msg.index, msg.seq, msg.pid), (RTM_ADD, 15, 42, 1234));
-    assert_eq!(msg.flags & RTF_REJECT, 0);
     assert_eq!(msg.dst, Some(RouteAddr::Ip(IpAddr::V4(Ipv4Addr::new(128, 0, 0, 0)))));
     assert_eq!(msg.netmask, Some(RouteAddr::Ip(IpAddr::V4(Ipv4Addr::new(128, 0, 0, 0)))));
     assert_eq!(msg.gateway, Some(RouteAddr::Link { index: 15, name: "utun7".to_owned() }));
 
     let host_v4 = RouteTarget::V4(V4Prefix { addr: Ipv4Addr::new(1, 2, 3, 4), bits: 32 });
-    let decoded_host = rtmsg::decode_reply(&rtmsg::encode_interface_route(
-        RTM_DELETE, host_v4, 9, "utun2", false, 7, 99,
-    ))
-    .unwrap();
+    let decoded_host =
+        rtmsg::decode_reply(&rtmsg::encode_interface_route(RTM_DELETE, host_v4, 9, "utun2", 7, 99))
+            .unwrap();
     assert_ne!(decoded_host.flags & RTF_HOST, 0);
     assert_eq!(decoded_host.netmask, None);
 
     let rej_ip = Ipv6Addr::new(0x8000, 0, 0, 0, 0, 0, 0, 0);
     let rej_v6 = RouteTarget::V6(V6Prefix { addr: rej_ip, bits: 2 });
-    let msg_v6 = rtmsg::decode_reply(&rtmsg::encode_interface_route(
-        RTM_ADD, rej_v6, 15, "utun7", true, 88, 1234,
-    ))
-    .unwrap();
-    assert_ne!(msg_v6.flags & RTF_REJECT, 0);
+    let msg_v6 =
+        rtmsg::decode_reply(&rtmsg::encode_interface_route(RTM_ADD, rej_v6, 15, "utun7", 88, 1234))
+            .unwrap();
     assert_eq!(msg_v6.dst, Some(RouteAddr::Ip(IpAddr::V6(rej_ip))));
     assert_eq!(
         msg_v6.netmask,

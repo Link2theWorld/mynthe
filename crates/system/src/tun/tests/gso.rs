@@ -7,7 +7,7 @@ use bytes::BytesMut;
 use crate::tun::gso::{
     VIRTIO_NET_HDR_F_NEEDS_CSUM, VIRTIO_NET_HDR_GSO_ECN, VIRTIO_NET_HDR_GSO_NONE,
     VIRTIO_NET_HDR_GSO_TCPV4, VIRTIO_NET_HDR_GSO_TCPV6, VIRTIO_NET_HDR_GSO_UDP_L4, VirtioNetHdr,
-    build_icmpv6_prohibited, fold_ones_complement, ones_complement_sum, split_virtio_frame,
+    fold_ones_complement, ones_complement_sum, refuse_v6, split_virtio_frame,
 };
 
 /// 独立参考报文构造器：按 RFC 791/9293/768 构造单个 IPv4 报文，用于与 GSO 拆包逐字节比对。
@@ -299,7 +299,7 @@ fn non_gso_partial_checksum_and_icmpv6_prohibited() {
     assert_eq!(out[0].as_ref(), expected.as_slice());
 
     let v6_in = make_v6_packet(17, &[], 17, &udp_hdr, &[0xAB; 1400]);
-    let reply = build_icmpv6_prohibited(&v6_in).unwrap();
+    let reply = refuse_v6(&v6_in).unwrap();
     assert_eq!(reply.len(), 1280);
     assert_eq!(reply[6], 58);
     assert_eq!(&reply[8..24], &v6_in[24..40]);
@@ -310,6 +310,32 @@ fn non_gso_partial_checksum_and_icmpv6_prohibited() {
         + ((reply.len() - 40) as u64)
         + 58;
     assert_eq!(fold_ones_complement(verify_psum + ones_complement_sum(&reply[40..])), 0xFFFF);
+}
+
+/// TCP 来一个回一个“没开”，号码要对得上，不然对方不认（RFC 9293 第 3.10.7.1 节）。
+#[test]
+fn a_refused_connection_gets_a_reset() {
+    let tcp = |seq: u32, ack: u32, flags: u8| {
+        let mut head = vec![0x12, 0x34, 1, 0xBB];
+        head.extend_from_slice(&seq.to_be_bytes());
+        head.extend_from_slice(&ack.to_be_bytes());
+        head.extend_from_slice(&[5 << 4, flags, 0xFF, 0xFF, 0, 0, 0, 0]);
+        head
+    };
+    let syn = make_v6_packet(6, &[], 6, &tcp(u32::MAX, 0, 2), &[]);
+    let reply = refuse_v6(&syn).unwrap();
+    assert_eq!((reply.len(), reply[6]), (60, 6));
+    assert_eq!((&reply[8..24], &reply[24..40]), (&syn[24..40], &syn[8..24]));
+    assert_eq!(reply[40..44], [1, 0xBB, 0x12, 0x34]);
+    assert_eq!(reply[44..54], [0, 0, 0, 0, 0, 0, 0, 0, 0x50, 0x14]);
+    let pseudo = ones_complement_sum(&reply[8..40]) + 20 + 6;
+    assert_eq!(fold_ones_complement(pseudo + ones_complement_sum(&reply[40..])), 0xFFFF);
+
+    // 已经在说话的：照它等的号码回。对方自己断的不用回。
+    let reply = refuse_v6(&make_v6_packet(6, &[], 6, &tcp(7, 9, 0x18), b"hi")).unwrap();
+    assert_eq!(reply[44..54], [0, 0, 0, 9, 0, 0, 0, 0, 0x50, 0x04]);
+    assert!(refuse_v6(&make_v6_packet(6, &[], 6, &tcp(7, 9, 0x14), &[])).is_none());
+    assert!(refuse_v6(&syn[..50]).is_none());
 }
 
 #[test]

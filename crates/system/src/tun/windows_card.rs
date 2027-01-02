@@ -7,6 +7,9 @@
 //! - 真有程序在用：不抢。是不是另一个核心，看一把跟着进程走的锁，进程一没系统就放开。
 //! - 我们上次被强行结束留下的：编号和算出来的一样，锁又没人拿着。等它走干净，接着用那条记录。
 //! - 网卡早没了，只剩名字还登记在系统里：当没人用。
+//!
+//! 编号和描述可以由启动核心的程序用环境变量指定（`CARD_ID`、`CARD_ABOUT`）。算出来的编号别的程序
+//! 照着也算得出来，能拿它认出这是哪个软件；每台电脑随机取一个，就只有启动的程序自己认得。
 
 use std::io;
 use std::ptr::null;
@@ -30,7 +33,7 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::core::GUID;
 
 use crate::tun::TunError;
-use crate::tun::plan::{card_id, id_text, pick_name};
+use crate::tun::plan::{card_id, id_text, parse_id, pick_name};
 
 /// 自己上次留下的正在消失，最多等它这么久。
 const OURS: Duration = Duration::from_secs(10);
@@ -38,21 +41,38 @@ const OURS: Duration = Duration::from_secs(10);
 const THEIRS: Duration = Duration::from_secs(2);
 const AGAIN: Duration = Duration::from_millis(100);
 
+/// 网卡的编号（GUID）。没写就照名字和电脑名算。
+const CARD_ID: &str = "MYNTHE_CARD_ID";
+/// 系统的网卡清单里写的描述。没写就和名字一样。
+const CARD_ABOUT: &str = "MYNTHE_CARD_ABOUT";
+
 /// 占下的一个名字。丢掉就让出来。
 pub(crate) struct Seat {
     pub(crate) name: String,
     pub(crate) id: u128,
+    pub(crate) about: Option<String>,
     _lock: Lock,
 }
 
 impl Seat {
     pub(crate) fn take(wanted: Option<&str>) -> Result<Self, TunError> {
+        // 写了却不能用就不开：启动的程序照自己给的编号找这张网卡，悄悄换一个它会以为没开。
+        let given = told(CARD_ID)
+            .map(|text| parse_id(&text).ok_or_else(|| bad("MYNTHE_CARD_ID 不是网卡编号")))
+            .transpose()?;
+        let about = told(CARD_ABOUT);
+        if about.as_ref().is_some_and(|a| a.contains('\0') || a.encode_utf16().count() > 127) {
+            return Err(bad("MYNTHE_CARD_ABOUT 太长或者有不能用的字"));
+        }
+        let own_id = |name: &str| given.unwrap_or_else(|| own_id(name));
         let name = match wanted {
             Some(name) => name.to_owned(),
             None => pick_name("Ethernet ", 2, |name| {
                 let id = own_id(name);
                 // 拔掉的真网卡也算占着，不然它插回来时会被改名；自己上次留下的不算。
-                Card::named(name).is_some_and(|c| c.id != Some(id)) || Lock::take(id).is_none()
+                let other = Card::named(name).is_some_and(|c| c.id != Some(id));
+                // 编号是指定的时候，换哪个名字都是同一把锁，下面再等它。
+                other || given.is_none() && Lock::take(id).is_none()
             })
             .ok_or_else(|| TunError::Taken("，能挑的都有人用".into()))?,
         };
@@ -60,7 +80,7 @@ impl Seat {
         let start = Instant::now();
         loop {
             if let Some(lock) = Lock::take(id) {
-                return Ok(Self { name, id, _lock: lock });
+                return Ok(Self { name, id, about, _lock: lock });
             }
             // 上一个可能刚被强行结束，还没退干净。
             if start.elapsed() > THEIRS {
@@ -120,6 +140,15 @@ fn rest() {
 fn is_taken(err: &io::Error) -> bool {
     let code = err.raw_os_error().map(i32::cast_unsigned);
     matches!(code, Some(ERROR_ALREADY_EXISTS | ERROR_OBJECT_ALREADY_EXISTS))
+}
+
+/// 启动核心的程序交代的。空的当没写。
+fn told(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|text| !text.is_empty())
+}
+
+fn bad(why: &'static str) -> TunError {
+    TunError::System(why, io::ErrorKind::InvalidInput.into())
 }
 
 fn own_id(name: &str) -> u128 {

@@ -17,7 +17,7 @@ use tokio::sync::Notify;
 use tun_rs::{AsyncDevice, DeviceBuilder, GROTable, VIRTIO_NET_HDR_LEN};
 
 use crate::tun::TunError;
-use crate::tun::gso::{self, build_icmpv6_prohibited};
+use crate::tun::gso::{self, refuse_v6};
 use crate::tun::linux_route::{LinuxRouteState, NetlinkSocket};
 use crate::tun::plan::{CheckedSpec, RoutePlan, pick_name};
 
@@ -201,7 +201,7 @@ impl LinuxPackets {
                     self.reject_unexpected_v6(into, before);
                 }
             } else if !self.has_v6 && frame.first().is_some_and(|b| (b >> 4) == 6) {
-                self.send_icmpv6_prohibited(frame);
+                self.refuse(frame);
             } else if !frame.is_empty() {
                 slab.clear();
                 slab.extend_from_slice(frame);
@@ -217,15 +217,15 @@ impl LinuxPackets {
             let is_v6 = into.get(i).and_then(|p| p.first()).is_some_and(|b| (b >> 4) == 6);
             if is_v6 {
                 let pkt = into.swap_remove(i);
-                self.send_icmpv6_prohibited(&pkt);
+                self.refuse(&pkt);
             } else {
                 i += 1;
             }
         }
     }
 
-    fn send_icmpv6_prohibited(&self, orig: &[u8]) {
-        let Some(reply) = build_icmpv6_prohibited(orig) else { return };
+    fn refuse(&self, orig: &[u8]) {
+        let Some(reply) = refuse_v6(orig) else { return };
         if self.offload {
             let mut framed = BytesMut::with_capacity(VIRTIO_NET_HDR_LEN + reply.len());
             framed.extend_from_slice(&[0u8; VIRTIO_NET_HDR_LEN]);

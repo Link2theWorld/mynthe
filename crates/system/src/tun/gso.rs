@@ -378,16 +378,57 @@ fn transport_checksum(seg: &[u8], meta: IpL4Meta, l4_len: u16) -> io::Result<u16
     Ok(!fold_ones_complement(psum + ones_complement_sum(l4)))
 }
 
-/// 为误入虚拟网卡的 IPv6 报文构造 ICMPv6 目的不可达/禁止通信回包（RFC 4443 第 3.1 节：Type=1, Code=1）。
+/// 没接 IPv6 时，来一个拒绝一个，软件马上改用 IPv4。组播和差错报文不回。
+///
+/// TCP 回“没开”：光说“到不了”，系统当成暂时的，还会再等几秒。别的回“不许去”。
 #[allow(dead_code)]
-pub(crate) fn build_icmpv6_prohibited(orig: &[u8]) -> Option<BytesMut> {
-    if orig.len() < 40 || (orig.first().copied()? >> 4) != 6 {
+pub(crate) fn refuse_v6(orig: &[u8]) -> Option<BytesMut> {
+    if orig.len() < 40 || (orig.first().copied()? >> 4) != 6 || orig.get(24).copied()? == 0xFF {
         return None;
     }
-    // 不回应 ICMPv6 差错报文或组播目标，避免 RFC 4443 第 2.4 节禁止的差错风暴。
+    if orig.get(6).copied()? == PROTO_TCP { reset(orig) } else { icmpv6_prohibited(orig) }
+}
+
+/// 回一个 RST（RFC 9293 第 3.10.7.1 节）。
+fn reset(orig: &[u8]) -> Option<BytesMut> {
+    const ACK: u8 = 0x10;
+    const RST: u8 = 0x04;
+    let segment = orig.get(40..)?;
+    let (ports, flags) = (segment.get(..4)?, segment.get(13).copied()?);
+    if flags & RST != 0 {
+        return None;
+    }
+    let number =
+        |at: usize| segment.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
+    let (seq, ack, flags) = if flags & ACK == 0 {
+        // SYN、FIN 各占一个号。
+        let body = segment.len().checked_sub(usize::from(segment.get(12)? >> 4) * 4)?;
+        let took = body as u32 + u32::from(flags & 1) + u32::from(flags >> 1 & 1);
+        (0, number(4)?.wrapping_add(took), RST | ACK)
+    } else {
+        (number(8)?, 0, RST)
+    };
+    let mut pkt = BytesMut::with_capacity(60);
+    pkt.extend_from_slice(&[0x60, 0, 0, 0, 0, 20, PROTO_TCP, 64]);
+    pkt.extend_from_slice(orig.get(24..40)?);
+    pkt.extend_from_slice(orig.get(8..24)?);
+    pkt.extend_from_slice(ports.get(2..)?);
+    pkt.extend_from_slice(ports.get(..2)?);
+    pkt.extend_from_slice(&seq.to_be_bytes());
+    pkt.extend_from_slice(&ack.to_be_bytes());
+    pkt.extend_from_slice(&[5 << 4, flags, 0, 0, 0, 0, 0, 0]);
+    let pseudo = pseudo_v6_sum(pkt.get(8..24)?, pkt.get(24..40)?, 20, PROTO_TCP);
+    let sum = !fold_ones_complement(pseudo + ones_complement_sum(pkt.get(40..)?));
+    write_be_u16(&mut pkt, 56, sum).ok()?;
+    Some(pkt)
+}
+
+/// 目的不可达，不许去（RFC 4443 第 3.1 节：类型 1，代码 1）。
+fn icmpv6_prohibited(orig: &[u8]) -> Option<BytesMut> {
+    // 不回应 ICMPv6 差错报文，避免 RFC 4443 第 2.4 节禁止的差错风暴。
     let src = orig.get(8..24)?;
     let dst = orig.get(24..40)?;
-    if dst.first().copied()? == 0xFF || orig.get(6).copied()? == PROTO_ICMPV6 {
+    if orig.get(6).copied()? == PROTO_ICMPV6 {
         return None;
     }
     // RFC 4443 第 2.4(c) 节：ICMPv6 差错包总长不超过最小 IPv6 MTU 1280 字节。
@@ -510,5 +551,5 @@ pub(crate) fn fuzz(data: &[u8]) {
     let _ = split_virtio_frame(data, 1500, &mut slab, &mut out);
     out.clear();
     let _ = split_virtio_frame(data, 576, &mut slab, &mut out);
-    let _ = build_icmpv6_prohibited(data);
+    let _ = refuse_v6(data);
 }

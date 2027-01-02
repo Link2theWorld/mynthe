@@ -37,10 +37,10 @@ use windows_sys::Win32::Networking::WinSock::{
 use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAILABLE};
 
 use crate::tun::TunError;
-use crate::tun::gso::build_icmpv6_prohibited;
+use crate::tun::gso::refuse_v6;
 use crate::tun::plan::{CheckedSpec, RoutePlan};
 use crate::tun::windows_card::Seat;
-use crate::tun::windows_names::Names;
+use crate::tun::windows_names::{Names, NoV6};
 
 /// Wintun 环形缓冲容量（4 MiB，降低高吞吐下丢包概率）。
 const WINTUN_RING_CAPACITY: u32 = 0x40_0000;
@@ -65,6 +65,7 @@ pub(crate) struct PlatformTun {
 struct WindowsRouteState {
     installed: Vec<MIB_IPFORWARD_ROW2>,
     names: Option<Names>,
+    no_v6: Option<NoV6>,
 }
 
 // SAFETY: `MIB_IPFORWARD_ROW2` 为纯 C 值结构体（不含指针或线程局部状态），跨线程受 `Mutex` 保护安全。
@@ -102,7 +103,7 @@ impl PlatformTun {
         }
         set_min_metric(luid).map_err(|e| map_win_error("设置 Windows 虚拟网卡跃点失败", e))?;
 
-        let mut route_state = WindowsRouteState { installed: Vec::new(), names: None };
+        let mut route_state = WindowsRouteState { installed: Vec::new(), names: None, no_v6: None };
         if !checked.routes.is_empty()
             && let Err(err) =
                 reconcile_routes(luid, if_index, &checked.routes, has_v6, &mut route_state)
@@ -113,6 +114,10 @@ impl PlatformTun {
 
         // SAFETY: `NET_LUID_LH` 联合体内的 `Value` 始终代表完整的 64 位 LUID 数值。
         let luid_value = unsafe { luid.Value };
+        // 加不上也不漏：IPv6 还是进虚拟网卡，只是拒绝得慢几秒。
+        if !checked.routes.v6_reject.is_empty() {
+            route_state.no_v6 = NoV6::take(luid_value, &real_name).ok();
+        }
         // 路由先通，再让系统来问。
         if let Some(server) = checked.names {
             match Names::take(if_index, luid_value, &real_name, server) {
@@ -192,6 +197,10 @@ fn build(checked: &CheckedSpec, seat: &Seat, dll_path: &str) -> io::Result<Async
     }
     for &(ip, bits) in &checked.v6_addrs {
         builder = builder.ipv6(ip, bits);
+    }
+
+    if let Some(about) = &seat.about {
+        builder = builder.description(about);
     }
 
     builder.build_async()
@@ -287,8 +296,8 @@ fn reconcile_routes(
     for p in &plan.v6 {
         add_forward_row(luid, if_index, IpAddr::V6(p.addr), p.bits, false, state)?;
     }
-    // Windows 无原生黑洞/拒绝路由标志；把 IPv6 拒绝前缀绑定到未配全局 IPv6 地址的 Wintun LUID，
-    // 在 Windows Strong Host Model 下连接立刻失败，同时 `WindowsPackets` 对漏入的 IPv6 立即回 ICMPv6 禁止包。
+    // Windows 没有“拒绝”这种路由。先接到虚拟网卡里来，一开口就拦掉（`NoV6`），
+    // 漏进来的由 `WindowsPackets` 回绝。
     for p in &plan.v6_reject {
         add_forward_row(luid, if_index, IpAddr::V6(p.addr), p.bits, !has_v6, state)?;
     }
@@ -440,7 +449,7 @@ impl WindowsPackets {
                 continue;
             }
             if !self.has_v6 && pkt.first().is_some_and(|b| (b >> 4) == 6) {
-                if let Some(reply) = build_icmpv6_prohibited(pkt) {
+                if let Some(reply) = refuse_v6(pkt) {
                     let _ = self.dev.try_send(&reply);
                 }
                 continue;

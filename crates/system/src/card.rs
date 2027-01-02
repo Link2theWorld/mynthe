@@ -117,7 +117,7 @@ impl Card {
             };
             let skip = if self.marked { MARK } else { 0 };
             let Some(packet) = room.get(skip..n).filter(|p| !p.is_empty()) else { continue };
-            // 没给 IPv6 地址的，来的 IPv6 马上回“到不了”，软件会立刻改用 IPv4。
+            // 没给 IPv6 地址的，来的 IPv6 马上回绝，软件会立刻改用 IPv4。
             if !self.has_v6 && packet.first().is_some_and(|b| b >> 4 == 6) {
                 if let Some(reply) = refuse_v6(packet) {
                     let _ = self.write(&reply);
@@ -310,6 +310,6 @@ mod tests {
         far.send(&mut vec![v6, v4(20)]).await.unwrap();
         assert_eq!(next(&near).await, [v4(20)]);
         let back = next(&far).await;
-        assert_eq!((back[0][0] >> 4, back[0][6], back[0][40]), (6, 58, 1));
+        assert_eq!((back[0][0] >> 4, back[0][6], back[0][53]), (6, 6, 0x14));
     }
 }

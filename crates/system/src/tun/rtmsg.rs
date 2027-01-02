@@ -24,7 +24,6 @@ pub(crate) const RTM_GET: u8 = 0x4;
 /// 路由标志位（Darwin `<net/route.h>`）。
 pub(crate) const RTF_UP: i32 = 0x1;
 pub(crate) const RTF_HOST: i32 = 0x4;
-pub(crate) const RTF_REJECT: i32 = 0x8;
 pub(crate) const RTF_STATIC: i32 = 0x800;
 
 /// 地址位图（Darwin `<net/route.h>`，报文尾部的 `sockaddr` 必须按位号升序排列）。
@@ -52,7 +51,6 @@ const _: () = {
     assert!(libc::RTM_GET as u8 == RTM_GET);
     assert!(libc::RTF_UP == RTF_UP);
     assert!(libc::RTF_HOST == RTF_HOST);
-    assert!(libc::RTF_REJECT == RTF_REJECT);
     assert!(libc::RTF_STATIC == RTF_STATIC);
     assert!(libc::RTA_DST == RTA_DST);
     assert!(libc::RTA_GATEWAY == RTA_GATEWAY);
@@ -108,14 +106,12 @@ pub(crate) fn roundup_sa(len: usize) -> usize {
 
 /// 拼装一条指向指定接口（`sockaddr_dl`）的添加/删除路由报文。
 ///
-/// 无论单播路由还是 IPv6 `RTF_REJECT` 路由都绑定到虚拟网卡的 `AF_LINK` 网关，
-/// 这样进程被强杀、内核回收 `utun` 时会自动清掉所有关联路由。
+/// 都绑定到虚拟网卡的 `AF_LINK` 网关，这样进程被强杀、内核回收 `utun` 时会自动清掉所有关联路由。
 pub(crate) fn encode_interface_route(
     msg_type: u8,
     target: RouteTarget,
     if_index: u16,
     if_name: &str,
-    reject: bool,
     seq: i32,
     pid: i32,
 ) -> Vec<u8> {
@@ -123,9 +119,6 @@ pub(crate) fn encode_interface_route(
     let mut flags = RTF_UP | RTF_STATIC;
     if host {
         flags |= RTF_HOST;
-    }
-    if reject {
-        flags |= RTF_REJECT;
     }
     let mut addrs = RTA_DST | RTA_GATEWAY;
     if !host {

@@ -1,16 +1,17 @@
 //! macOS 虚拟网卡（`utun`）与 `PF_ROUTE` 路由实现。
 //!
-//! 管：打开 `utun`、配置地址与 MTU、经 `PF_ROUTE` 安装/更新/收回路由（含 IPv6 拒绝路由）、
+//! 管：打开 `utun`、配置地址与 MTU、经 `PF_ROUTE` 安装/更新/收回路由、
 //! 以及使用可复用缓冲块批量收发 IP 报文。
 //! 不管：协议栈处理（在 `stack`）与网络变化监听（在 `net.rs`）。
 //!
 //! 强杀安全说明（SIGKILL）：
-//! 所有由本模块添加的路由（包含 IPv4、IPv6 单播与 IPv6 `RTF_REJECT`，且 `except` 通过网段差集挖空）
+//! 所有由本模块添加的路由（`except` 通过网段差集挖空）
 //! 都以本 `utun` 的链路地址 `sockaddr_dl`（`AF_LINK`）作为网关。程序被强杀时内核关闭
 //! `com.apple.net.utun_control` 描述符并卸载该 `utun`，内核路由表随之自动清除所有指向它的路由，
 //! 且原默认路由从未被修改，因此绝不会留下让人断网的残留路由。
 
 use std::io;
+use std::net::Ipv6Addr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -22,7 +23,7 @@ use tokio::sync::Notify;
 use tun_rs::{AsyncDevice, DeviceBuilder};
 
 use crate::tun::TunError;
-use crate::tun::gso::build_icmpv6_prohibited;
+use crate::tun::gso::refuse_v6;
 use crate::tun::mac_names::Names;
 use crate::tun::plan::{CheckedSpec, RoutePlan};
 use crate::tun::rtmsg::{self, RTM_ADD, RTM_DELETE, RouteTarget};
@@ -41,7 +42,7 @@ pub(crate) struct PlatformTun {
 }
 
 struct MacRouteState {
-    installed: Vec<(RouteTarget, bool)>,
+    installed: Vec<RouteTarget>,
     next_seq: i32,
     names: Option<Names>,
 }
@@ -68,6 +69,12 @@ impl PlatformTun {
         }
         for &(ip, bits) in &checked.v6_addrs {
             builder = builder.ipv6(ip, bits);
+        }
+        // 网卡上没有 IPv6 地址时，系统不让 IPv6 的路由指过来，IPv6 就会从原来的网卡出去。
+        // 给它一个只在本机有用的，接过来全部拒绝（在 `drain_ready`）。
+        if !checked.routes.v6_reject.is_empty() {
+            let ip = private_v6().map_err(|e| TunError::System("给 Mac 虚拟网卡取地址失败", e))?;
+            builder = builder.ipv6(ip, 64);
         }
 
         let dev = builder.build_async().map_err(map_open_error)?;
@@ -167,13 +174,10 @@ fn reconcile_routes(
     state: &mut MacRouteState,
 ) -> Result<(), TunError> {
     for &p in &plan.v4 {
-        add_one(sock, if_index, if_name, RouteTarget::V4(p), false, allow_existing, state)?;
+        add_one(sock, if_index, if_name, RouteTarget::V4(p), allow_existing, state)?;
     }
-    for &p in &plan.v6 {
-        add_one(sock, if_index, if_name, RouteTarget::V6(p), false, allow_existing, state)?;
-    }
-    for &p in &plan.v6_reject {
-        add_one(sock, if_index, if_name, RouteTarget::V6(p), true, allow_existing, state)?;
+    for &p in plan.v6.iter().chain(&plan.v6_reject) {
+        add_one(sock, if_index, if_name, RouteTarget::V6(p), allow_existing, state)?;
     }
     Ok(())
 }
@@ -183,18 +187,15 @@ fn add_one(
     if_index: u16,
     if_name: &str,
     target: RouteTarget,
-    reject: bool,
     allow_existing: bool,
     state: &mut MacRouteState,
 ) -> Result<(), TunError> {
     let seq = next_seq(state);
-    let msg =
-        rtmsg::encode_interface_route(RTM_ADD, target, if_index, if_name, reject, seq, sock.pid);
+    let msg = rtmsg::encode_interface_route(RTM_ADD, target, if_index, if_name, seq, sock.pid);
     match sock.write_msg(&msg) {
         Ok(()) => {
-            let entry = (target, reject);
-            if !state.installed.contains(&entry) {
-                state.installed.push(entry);
+            if !state.installed.contains(&target) {
+                state.installed.push(target);
             }
             Ok(())
         }
@@ -204,11 +205,10 @@ fn add_one(
 }
 
 fn teardown_routes(sock: &RouteSocket, if_index: u16, if_name: &str, state: &mut MacRouteState) {
-    while let Some((target, reject)) = state.installed.pop() {
+    while let Some(target) = state.installed.pop() {
         let seq = next_seq(state);
-        let msg = rtmsg::encode_interface_route(
-            RTM_DELETE, target, if_index, if_name, reject, seq, sock.pid,
-        );
+        let msg =
+            rtmsg::encode_interface_route(RTM_DELETE, target, if_index, if_name, seq, sock.pid);
         let _ = sock.write_msg(&msg);
     }
 }
@@ -217,6 +217,17 @@ fn next_seq(state: &mut MacRouteState) -> i32 {
     let seq = state.next_seq;
     state.next_seq = state.next_seq.wrapping_add(1).max(1);
     seq
+}
+
+/// 一个只在本机有用的 IPv6 地址，每次开都不同（RFC 4193 第 3.2 节）。
+fn private_v6() -> io::Result<Ipv6Addr> {
+    let mut ip = [0; 16];
+    // SAFETY: 写满的是同一个数组的头六个字节。
+    if unsafe { libc::getentropy(ip.as_mut_ptr().cast(), 6) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    (ip[0], ip[15]) = (0xfd, 1);
+    Ok(ip.into())
 }
 
 fn map_open_error(err: io::Error) -> TunError {
@@ -253,7 +264,7 @@ impl MacPackets {
                 continue;
             }
             if !self.has_v6 && pkt.first().is_some_and(|b| (b >> 4) == 6) {
-                if let Some(reply) = build_icmpv6_prohibited(pkt) {
+                if let Some(reply) = refuse_v6(pkt) {
                     let _ = self.dev.try_send(&reply);
                 }
                 continue;

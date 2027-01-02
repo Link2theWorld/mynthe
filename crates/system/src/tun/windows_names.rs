@@ -1,10 +1,10 @@
-//! Windows 上让系统查域名只问我们。
+//! Windows 上让系统查域名只问我们，不接 IPv6 时让它马上失败。
 //!
-//! 管：把查域名的地址设在虚拟网卡上；拦住从别的网卡出去查域名的，Windows 查一次会把每张网卡的服务器
+//! 管：把查域名的地址设在虚拟网卡上；拦住进了虚拟网卡的 IPv6；拦住从别的网卡出去查域名的，Windows 查一次会把每张网卡的服务器
 //! 都问一遍，谁先答用谁的，原来那台就什么都看见了。
 //! 不管：路由（在 `windows.rs`）、断网保护（由外面的程序负责，和这里互不相干）。
 //!
-//! 两样都不留下什么：地址跟着网卡走；拦截挂在本进程和系统过滤引擎的一次会话上，只在内存里，
+//! 都不留下什么：地址跟着网卡走；拦截挂在本进程和系统过滤引擎的一次会话上，只在内存里，
 //! 不动 Windows 防火墙的规则。会话一结束系统就全部撤掉，崩溃、被强行结束也一样。
 
 use std::ffi::OsString;
@@ -56,7 +56,24 @@ impl Names {
     pub(crate) fn take(if_index: u32, card: u64, name: &str, server: Ipv4Addr) -> io::Result<Self> {
         // 先让系统有人可问，再把别的路拦上，当中不会查不了域名。
         set_server(if_index, server)?;
-        Ok(Self { _fence: Fence::start(card, name)? })
+        let fence = Fence::start(name)?;
+        fence.names(card)?;
+        Ok(Self { _fence: fence })
+    }
+}
+
+/// 不接 IPv6 时，走虚拟网卡的 IPv6 一开口就失败，软件马上改用 IPv4。丢掉就撤。
+///
+/// 光在网卡里回“没开”不够快：Windows 收到以后自己还会再试几次，前后好几秒。
+pub(crate) struct NoV6 {
+    _fence: Fence,
+}
+
+impl NoV6 {
+    pub(crate) fn take(card: u64, name: &str) -> io::Result<Self> {
+        let fence = Fence::start(name)?;
+        fence.no_v6(card)?;
+        Ok(Self { _fence: fence })
     }
 }
 
@@ -102,7 +119,7 @@ impl Drop for Fence {
 }
 
 impl Fence {
-    fn start(card: u64, name: &str) -> io::Result<Self> {
+    fn start(name: &str) -> io::Result<Self> {
         let session = FWPM_SESSION0 { flags: FWPM_SESSION_FLAG_DYNAMIC, ..Default::default() };
         let mut engine: HANDLE = null_mut();
         // SAFETY: 别的参数按说明留空，`session` 和 `engine` 在调用期间有效。
@@ -114,17 +131,21 @@ impl Fence {
         // SAFETY: `group` 可写。返回值只说这个编号是不是别的电脑上也不会重，不用管。
         unsafe { UuidCreate(&mut group) };
         let fence = Self { engine, group, label };
-        fence.build(card)?;
+        let mut group = FWPM_SUBLAYER0 { subLayerKey: fence.group, ..Default::default() };
+        group.displayData.name = fence.label.as_ptr().cast_mut();
+        group.weight = u16::MAX;
+        // SAFETY: `group` 和它指着的名字在调用期间有效。
+        done(unsafe { FwpmSubLayerAdd0(fence.engine, &group, null_mut()) })?;
         Ok(fence)
     }
 
-    fn build(&self, mut card: u64) -> io::Result<()> {
-        let mut group = FWPM_SUBLAYER0 { subLayerKey: self.group, ..Default::default() };
-        group.displayData.name = self.label.as_ptr().cast_mut();
-        group.weight = u16::MAX;
-        // SAFETY: `group` 和它指着的名字在调用期间有效。
-        done(unsafe { FwpmSubLayerAdd0(self.engine, &group, null_mut()) })?;
+    fn no_v6(&self, mut card: u64) -> io::Result<()> {
+        let in_card = Value { uint64: &mut card };
+        let in_card = when(FWPM_CONDITION_IP_LOCAL_INTERFACE, FWP_MATCH_EQUAL, FWP_UINT64, in_card);
+        self.add(FWPM_LAYER_ALE_AUTH_CONNECT_V6, false, &mut [in_card])
+    }
 
+    fn names(&self, mut card: u64) -> io::Result<()> {
         let (own, client) = (Program::own()?, Account::parse(DNS_CLIENT)?);
         let mut client = FWP_BYTE_BLOB { size: client.size, data: client.descriptor.cast::<u8>() };
         let equal = |field, kind, value| when(field, FWP_MATCH_EQUAL, kind, value);

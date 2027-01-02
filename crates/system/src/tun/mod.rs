@@ -51,7 +51,7 @@ impl Packets for UnsupportedPackets {
 use std::sync::Arc;
 
 #[cfg(unix)]
-pub(crate) use gso::build_icmpv6_prohibited as refuse_v6;
+pub(crate) use gso::refuse_v6;
 use model::TunSpec;
 use stack::Packets;
 

@@ -92,7 +92,9 @@ pub(crate) fn prepare(
     if v4_addrs.is_empty() {
         return Err(("虚拟网卡缺少 IPv4 地址", io::Error::from(io::ErrorKind::InvalidInput)));
     }
-    let min_mtu = if v6_addrs.is_empty() { MIN_MTU_V4 } else { MIN_MTU_V6 };
+    // Mac 上不接 IPv6 时也要先给网卡一个 IPv6 地址，才拒绝得了（见 `macos.rs`）。
+    let carries_v6 = !v6_addrs.is_empty() || os == TargetOs::MacOs && spec.routes == Routes::All;
+    let min_mtu = if carries_v6 { MIN_MTU_V6 } else { MIN_MTU_V4 };
     if spec.mtu < min_mtu {
         return Err(("虚拟网卡 MTU 太小", io::Error::from(io::ErrorKind::InvalidInput)));
     }
@@ -160,6 +162,15 @@ pub(crate) fn id_text(id: u128) -> String {
         part(48, 0xffff),
         part(0, 0xffff_ffff_ffff)
     )
+}
+
+/// 读别的程序写来的编号，外面带不带花括号都行。全是零的不算编号。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn parse_id(text: &str) -> Option<u128> {
+    let text = text.trim();
+    let text = text.strip_prefix('{').map_or(Some(text), |t| t.strip_suffix('}'))?;
+    let id = u128::from_str_radix(&text.replace('-', ""), 16).ok()?;
+    (id != 0 && id_text(id).eq_ignore_ascii_case(text)).then_some(id)
 }
 
 /// Windows 上这张网卡的编号：同一台电脑上同一个名字的总是同一个。系统照编号给网卡存一份记录，
