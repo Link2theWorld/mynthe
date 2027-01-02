@@ -2225,6 +2225,7 @@ dependencies = [
  "quinn-udp",
  "rustls",
  "serde",
+ "socket2",
  "spare",
  "stack",
  "thiserror",

@@ -7,14 +7,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bytes::Bytes;
-use line::{BoxFuture, Datagrams, LineError};
+use line::{BoxFuture, Datagrams, Dial, LineError};
 use model::{Dest, Host, Secret, ServeSpec, User};
 use serve::{Answer, Arrival, Guests};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::AbortHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::rig::*;
 use crate::engine::Engine;
@@ -170,6 +170,7 @@ async fn the_inside_is_out_of_reach() {
 /// WireGuard 的访客 ping 一个地址：规则许的才去，服务器自己和内网的照样碰不到。
 #[tokio::test]
 async fn pings_stay_outside_too() {
+    use std::io::ErrorKind::PermissionDenied;
     use std::net::{IpAddr, Ipv4Addr};
     // 随便写的两把钥匙：私钥是 32 个 1、32 个 2。
     const SERVER: [&str; 2] = [
@@ -189,6 +190,10 @@ async fn pings_stay_outside_too() {
             GUEST[1], SERVER[0]
         )
     };
+    let here = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let ask = line::Ask { hops: 64, seq: 1, data: Bytes::from_static(b"hi") };
+    // 有的 Linux 不让普通用户 ping：那样许了的也没有回音，但还是要看它去没去。
+    let can = !outlet().ping(here, &ask).await.is_err_and(|e| e.kind() == PermissionDenied);
     for allow in [false, true] {
         let (engine, dial) = engine(&text(allow)).await;
         let at = engine.outer_addresses().await[0];
@@ -205,10 +210,21 @@ async fn pings_stay_outside_too() {
             hello: Arc::new(hello::Hello::load(None).unwrap()),
         })
         .unwrap();
-        let ask = line::Ask { hops: 64, seq: 1, data: Bytes::from_static(b"hi") };
-        let pong = line.ping(IpAddr::V4(Ipv4Addr::LOCALHOST), &ask);
-        let answered = timeout(Duration::from_secs(1), pong).await.is_ok_and(|p| p.is_ok());
-        assert_eq!((answered, dial.0.load(Ordering::SeqCst)), (allow, allow.into()));
+        // 没权限的等不到回音，看到它去问了就行。没许的多等一会儿，看它会不会偷偷去。
+        let asked = async {
+            while can || dial.0.load(Ordering::SeqCst) == 0 {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let pong = async {
+            tokio::select! {
+                pong = line.ping(here, &ask) => pong.is_ok(),
+                () = asked => false,
+            }
+        };
+        let wait = Duration::from_secs(if allow { 10 } else { 2 });
+        let answered = timeout(wait, pong).await.unwrap_or(false);
+        assert_eq!((answered, dial.0.load(Ordering::SeqCst)), (allow && can, allow.into()));
         line.close();
         engine.stop().await;
     }

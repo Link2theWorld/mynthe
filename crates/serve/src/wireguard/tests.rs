@@ -8,6 +8,7 @@ use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
 use line::{Ask, Line, LineError};
 use model::{Dest, Host};
+use socket2::{Domain, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UdpSocket;
 use tokio::task::{AbortHandle, JoinSet};
@@ -50,12 +51,23 @@ impl Drop for Inn {
     }
 }
 
+/// 和 `run` 给的一样：写 `::` 就是两种地址都收。
+fn listen(at: SocketAddr) -> UdpSocket {
+    let socket = Socket::new(Domain::for_address(at), Type::DGRAM, None).unwrap();
+    if at.is_ipv6() {
+        socket.set_only_v6(false).unwrap();
+    }
+    socket.set_nonblocking(true).unwrap();
+    socket.bind(&at.into()).unwrap();
+    UdpSocket::from_std(socket.into()).unwrap()
+}
+
 async fn start(address: &str, connections: usize, more: &str) -> Inn {
     let users = [("甲", &*key(2).1), ("乙", &*key(3).1)];
     let settings = format!("private_key = \"{}\"\n{more}", key(1).0);
     let door = try_door(&users, connections, &settings).unwrap();
     assert_eq!(door.needs(), Needs { tcp: false, udp: true });
-    let socket = UdpSocket::bind(address).await.unwrap();
+    let socket = listen(address.parse().unwrap());
     let port = socket.local_addr().unwrap().port();
     let inbox = relay();
     let door = tokio::spawn(async move { door.udp(socket, inbox).await }).abort_handle();

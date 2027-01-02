@@ -33,5 +33,6 @@ toml.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+socket2.workspace = true
 spare.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }
