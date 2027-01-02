@@ -1,7 +1,7 @@
 //! 假地址池、`answer`/`answer_stream` 报文应答、乱数据入口以及缓存速度/内存实测打印。
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::svcb::{Alpn, IpHint, Mandatory, SVCB, SvcParamKey, SvcParamValue};
@@ -14,7 +14,7 @@ use super::{
     FakeRoad, ReplyAction, StreamMode, addr4, encode_msg, make_query_bytes, ns, reply_ips,
     reply_nxdomain, reply_txt, simple_resolver, test_hello,
 };
-use crate::{Checks, FUZZ, NameError, Resolver, Whose};
+use crate::{Checks, FUZZ, Marks, NameError, Resolver, Whose};
 
 async fn ask_fake_v4(r: &Resolver, domain: &str) -> Ipv4Addr {
     let raw = r.answer(&make_query_bytes(domain, RecordType::A)).await.unwrap();
@@ -412,4 +412,39 @@ async fn bench_cache_hit_and_ten_thousand_fake_ips() {
         total_bytes as f64 / 1024.0
     );
     assert!(per_domain < 200, "每个假地址域名超过 200 字节目标：{per_domain}");
+}
+
+/// 重启以后接着往后发：旧的假地址不会对到别的名字上，用它就说不认识。
+#[tokio::test]
+async fn old_fakes_never_mean_another_name() {
+    struct Book(Mutex<u32>);
+    impl Marks for Book {
+        fn from(&self, _: bool) -> u32 {
+            *self.0.lock().unwrap()
+        }
+        fn upto(&self, _: bool, at: u32) {
+            *self.0.lock().unwrap() = at;
+        }
+    }
+    let book: Arc<dyn Marks> = Arc::new(Book(Mutex::new(65_000)));
+    let fresh = || {
+        let checks = Checks { marks: Some(book.clone()), ..Checks::default() };
+        let road = FakeRoad::new();
+        let spec = fake_spec("10.117.0.0/16", None, false, "udp://192.0.2.1");
+        Resolver::build(spec, checks, road, test_hello(), None).unwrap()
+    };
+    let mut old: Vec<Ipv4Addr> = Vec::new();
+    for round in 0..3 {
+        let r = fresh();
+        for ip in &old {
+            assert_eq!(r.real_name((*ip).into()), Err(NameError::UnknownFake));
+        }
+        for n in 0..300 {
+            let name = format!("n{n}-{round}.example");
+            let ip = ask_fake_v4(&r, &name).await;
+            assert!(!old.contains(&ip), "{ip}");
+            assert_eq!(*r.real_name(ip.into()).unwrap(), *name);
+            old.push(ip);
+        }
+    }
 }

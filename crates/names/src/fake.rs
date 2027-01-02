@@ -14,6 +14,17 @@ use tokio::sync::broadcast;
 use crate::watch::Asked;
 use crate::{NameCheck, NameError, NamesError};
 
+/// 假地址从哪里接着发。重启以后接着上次的往后发，旧的假地址就不会对到别的名字上。
+pub trait Marks: Send + Sync {
+    /// 上次发到哪里。
+    fn from(&self, v6: bool) -> u32;
+    /// 这次最多发到这里，先记下来。拿着锁的时候叫，要马上回来。
+    fn upto(&self, v6: bool, at: u32);
+}
+
+/// 一次先记下这么多个，用到一半再记下一批。突然没了的话，最多跳过这么多。
+const STEP: u32 = 256;
+
 /// 每个地址族最多分配多少条假地址，保证槽位下标用 `u16` 即可表示，`u16::MAX` 留作空哨兵。
 pub(crate) const MAX_FAKE: u16 = u16::MAX;
 const NONE: u16 = u16::MAX;
@@ -46,13 +57,19 @@ pub(crate) struct Pool {
     net: Net,
     /// 可用条数（去掉网络地址和广播地址，上限 65535）。
     cap: u16,
-    /// 下标 `i` 对应地址 `base + (i + 1)`，反查直接按偏移取数组，无需第二张哈希表。
+    /// 下标 `i` 对应从 `start` 数起的第 `i` 个地址（到头了绕回来），反查直接按偏移取数组。
     slots: Vec<Slot>,
     by_name: HashMap<Arc<str>, u16>,
     head: u16,
     tail: u16,
     /// 不能发的那几个。它们的槽位空着，名字是空的，也不排队。
     own: Vec<u16>,
+    marks: Option<Arc<dyn Marks>>,
+    /// 第 0 个槽位是从哪个地址开始的。
+    start: u32,
+    /// 新发了几个，记下过几个。
+    given: u32,
+    marked: u32,
 }
 
 impl FakeSet {
@@ -60,6 +77,7 @@ impl FakeSet {
         spec: &Fake,
         except: Option<NameCheck>,
         own: &[IpAddr],
+        marks: Option<&Arc<dyn Marks>>,
         kept: Option<Kept>,
     ) -> Result<Self, NamesError> {
         let bad = |why| NamesError { at: 0, why };
@@ -88,9 +106,9 @@ impl FakeSet {
             None => (None, None),
         };
         let full = || bad("假地址段里除了网卡自己的地址，没有别的可用");
-        let v4 = reuse_or_new(kept_v4, v4_net, v4_cap, own).ok_or_else(full)?;
+        let v4 = reuse_or_new(kept_v4, v4_net, v4_cap, own, marks).ok_or_else(full)?;
         let v6 = match v6_net.and_then(|net| Some((net, usable_count(net)?))) {
-            Some((net, cap)) => Some(reuse_or_new(kept_v6, net, cap, own).ok_or_else(full)?),
+            Some((net, cap)) => Some(reuse_or_new(kept_v6, net, cap, own, marks).ok_or_else(full)?),
             None => None,
         };
         Ok(Self { v4_net, v4, v6_net, v6, except, only_these: spec.only_these })
@@ -176,9 +194,10 @@ fn reuse_or_new(
     net: Net,
     cap: u16,
     own: &[IpAddr],
+    marks: Option<&Arc<dyn Marks>>,
 ) -> Option<Arc<Mutex<Pool>>> {
     let pool = prev.filter(|pool| lock_pool(pool).net == net);
-    let pool = pool.unwrap_or_else(|| Arc::new(Mutex::new(Pool::new(net, cap))));
+    let pool = pool.unwrap_or_else(|| Arc::new(Mutex::new(Pool::new(net, cap, marks.cloned()))));
     let some = lock_pool(&pool).avoid(own);
     some.then_some(pool)
 }
@@ -209,9 +228,23 @@ fn usable_count(net: Net) -> Option<u16> {
 }
 
 impl Pool {
-    fn new(net: Net, cap: u16) -> Self {
+    fn new(net: Net, cap: u16, marks: Option<Arc<dyn Marks>>) -> Self {
         let (slots, by_name, own) = (Vec::new(), HashMap::new(), Vec::new());
-        Self { net, cap, slots, by_name, head: NONE, tail: NONE, own }
+        let from = marks.as_ref().map_or(0, |m| m.from(net.base.is_ipv6()));
+        let start = from % u32::from(cap).max(1);
+        let (given, marked) = (0, 0);
+        Self { net, cap, slots, by_name, head: NONE, tail: NONE, own, marks, start, given, marked }
+    }
+
+    /// 又要新发一个。
+    fn count(&mut self) {
+        self.given = self.given.saturating_add(1);
+        if let Some(marks) = &self.marks
+            && self.marked.saturating_sub(self.given) < STEP / 2
+        {
+            self.marked = self.given.saturating_add(STEP);
+            marks.upto(self.net.base.is_ipv6(), self.start.wrapping_add(self.marked));
+        }
     }
 
     /// 以后不发这几个，已经发出去的收回来。回还有没有别的可发。
@@ -232,8 +265,8 @@ impl Pool {
     }
 
     fn ip_at(&self, idx: u16) -> IpAddr {
-        // 下标 + 1，永远跳过偏移 0（网络地址）且不超过 cap（避开广播地址）。
-        let offset = u32::from(idx) + 1;
+        // 加 1，永远跳过偏移 0（网络地址）且不超过 cap（避开广播地址）。
+        let offset = (u32::from(idx) + self.start) % u32::from(self.cap) + 1;
         match self.net.base {
             IpAddr::V4(base) => IpAddr::V4(Ipv4Addr::from(u32::from(base).wrapping_add(offset))),
             IpAddr::V6(base) => {
@@ -255,7 +288,8 @@ impl Pool {
         if diff == 0 || diff > u128::from(self.cap) {
             return None;
         }
-        u16::try_from(diff - 1).ok()
+        let (at, cap) = (u32::try_from(diff - 1).ok()?, u32::from(self.cap));
+        u16::try_from((at + cap - self.start) % cap).ok()
     }
 
     fn assign(&mut self, lower_name: &str) -> IpAddr {
@@ -264,6 +298,7 @@ impl Pool {
             return self.ip_at(idx);
         }
         let name: Arc<str> = Arc::from(lower_name);
+        self.count();
         while self.slots.len() < usize::from(self.cap)
             && self.own.iter().any(|&own| usize::from(own) == self.slots.len())
         {

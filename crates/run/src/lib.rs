@@ -11,6 +11,7 @@ mod decide;
 mod dial;
 mod engine;
 mod exit;
+mod fakes;
 mod fence;
 mod files;
 mod finder;

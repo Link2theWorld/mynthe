@@ -71,12 +71,13 @@ async fn sockets_from_before_the_vpn_are_replaced_once_it_is_up() {
     let after = MOVED.load(SeqCst);
     assert!(after > before, "VPN 起来以前开的要换掉");
 
-    // 假地址从网卡自己的地址后面开始发，网卡自己那个不发。
+    // 网卡自己的那个地址不当假地址发。
     let setup = engine.hub.now.get().unwrap();
     let mut query = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00".to_vec();
     query.extend_from_slice(b"\x01a\x07example\x00\x00\x01\x00\x01");
     let answer_to = setup.resolver.as_ref().unwrap().answer(&query).await.unwrap();
-    assert!(answer_to.ends_with(&[10, 117, 0, 2]), "{answer_to:?}");
+    let fake = answer_to.last_chunk::<4>().unwrap();
+    assert!(fake.starts_with(&[10, 117, 0]) && fake[3] != 1, "{fake:?}");
 
     // 都保护过的，再换一张网卡也不折腾线路。
     let _late = open();

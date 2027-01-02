@@ -91,8 +91,9 @@ impl Engine {
         Self::with(plan, hello, None, |dialer| Arc::new(dialer), line::build).await
     }
 
-    /// 取回来的名单只许写进这个文件夹，里面有链接指着别处的也不写。
+    /// 取回来的名单只许写进这个文件夹，里面有链接指着别处的也不写。要在头一份计划以前说。
     pub fn keep_inside(&self, folder: PathBuf) {
+        self.hub.tools.fakes.keep_inside(folder.clone());
         *self.hub.inside.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
     }
 
@@ -120,7 +121,8 @@ impl Engine {
         let gateway = Arc::default();
         let asked = broadcast::channel(1024).0;
         let card = Mutex::default();
-        let tools = Tools { hello, dial, road, health, gateway, asked, build, card };
+        let fakes = Arc::default();
+        let tools = Tools { hello, dial, road, health, gateway, asked, build, fakes, card };
         let (hub, unnamed) = Hub::new(now, tools, exit);
         let finder = hub.who.clone();
         let hub = Arc::new(hub);

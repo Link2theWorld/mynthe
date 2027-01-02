@@ -29,7 +29,7 @@ use pool::{BoxFuture, Stream};
 use three::Path;
 use tokio::sync::{broadcast, watch as tokio_watch};
 
-pub use fake::Kept;
+pub use fake::{Kept, Marks};
 pub use watch::{Asked, Who};
 
 /// 乱数据测试的入口：`answer` 报文应答和回答报文解析，收任意字节都不许崩溃。
@@ -69,6 +69,8 @@ pub struct Checks {
     pub doubt_names: Option<NameCheck>,
     /// 虚拟网卡自己的地址。不当假地址发出去，不然系统会当成是找本机的。
     pub own: Vec<IpAddr>,
+    /// 假地址从哪里接着发。没给就从头发。
+    pub marks: Option<Arc<dyn Marks>>,
 }
 
 /// 替谁查的，决定问哪几台。

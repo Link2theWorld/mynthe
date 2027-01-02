@@ -106,6 +106,7 @@ pub(crate) struct Tools {
     /// 跨计划复用的域名查询观察通道。
     pub asked: broadcast::Sender<Arc<Asked>>,
     pub build: Build,
+    pub fakes: Arc<crate::fakes::Fakes>,
     /// 手机上交进来的那张网卡自己的地址，计划里没有。
     pub card: Mutex<Vec<IpAddr>>,
 }
@@ -142,7 +143,8 @@ impl Setup {
         } else {
             let own = tun.iter().flat_map(|t| t.address.iter().map(|own| own.ip));
             let own = own.chain(tools.card().iter().copied()).collect();
-            let checks = Checks { own, ..checks(&names, &book)? };
+            let marks: Arc<dyn names::Marks> = tools.fakes.clone();
+            let checks = Checks { own, marks: Some(marks), ..checks(&names, &book)? };
             let kept = before.and_then(|b| b.resolver.as_ref()).map(Resolver::keep);
             let (road, hello, asked) =
                 (tools.road.clone(), tools.hello.clone(), tools.asked.clone());
@@ -240,7 +242,7 @@ fn checks(names: &model::Names<To>, book: &Book) -> Result<Checks, RouteError> {
         believe: doubt.map(|d| addresses(&d.believe)).transpose()?.flatten(),
         never: doubt.map(|d| addresses(&d.never)).transpose()?.flatten(),
         doubt_names: doubt.map(|d| some(&d.names)).transpose()?.flatten(),
-        own: Vec::new(),
+        ..Checks::default()
     })
 }
 

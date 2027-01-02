@@ -103,7 +103,10 @@ impl Inner {
         let fake = spec
             .fake
             .as_ref()
-            .map(|f| FakeSet::build(f, checks.fake_except.clone(), &checks.own, kept))
+            .map(|f| {
+                let (except, marks) = (checks.fake_except.clone(), checks.marks.as_ref());
+                FakeSet::build(f, except, &checks.own, marks, kept)
+            })
             .transpose()?;
 
         Ok(Self {
