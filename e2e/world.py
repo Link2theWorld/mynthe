@@ -70,6 +70,15 @@ def datagrams(v6, port):
     asyncio.get_running_loop().add_reader(s, ready)
 
 
+def nobody_listens(rest):
+    """核心刚走，线路服务器的回包才到：系统自己回它“这个端口没人在听”。只认对那个包的回话。"""
+    was = rest[8:]
+    if rest[:2] != b"\x03\x03" or len(was) < 24:
+        return False
+    source, port = ipaddress.ip_address(was[12:16]), struct.unpack("!H", was[(was[0] & 15) * 4:][:2])[0]
+    return was[9] == 17 and (str(source), port) == LINE
+
+
 def watch(card, seen):
     """抓这根网线上从家里来的包，记下不是发往线路服务器的。"""
     s = socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(3))
@@ -95,9 +104,10 @@ def watch(card, seen):
         if kind in (1, 58) and str(to) in {w[2] for w in WIRES} | {w[4] for w in WIRES}:
             return
         port = struct.unpack("!H", rest[2:4])[0] if kind in (6, 17) else None
-        if (str(to), port) == LINE:
+        if (str(to), port) == LINE or kind == 1 and str(to) == LINE[0] and nobody_listens(rest):
             return
         name = {6: "tcp", 17: "udp", 1: "icmp", 58: "icmp6"}.get(kind, kind)
+        name = f"{name} {rest[0]}/{rest[1]}" if kind in (1, 58) else name
         flags = f" 标志{rest[13]:02x}" if kind == 6 else ""
         seen.write(json.dumps([time.time(), card, name, f"{source} → {to}", port, flags], ensure_ascii=False) + "\n")
         seen.flush()
