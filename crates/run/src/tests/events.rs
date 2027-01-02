@@ -532,11 +532,21 @@ fn save_creates_nested_dirs_atomically_without_leaving_temp_file() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// 指着别处的文件夹。Windows 上用“联接”，谁都能建，不用管理员。
+fn link(to: &std::path::Path, at: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+    #[cfg(windows)]
+    {
+        let words = ["/d", "/c", "mklink", "/J"];
+        let done = std::process::Command::new("cmd").args(words).arg(at).arg(to).output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    }
+}
+
 /// 工作文件夹里放个链接，骗核心把名单写到别处去：不写，别处的东西一个字也不变。
-#[cfg(unix)]
 #[test]
 fn save_never_follows_a_link_out_of_its_folder() {
-    use std::os::unix::fs::symlink;
     let base = std::env::temp_dir().join(format!("myntra-save-link-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let (real, home, other) = (base.join("real"), base.join("home"), base.join("other"));
@@ -544,18 +554,23 @@ fn save_never_follows_a_link_out_of_its_folder() {
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join("a"), "原样").unwrap();
     // 工作文件夹自己是链接：用户挪了地方，照常用。
-    symlink(&real, &home).unwrap();
-    symlink(&other, home.join("lists/away")).unwrap();
-    symlink(other.join("a"), home.join("lists/b")).unwrap();
-    symlink(other.join("a"), home.join("lists/c.new")).unwrap();
-    let try_save = |to: &str| save(Some(&home), &home.join(to), b"new");
-    for bad in ["lists/away/a", "lists/away/deep/x", "lists/b"] {
-        assert!(try_save(bad).is_err(), "{bad}");
+    link(&real, &home);
+    let lists = home.join("lists");
+    link(&other, &lists.join("away"));
+    let try_save = |to: &std::path::Path| save(Some(&home), to, b"new");
+    let away = lists.join("away");
+    let mut bad = vec![away.join("a"), away.join("deep").join("x"), away, other.join("a")];
+    if cfg!(unix) {
+        link(&other.join("a"), &lists.join("b"));
+        link(&other.join("a"), &lists.join("c.new"));
+        bad.push(lists.join("b"));
     }
-    assert!(save(Some(&home), &other.join("a"), b"new").is_err());
-    for good in ["lists/c", "lists/new/d"] {
-        try_save(good).unwrap();
-        assert_eq!(std::fs::read(real.join(good)).unwrap(), b"new");
+    for bad in bad {
+        assert!(try_save(&bad).is_err(), "{}", bad.display());
+    }
+    for good in [lists.join("c"), lists.join("new").join("d")] {
+        try_save(&good).unwrap();
+        assert_eq!(std::fs::read(real.join(good.strip_prefix(&home).unwrap())).unwrap(), b"new");
     }
     assert_eq!(std::fs::read_to_string(other.join("a")).unwrap(), "原样");
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), 1);
