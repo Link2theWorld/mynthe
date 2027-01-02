@@ -180,18 +180,20 @@ async fn replace_lines(host: &Arc<Host>, path: &Path, data: Vec<u8>) -> Result<b
         }
         Ok(data)
     });
-    keep(path, &data.await?)?;
+    let home = host.home();
+    keep(home.as_deref(), path, &data.await?)?;
     if let Err(e) = host.reload().await {
         if let Some(old) = old {
-            keep(path, &old)?;
+            keep(home.as_deref(), path, &old)?;
         }
         return Err(e);
     }
     Ok(true)
 }
 
-fn keep(path: &Path, data: &[u8]) -> Result<(), Bad> {
-    run::save(path, data).map_err(|e| Bad::failed(format!("存不下来：{e}")))
+/// `home` 是工作文件夹，只许写进它里面。
+fn keep(home: Option<&Path>, path: &Path, data: &[u8]) -> Result<(), Bad> {
+    run::save(home, path, data).map_err(|e| Bad::failed(format!("存不下来：{e}")))
 }
 
 async fn download(
@@ -245,7 +247,7 @@ async fn compile(host: &Host, name: &str, url: &str) -> Answer {
     let at: PathBuf = home.join("providers").join("rules").join(name);
     if !url.is_empty() {
         let data = download(host, None, url, &[]).await?;
-        keep(&at, &data)?;
+        keep(Some(&home), &at, &data)?;
     }
     aside(move || {
         let data = read_file(&at).map_err(|e| Bad::failed(format!("读不出来：{e}")))?;
@@ -258,7 +260,7 @@ async fn compile(host: &Host, name: &str, url: &str) -> Answer {
         if let Some(packed) = route::pack(&text, kind) {
             let mut mrs = at.into_os_string();
             mrs.push(".mrs");
-            keep(Path::new(&mrs), &packed)?;
+            keep(Some(&home), Path::new(&mrs), &packed)?;
         }
         Ok(json!({ "behavior": behavior, "format": "text" }))
     })
@@ -281,9 +283,9 @@ async fn fetch_geo(host: &Arc<Host>, wanted: &[Wanted]) -> Result<(), Bad> {
     }
     for Wanted { kind, path, url } in wanted {
         let data = download(host, None, url, &[]).await?;
-        let (kind, path) = (*kind, path.clone());
+        let (kind, path, home) = (*kind, path.clone(), host.home());
         aside(move || match kind.fits(&data) {
-            true => keep(&path, &data),
+            true => keep(home.as_deref(), &path, &data),
             false => Err(Bad::rejected("下载来的不是地区数据")),
         })
         .await?;

@@ -8,7 +8,7 @@
 //! - 我们上次被强行结束留下的：编号和算出来的一样，锁又没人拿着。等它走干净，接着用那条记录。
 //! - 网卡早没了，只剩名字还登记在系统里：当没人用。
 //!
-//! 编号和描述可以由启动核心的程序用环境变量指定（`CARD_ID`、`CARD_ABOUT`）。算出来的编号别的程序
+//! 编号、描述和锁的名字可以由启动核心的程序用环境变量指定（`CARD_ID` 那几个）。算出来的编号别的程序
 //! 照着也算得出来，能拿它认出这是哪个软件；每台电脑随机取一个，就只有启动的程序自己认得。
 
 use std::io;
@@ -46,6 +46,9 @@ const CARD_ID: &str = "MYNTHE_CARD_ID";
 /// 系统的网卡清单里写的描述。没写就和名字一样。
 const CARD_ABOUT: &str = "MYNTHE_CARD_ABOUT";
 
+/// 锁的名字。没写就用编号，可是编号在网卡清单里谁都看得到，拿去一试就知道这张网卡是谁的。
+const CARD_LOCK: &str = "MYNTHE_CARD_LOCK";
+
 /// 占下的一个名字。丢掉就让出来。
 pub(crate) struct Seat {
     pub(crate) name: String,
@@ -64,6 +67,13 @@ impl Seat {
         if about.as_ref().is_some_and(|a| a.contains('\0') || a.encode_utf16().count() > 127) {
             return Err(bad("MYNTHE_CARD_ABOUT 太长或者有不能用的字"));
         }
+        let lock = told(CARD_LOCK);
+        // 系统对象的名字最长 260 个字，反斜杠是分文件夹用的。
+        if lock.as_ref().is_some_and(|l| l.contains(['\0', '\\']) || l.encode_utf16().count() > 200)
+        {
+            return Err(bad("MYNTHE_CARD_LOCK 太长或者有不能用的字"));
+        }
+        let lock_for = |id| lock.clone().unwrap_or_else(|| format!("{{{}}}", id_text(id)));
         let own_id = |name: &str| given.unwrap_or_else(|| own_id(name));
         let name = match wanted {
             Some(name) => name.to_owned(),
@@ -71,15 +81,16 @@ impl Seat {
                 let id = own_id(name);
                 // 拔掉的真网卡也算占着，不然它插回来时会被改名；自己上次留下的不算。
                 let other = Card::named(name).is_some_and(|c| c.id != Some(id));
-                // 编号是指定的时候，换哪个名字都是同一把锁，下面再等它。
-                other || given.is_none() && Lock::take(id).is_none()
+                // 锁是指定的时候，换哪个名字都是同一把，下面再等它。
+                let shared = given.is_some() || lock.is_some();
+                other || !shared && Lock::take(&lock_for(id)).is_none()
             })
             .ok_or_else(|| TunError::Taken("，能挑的都有人用".into()))?,
         };
         let id = own_id(&name);
         let start = Instant::now();
         loop {
-            if let Some(lock) = Lock::take(id) {
+            if let Some(lock) = Lock::take(&lock_for(id)) {
                 return Ok(Self { name, id, about, _lock: lock });
             }
             // 上一个可能刚被强行结束，还没退干净。
@@ -260,8 +271,8 @@ unsafe impl Sync for Lock {}
 
 impl Lock {
     /// 有人拿着就是空的。
-    fn take(id: u128) -> Option<Self> {
-        let name = wide(&format!("Global\\{{{}}}", id_text(id)));
+    fn take(name: &str) -> Option<Self> {
+        let name = wide(&format!("Global\\{name}"));
         // SAFETY: 安全设置用默认的；`name` 以零结尾。
         let handle = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
         // SAFETY: 紧跟着上一个调用读它的结果。

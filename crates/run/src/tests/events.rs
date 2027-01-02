@@ -521,11 +521,41 @@ fn save_creates_nested_dirs_atomically_without_leaving_temp_file() {
     let base = std::env::temp_dir().join(format!("myntra-save-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let target = base.join("a").join("b").join("rules.txt");
-    save(&target, b"first").unwrap();
+    save(None, &target, b"first").unwrap();
     assert_eq!(std::fs::read(&target).unwrap(), b"first");
     assert!(!target.with_extension("new").exists());
     // 覆盖已有文件。
-    save(&target, b"second").unwrap();
+    save(None, &target, b"second").unwrap();
     assert_eq!(std::fs::read(&target).unwrap(), b"second");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// 工作文件夹里放个链接，骗核心把名单写到别处去：不写，别处的东西一个字也不变。
+#[cfg(unix)]
+#[test]
+fn save_never_follows_a_link_out_of_its_folder() {
+    use std::os::unix::fs::symlink;
+    let base = std::env::temp_dir().join(format!("myntra-save-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (real, home, other) = (base.join("real"), base.join("home"), base.join("other"));
+    std::fs::create_dir_all(real.join("lists")).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("a"), "原样").unwrap();
+    // 工作文件夹自己是链接：用户挪了地方，照常用。
+    symlink(&real, &home).unwrap();
+    symlink(&other, home.join("lists/away")).unwrap();
+    symlink(other.join("a"), home.join("lists/b")).unwrap();
+    symlink(other.join("a"), home.join("lists/c.new")).unwrap();
+    let try_save = |to: &str| save(Some(&home), &home.join(to), b"new");
+    for bad in ["lists/away/a", "lists/away/deep/x", "lists/b"] {
+        assert!(try_save(bad).is_err(), "{bad}");
+    }
+    assert!(save(Some(&home), &other.join("a"), b"new").is_err());
+    for good in ["lists/c", "lists/new/d"] {
+        try_save(good).unwrap();
+        assert_eq!(std::fs::read(real.join(good)).unwrap(), b"new");
+    }
+    assert_eq!(std::fs::read_to_string(other.join("a")).unwrap(), "原样");
+    assert_eq!(std::fs::read_dir(&other).unwrap().count(), 1);
     let _ = std::fs::remove_dir_all(&base);
 }

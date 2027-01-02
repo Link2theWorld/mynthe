@@ -160,6 +160,7 @@ impl Host {
     }
 
     pub fn init(&self, home: PathBuf) {
+        self.desk.engine().keep_inside(home.clone());
         *self.home.write().unwrap_or_else(PoisonError::into_inner) = Some(home);
         self.state.send_if_modified(|s| {
             let first = s.state == Stage::Created;

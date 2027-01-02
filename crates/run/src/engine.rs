@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -87,6 +88,11 @@ struct Gate {
 impl Engine {
     pub async fn start(plan: Plan, hello: Arc<Hello>) -> Result<Self, StartError> {
         Self::with(plan, hello, None, |dialer| Arc::new(dialer), line::build).await
+    }
+
+    /// 取回来的名单只许写进这个文件夹，里面有链接指着别处的也不写。
+    pub fn keep_inside(&self, folder: PathBuf) {
+        *self.hub.inside.lock().unwrap_or_else(PoisonError::into_inner) = Some(folder);
     }
 
     /// 手机上的：系统那边的事都交给 `phone`。

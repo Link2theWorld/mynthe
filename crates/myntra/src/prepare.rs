@@ -45,7 +45,8 @@ pub fn prepare(
 ) -> Result<Ready, Bad> {
     let mut own = load(home.clone(), &text, picks.clone(), fits)?;
     for (at, data) in std::mem::take(&mut own.files) {
-        run::save(&at, &data).map_err(|e| Bad::rejected(format!("规则集存不下来：{e}")))?;
+        run::save(Some(&home), &at, &data)
+            .map_err(|e| Bad::rejected(format!("规则集存不下来：{e}")))?;
     }
     let faces = Faces::new(&mut own);
     let (lost, other): (Vec<_>, Vec<_>) = own.notes.iter().partition(|n| *n.why == *MEMBER_LOST);

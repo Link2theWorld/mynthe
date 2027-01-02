@@ -282,7 +282,7 @@ impl Desk {
             serde_json::to_vec(&*picks)
         };
         if let (Some(path), Ok(data)) = (&self.memory, all)
-            && let Err(e) = run::save(path, &data)
+            && let Err(e) = run::save(None, path, &data)
         {
             tracing::warn!("选的线路记不下来，下次启动要重新选：{e}");
         }

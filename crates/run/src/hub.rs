@@ -3,8 +3,9 @@
 use std::future::Future;
 use std::io;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use intake::{Associate, BadAsk, No};
@@ -70,6 +71,8 @@ pub(crate) struct Hub {
     pub planned: Arc<Notify>,
     /// 出口变了就更新。
     pub ways: watch::Sender<Ways>,
+    /// 取回来的名单只许写进这个文件夹。空的是不管。
+    pub inside: Mutex<Option<PathBuf>>,
     /// 核心停掉或丢掉时变真，让所有挂着的定时任务马上退出。
     pub stop: watch::Sender<bool>,
 }
@@ -109,9 +112,14 @@ impl Hub {
             pings,
             planned,
             ways,
+            inside: Mutex::default(),
             stop,
         };
         (hub, waiting)
+    }
+
+    pub fn inside(&self) -> Option<PathBuf> {
+        self.inside.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// 又来一个。太多了，或者缓冲用得太多，就没有位子：直接不理新来的，不影响已经在用的。

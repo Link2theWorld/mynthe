@@ -1,7 +1,7 @@
 //! 更新规则集：照计划写的网址、写明的路去取，读得懂才换上。
 
 use std::collections::HashMap;
-use std::io::Read as _;
+use std::io::{self, Read as _, Write as _};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -199,7 +199,7 @@ impl Hub {
         data: &[u8],
     ) -> Result<(), FetchError> {
         setup.book.load(&set.name, data)?;
-        save(&set.path, data)?;
+        save(self.inside().as_deref(), &set.path, data)?;
         self.sweep(setup).await;
         Ok(())
     }
@@ -242,15 +242,44 @@ fn next(url: &Url, answer: &Answer) -> Result<Option<Url>, WebError> {
 }
 
 /// 先写到旁边再改名，写到一半断电也不会留下半份。
-pub fn save(path: &Path, data: &[u8]) -> std::io::Result<()> {
+///
+/// 给了 `inside`，就只许写进这个文件夹：里面哪一层是链接都不写，不然东西会跑到别处去。
+/// 它自己是不是链接不管，那是用户把整个文件夹挪了地方。
+pub fn save(inside: Option<&Path>, path: &Path, data: &[u8]) -> io::Result<()> {
     system::as_user(|| {
+        if let Some(inside) = inside {
+            no_links(inside, path)?;
+        }
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
         let beside = path.with_extension("new");
-        std::fs::write(&beside, data)?;
+        // 上次没写完的，或者别的程序放在这里的链接：删掉重新来，不往它里面写。
+        match std::fs::remove_file(&beside) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        std::fs::File::create_new(&beside)?.write_all(data)?;
         std::fs::rename(beside, path)
     })
+}
+
+fn no_links(inside: &Path, path: &Path) -> io::Result<()> {
+    let rest = path.strip_prefix(inside).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let mut at = inside.to_path_buf();
+    for part in rest.components() {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            // Windows 上的“联接”也算。
+            Ok(about) if about.is_symlink() => {
+                return Err(io::Error::other("要写的地方是一个链接，指着别处"));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 fn is_due(setup: &Setup, set: &SetSpec<To>, every_s: u64) -> bool {

@@ -56,6 +56,8 @@ async def writing(f):
     rules.mkdir()
     (rules / "a1").write_text("example.org\n")
     (rules / "a1.mrs").symlink_to(SYSTEM / "公开" / "a2")
+    await refused(f.ask("ruleSet.compile", {"name": "a1", "url": ""}), "不顺着链接写到别处")
+    (rules / "a1.mrs").unlink()
     await f.ask("ruleSet.compile", {"name": "a1", "url": ""})
     check("写出来的是用户自己的", (rules / "a1.mrs").lstat().st_uid == os.getuid() and not (rules / "a1.mrs").is_symlink())
     check("系统的文件没有变", sorted(p.name for p in (SYSTEM / "公开").iterdir()) == ["a1", "a2"] and (SYSTEM / "公开" / "a2").read_text() == "原样\n")
