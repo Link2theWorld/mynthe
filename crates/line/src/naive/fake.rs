@@ -392,14 +392,16 @@ async fn a_broken_road_is_left_once_there_is_another() {
     let _sends = (agree(&mut one), agree(&mut two));
     let (_first, _only) = (keep(first), keep(only));
     drop(gone);
+    // 四秒从下面这几行算起，所以先按下表。那边只记到毫秒，会差一点点。
+    let start = tokio::time::Instant::now();
     for line in [&line, &cut] {
         let pulse = line.pool.conns.lock().unwrap()[0].pulse.clone();
         pulse.follow(Some(Box::new(|| Some(1 << 30))));
     }
-    let start = tokio::time::Instant::now();
     let (second, told) = within(async { tokio::join!(fake.serve(), old.read_u8()) }).await;
     let took = start.elapsed();
-    assert!(told.is_err() && (4..10).contains(&took.as_secs()), "{took:?}");
+    let fair = Duration::from_millis(3950)..Duration::from_secs(10);
+    assert!(told.is_err() && fair.contains(&took), "{took:?}");
     assert_eq!(line.pool.count(), 1, "报错的时候新的已经能用了");
     drop(keep(second));
     assert!(timeout(Duration::from_secs(3), waits.read_u8()).await.is_err(), "断网时不该报错");

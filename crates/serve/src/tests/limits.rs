@@ -100,7 +100,14 @@ async fn multi_user_seats_are_independent_and_idle_holds_zero_pool_bufs() {
 
     // 空闲流不攥着任何 pool::Buf。这个数是整个程序合计的，只有单独跑时才看得准。
     if std::env::var_os(ALONE).is_some() {
-        assert_eq!(pool::lent(), 0);
+        // 刚读到回话时，别的线程可能正写着协议自己的小包，那一块写完就还。一直不还的才算攥着。
+        let given_back = async {
+            while pool::lent() != 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let done = tokio::time::timeout(Duration::from_secs(5), given_back).await;
+        assert!(done.is_ok(), "五秒了还攥着 {} 字节", pool::lent());
     }
 
     drop((s0, s1));
