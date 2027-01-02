@@ -19,6 +19,8 @@ use crate::LineError;
 
 /// 发送端触发分路的阈值（2Simple `cmd/2simple/stripe.go`）。
 const BULK_AFTER: usize = 1 << 20;
+/// 服务端不急着分路：搬了这么多还是慢，才叫对方多开几条连接。
+const DOWN_BULK_AFTER: usize = 4 << 20;
 const SLOW_AFTER: Duration = Duration::from_millis(1500);
 const SLOW_RATE: f64 = 2.5e6;
 const STARVED_FOR: Duration = Duration::from_millis(200);
@@ -27,9 +29,10 @@ const STALE_LEAST: Duration = Duration::from_millis(250);
 
 const BAD: LineError = LineError::Protocol("分路帧不对");
 
-/// 检测上行是否进入“数据量大且被单条连接拖慢”的状态。
-#[derive(Default)]
+/// 检测是否进入“数据量大且被单条连接拖慢”的状态。
 pub struct BulkDetector {
+    /// 搬了这么多才算数据量大。
+    least: usize,
     total: usize,
     window_bytes: usize,
     start: Option<Instant>,
@@ -37,7 +40,27 @@ pub struct BulkDetector {
     last: Option<Instant>,
 }
 
+impl Default for BulkDetector {
+    fn default() -> Self {
+        Self::after(BULK_AFTER)
+    }
+}
+
 impl BulkDetector {
+    /// 服务端用的。
+    pub fn down() -> Self {
+        Self::after(DOWN_BULK_AFTER)
+    }
+
+    /// 对方不会分路。
+    pub fn never() -> Self {
+        Self::after(usize::MAX)
+    }
+
+    fn after(least: usize) -> Self {
+        Self { least, total: 0, window_bytes: 0, start: None, idle: Duration::ZERO, last: None }
+    }
+
     /// 每次准备写入 `len` 字节前调用；返回是否应该切换为分路。
     pub fn observe(&mut self, now: Instant, len: usize) -> bool {
         if let Some(last) = self.last {
@@ -70,7 +93,7 @@ impl BulkDetector {
             return false;
         }
         let rate = (self.window_bytes as f64) / elapsed.as_secs_f64();
-        self.total >= BULK_AFTER && elapsed > SLOW_AFTER && rate < SLOW_RATE
+        self.total >= self.least && elapsed > SLOW_AFTER && rate < SLOW_RATE
     }
 }
 

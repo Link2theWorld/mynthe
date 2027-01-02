@@ -258,6 +258,8 @@ impl ReceiverState {
 pub struct Stripes {
     inner: Mutex<StripesInner>,
     next_path: AtomicUsize,
+    /// 对方最多能替没到齐的数据留多少兆字节。
+    room: u8,
 }
 
 struct StripesInner {
@@ -267,8 +269,9 @@ struct StripesInner {
 }
 
 impl Stripes {
-    pub fn new() -> Arc<Self> {
+    pub fn new(room: u8) -> Arc<Self> {
         Arc::new(Self {
+            room,
             inner: Mutex::new(StripesInner { out: None, rx: None, dead: false }),
             next_path: AtomicUsize::new(1),
         })
@@ -283,7 +286,7 @@ impl Stripes {
         if g.dead {
             return Err(LineError::Closed);
         }
-        Ok(g.out.get_or_insert_with(|| Sender::new((ROOM as u64) << 20)).clone())
+        Ok(g.out.get_or_insert_with(|| Sender::new(u64::from(self.room) << 20)).clone())
     }
 
     pub fn start_recv(&self) -> Arc<Receiver> {

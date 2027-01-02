@@ -21,6 +21,8 @@ pub const FRAME_ASK: u8 = 0xfb;
 pub struct Rhythm {
     /// 上行是否出现较大的记录（换份时挑同类）。
     pub large: bool,
+    /// 下行用小记录。
+    pub small: bool,
     pub beats: Vec<Beat>,
 }
 
@@ -30,6 +32,8 @@ pub struct Beat {
     pub up: Vec<usize>,
     /// 正数是下行记录；负数是夹在中间的上行小填充（这里只留上行那部分的正数）。
     pub tail: Vec<usize>,
+    /// 下行的记录，按次序。
+    pub down: Vec<usize>,
     /// 下行合计长度，用来给候选拍打分。
     pub size: usize,
 }
@@ -46,7 +50,7 @@ pub fn parse(data: &[u8]) -> Option<Vec<Rhythm>> {
     let count = usize::from(r.u8()?);
     let mut list = Vec::with_capacity(count);
     for _ in 0..count {
-        let _small = r.u8()? == 1;
+        let small = r.u8()? == 1;
         let beat_count = usize::from(r.u8()?);
         let mut beats = Vec::with_capacity(beat_count);
         let mut large = false;
@@ -59,13 +63,15 @@ pub fn parse(data: &[u8]) -> Option<Vec<Rhythm>> {
                 up.push(v);
             }
             let runs = usize::from(r.u8()?);
-            let mut tail = Vec::new();
+            let (mut tail, mut down) = (Vec::new(), Vec::new());
             let mut size = 0usize;
             for _ in 0..runs {
                 let z = i32::from(i16::from_le_bytes(r.array::<2>()?));
                 let repeat = usize::from(r.u8()?);
                 if z > 0 {
-                    size = size.saturating_add(usize::try_from(z).ok()?.saturating_mul(repeat));
+                    let z = usize::try_from(z).ok()?;
+                    down.resize(down.len() + repeat, z);
+                    size = size.saturating_add(z.saturating_mul(repeat));
                 } else if z < 0 {
                     let abs = usize::try_from(-z).ok()?;
                     for _ in 0..repeat {
@@ -73,9 +79,9 @@ pub fn parse(data: &[u8]) -> Option<Vec<Rhythm>> {
                     }
                 }
             }
-            beats.push(Beat { up, tail, size });
+            beats.push(Beat { up, tail, down, size });
         }
-        list.push(Rhythm { large, beats });
+        list.push(Rhythm { large, small, beats });
     }
     Some(list)
 }

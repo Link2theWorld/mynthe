@@ -14,14 +14,13 @@ use tokio::time::{Instant, timeout};
 use super::h2_conn::{Conn, STREAM_STEP, wake_opt};
 use super::h2_frame::{ERR_CANCEL, send_window_update};
 use super::shape::RUSH_QUEUE;
+use super::tunnel::TAIL;
 use crate::LineError;
 
 /// 应用读得快的流每次多给的窗口以及单流/整连接上限（2Simple `cmd/2simple/h2.go`）。
 const STREAM_MORE: u32 = 5 << 20;
 const STREAM_EXTRA_MAX: u32 = 2 * STREAM_MORE;
 const CONN_EXTRA_MAX: u32 = 30 << 20;
-/// 正常说完以后，最多等上行的尾巴这么久。
-pub(super) const TAIL: Duration = Duration::from_secs(120);
 
 pub(super) struct StreamState {
     pub id: u32,
@@ -139,18 +138,6 @@ impl H2Send {
             self.conn.note_busy(take);
         }
         Poll::Ready(Ok(take))
-    }
-
-    pub async fn write_all(&self, mut data: &[u8], end: bool) -> Result<(), LineError> {
-        if data.is_empty() && end {
-            std::future::poll_fn(|cx| self.poll_write(cx, &[], true)).await?;
-            return Ok(());
-        }
-        while !data.is_empty() {
-            let n = std::future::poll_fn(|cx| self.poll_write(cx, data, end)).await?;
-            data = data.get(n..).unwrap_or_default();
-        }
-        Ok(())
     }
 
     pub fn cancel(&self) {

@@ -63,6 +63,9 @@ pub mod parts {
     pub mod trojan {
         pub use crate::trojan::wire;
     }
+    pub mod two_simple {
+        pub use crate::two_simple::{head, lanes, pump, rhythm, stripe, stripe_tx, tunnel, wire};
+    }
     pub mod vmess {
         pub use crate::vmess::{chunk, crypto, header, stream};
     }

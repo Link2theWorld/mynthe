@@ -504,6 +504,31 @@ impl Proc {
             .expect("找不到 xray");
         Self { child, folder }
     }
+
+    /// 官方 2Simple 客户端，在 `socks` 上开本机 SOCKS5。
+    pub fn start_2simple_client(server: u16, socks: u16, password: &str) -> Self {
+        let id = format!("mynthe-2simple-client-{}-{}", std::process::id(), free_port());
+        let folder = std::env::temp_dir().join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        // 它只认 DER 格式的根证书。
+        let root = X509::from_pem(&certs().ca_pem).unwrap().to_der().unwrap();
+        let root_path = folder.join("ca.der");
+        std::fs::write(&root_path, root).unwrap();
+        let log = || {
+            if std::env::var_os("CLIENT_LOG").is_some() { Stdio::inherit() } else { Stdio::null() }
+        };
+        let (server, socks) = (format!("127.0.0.1:{server}"), format!("127.0.0.1:{socks}"));
+        let child = Command::new("2simple")
+            .args(["client", "-server", &server, "-name", TEST_NAME, "-listen", &socks])
+            .args(["-udp", "off"])
+            .env("TS_PASSWORD", password)
+            .env("TS_TEST_CA", &root_path)
+            .stdout(log())
+            .stderr(log())
+            .spawn()
+            .expect("找不到 2simple");
+        Self { child, folder }
+    }
 }
 
 impl Drop for Proc {

@@ -19,6 +19,9 @@ pub const HEAD_LEN: usize = 4;
 /// 一帧正好装进一个 16 KiB 的 HTTP/2 数据帧。
 pub const MAX_DATA: usize = (16 << 10) - HEAD_LEN;
 pub const MAX_PAD: usize = 1024;
+/// 下行比这短的帧至少填 `LEAST_PAD`。
+const SMALL: usize = 512;
+const LEAST_PAD: usize = 128;
 
 /// 分路扩展帧标志位：数据长度次高位为 1。
 pub const EXT_FLAG: u16 = 1 << 14;
@@ -62,7 +65,7 @@ impl Hello {
         Ok(base64url(&raw))
     }
 
-    /// 反解 `Hello::encode` 的结果（测试和乱数据入口用）。
+    /// 反解 `Hello::encode` 的结果。
     pub fn parse(text: &str) -> Result<Self, LineError> {
         const BAD: LineError = LineError::Protocol("请求头格式不对");
         if text.is_empty() || text.contains(['=', '+', '/']) {
@@ -78,38 +81,55 @@ impl Hello {
     }
 }
 
-/// 上行帧编码器：只记发过几帧，不在空闲时留着缓冲。
+/// 帧编码器：只记发过几帧，不在空闲时留着缓冲。
 #[derive(Default)]
 pub struct FrameEncoder {
     sent: u8,
+    /// 下行的填充长一些，也不压缩。
+    down: bool,
 }
 
 impl FrameEncoder {
+    /// 服务端用的。
+    pub fn down() -> Self {
+        Self { sent: 0, down: true }
+    }
+
+    /// 开头几帧各填多少。上行的长短由节奏表管，只填一点点。
+    fn pad(&mut self, len: usize) -> Result<usize, LineError> {
+        if self.sent >= PADDED_FRAMES {
+            return Ok(0);
+        }
+        self.sent += 1;
+        let mut random = [0u8; 2];
+        hello::random(&mut random)?;
+        let random = usize::from(u16::from_be_bytes(random));
+        Ok(match (self.down, len < SMALL) {
+            (false, _) => random % 16,
+            (true, true) => LEAST_PAD + random % (MAX_PAD - LEAST_PAD),
+            (true, false) => random % 256,
+        })
+    }
+
     /// 编码一帧普通数据（`data.len() <= MAX_DATA`），`data` 为空表示正常结束。
     pub fn encode_data(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<(), LineError> {
         if data.len() > MAX_DATA {
             return Err(LineError::Protocol("帧太长"));
         }
         let packed_buf;
-        let (payload, flag) = if self.sent == 0 && (PACK_MIN..=PACK_MAX).contains(&data.len()) {
-            let compressed = pack(data);
-            if compressed.len() < data.len() * 19 / 20 {
-                packed_buf = compressed;
-                (packed_buf.as_slice(), PACK_FLAG)
+        let (payload, flag) =
+            if !self.down && self.sent == 0 && (PACK_MIN..=PACK_MAX).contains(&data.len()) {
+                let compressed = pack(data);
+                if compressed.len() < data.len() * 19 / 20 {
+                    packed_buf = compressed;
+                    (packed_buf.as_slice(), PACK_FLAG)
+                } else {
+                    (data, 0u16)
+                }
             } else {
                 (data, 0u16)
-            }
-        } else {
-            (data, 0u16)
-        };
-        let pad = if self.sent < PADDED_FRAMES {
-            self.sent += 1;
-            let mut b = [0u8; 1];
-            hello::random(&mut b)?;
-            usize::from(b[0] % 16)
-        } else {
-            0
-        };
+            };
+        let pad = self.pad(payload.len())?;
         let dlen = u16::try_from(payload.len()).map_err(|_| LineError::Protocol("帧太长"))?;
         let plen = u16::try_from(pad).map_err(|_| LineError::Protocol("填充太长"))?;
         out.reserve(HEAD_LEN + payload.len() + pad);

@@ -121,10 +121,19 @@ async fn multi_user_seats_are_independent_and_idle_holds_zero_pool_bufs() {
 async fn naive_door_drop_and_pre_auth_32k_limit() {
     let certs = CertBundle::generate();
     let target = tcp_target().await;
+    let cover = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let settings = format!(
-        "name = \"{TEST_NAME}\"\ncert = \"{}\"\nkey = \"{}\"\n",
-        certs.cert_path, certs.key_path
+        "name = \"{TEST_NAME}\"\ncert = \"{}\"\nkey = \"{}\"\ncover = \"http://{}\"\n",
+        certs.cert_path,
+        certs.key_path,
+        cover.local_addr().unwrap()
     );
+    // 后备网站什么都收，拦下来的只能是上限。
+    tokio::spawn(async move {
+        while let Ok((mut conn, _)) = cover.accept().await {
+            let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+        }
+    });
     let door = build_door("naive", vec![("alice", "pass")], 32, &settings).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

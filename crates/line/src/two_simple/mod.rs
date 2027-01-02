@@ -9,17 +9,20 @@ mod h2_conn;
 mod h2_drive;
 mod h2_frame;
 mod h2_stream;
-mod head;
+pub mod head;
 mod hpack;
+pub mod lanes;
 mod multi;
 mod pack;
 mod pool;
-mod rhythm;
+pub mod pump;
+pub mod rhythm;
 mod shape;
 mod stream;
-mod stripe;
-mod stripe_tx;
-mod wire;
+pub mod stripe;
+pub mod stripe_tx;
+pub mod tunnel;
+pub mod wire;
 
 #[cfg(test)]
 mod tests;

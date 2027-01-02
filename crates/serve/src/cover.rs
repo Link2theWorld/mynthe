@@ -93,6 +93,11 @@ impl Cover {
         Ok(Self { backend: Some(Arc::new(Backend { dest, authority, tls })) })
     }
 
+    /// 有没有写后备网站。没写的一律回 404，用不着看请求里说了什么。
+    pub fn is_empty(&self) -> bool {
+        self.backend.is_none()
+    }
+
     /// 打开一条直连后备网站的流（给 HTTP/1.1 透传用）。不配置时返回 `None`。
     pub async fn dial_raw(&self, dial: &Arc<dyn Dial>) -> Result<Option<Stream>, CoverError> {
         let Some(backend) = &self.backend else { return Ok(None) };

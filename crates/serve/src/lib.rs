@@ -16,6 +16,7 @@ mod guests;
 mod hy2;
 mod naive;
 mod reality;
+mod site;
 mod splice;
 mod ss;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 mod trojan;
+mod two_simple;
 mod vless;
 mod vmess;
 mod xudp;
@@ -132,7 +134,7 @@ pub struct Kind {
 }
 
 pub const KINDS: &[Kind] =
-    &[hy2::KIND, naive::KIND, ss::KIND, trojan::KIND, vless::KIND, vmess::KIND];
+    &[hy2::KIND, naive::KIND, ss::KIND, trojan::KIND, two_simple::KIND, vless::KIND, vmess::KIND];
 
 pub fn build(parts: Parts) -> Result<Arc<dyn Door>, ServeError> {
     if parts.spec.users.is_empty() {

@@ -21,7 +21,7 @@ use tokio::time::{sleep, timeout};
 
 use super::h2_conn::Timing;
 use super::make;
-use super::multi::{DOWN_SPLITS, UP_SPLITS};
+use super::pump::{DOWN_SPLITS, UP_SPLITS};
 use crate::testing::{
     NAME, cert, exercise, free_port, line, open, pattern, target, tool, wait_tcp, within,
 };
