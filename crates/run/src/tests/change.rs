@@ -1,8 +1,11 @@
 //! 换计划、选线路：该断的断，不该断的一条都不断。
 
+use std::fmt::Display;
+use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use model::Aim;
+use socket2::{Domain, Socket, Type};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
@@ -18,6 +21,11 @@ fn by(line: &str) -> String {
 
 fn line(name: &str) -> Aim {
     Aim::Line(name.into())
+}
+
+/// 开给别的设备、要登录的口子。
+fn guarded(at: impl Display) -> String {
+    format!("\n[[listen]]\naddress=\"{at}\"\nopen=true\nusers=[{{name=\"甲\", password=\"乙\"}}]")
 }
 
 async fn works(conn: &mut TcpStream) -> bool {
@@ -56,14 +64,61 @@ async fn a_bad_plan_changes_nothing() {
     let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
     let bad_line = "\n[[line]]\nname=\"坏\"\nkind=\"没有这种\"\nserver=\"a\"\nport=1";
     // 本机没有这个地址，口子开不了。
-    let bad_gate = "\n[[listen]]\naddress=\"192.0.2.9:1\"\nopen=true";
-    for bad in [bad_line, bad_gate] {
+    let bad_gate = guarded("192.0.2.9:1");
+    for bad in [bad_line, &bad_gate] {
         assert!(engine.apply(plan(&(by("二") + bad))).await.is_err());
         assert!(works(&mut conn).await);
         let (mut again, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
         assert!(works(&mut again).await);
         assert_eq!(engine.flows()[0].way, engine.flows()[1].way);
     }
+    engine.stop().await;
+}
+
+/// 同一个端口只换监听地址，旧口子正占着它，也要换得成。
+#[tokio::test]
+async fn a_port_can_move_to_another_address() {
+    let (engine, _) = engine(&by("通")).await;
+    let port = gate(&engine).port();
+    for ip in ["0.0.0.0", "127.0.0.1", "[::]", "[::1]", "[::]", "0.0.0.0", "[::]", "127.0.0.1"] {
+        let at: SocketAddr = format!("{ip}:{port}").parse().unwrap();
+        engine.apply(plan(&(by("通") + &guarded(at)))).await.unwrap();
+        assert_eq!(engine.addresses(), [at]);
+        let here = if at.is_ipv4() { "127.0.0.1" } else { "::1" };
+        let mut conn = TcpStream::connect((here, port)).await.unwrap();
+        // 不带密码的，一直都不让进。
+        conn.write_all(&[5, 1, 0]).await.unwrap();
+        let mut answer = [0; 2];
+        conn.read_exact(&mut answer).await.unwrap();
+        assert_eq!(answer, [5, 0xff], "{at}");
+    }
+    engine.stop().await;
+}
+
+/// 旧口子放开了端口，新的还是开不了：旧的照原样接着听，连着的一条都不断。
+#[tokio::test]
+async fn the_old_address_stays_when_the_new_one_fails() {
+    let (engine, _) = engine(&by("通")).await;
+    let at = gate(&engine);
+    let (mut conn, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+    // 别的程序占着这个端口的 IPv6 那一半。
+    let all = SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), at.port());
+    let other = Socket::new(Domain::IPV6, Type::STREAM, None).unwrap();
+    other.set_only_v6(true).unwrap();
+    other.bind(&all.into()).unwrap();
+    other.listen(1).unwrap();
+    let wide = by("二") + &guarded(all);
+    for _ in 0..2 {
+        assert!(engine.apply(plan(&wide)).await.is_err());
+        assert!(works(&mut conn).await);
+        assert_eq!(engine.addresses(), [at]);
+        let (mut again, _) = ask(&engine, 1, FAR.parse().unwrap()).await;
+        assert!(works(&mut again).await);
+        assert_eq!(engine.flows()[0].way, engine.flows()[1].way);
+    }
+    drop(other);
+    engine.apply(plan(&wide)).await.unwrap();
+    assert_eq!(engine.addresses(), [all]);
     engine.stop().await;
 }
 

@@ -1,5 +1,6 @@
 //! 网页接口各路径功能测试：基础端点、配置切换、代理/组/重名/中文表情名、测速、规则、连接与 DNS。
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use model::{
@@ -429,4 +430,33 @@ async fn put_proxy_closes_active_connections_and_connections_api_works() {
         0
     );
     assert_eq!(auth_request(web_addr, "DELETE", "/connections", "").await.status, 204);
+}
+
+/// 网页口子同一个端口只换监听地址：后面没成就当没换过，成了就听新的。
+#[tokio::test]
+async fn the_web_port_can_move_to_another_address() {
+    let desk = open_desk().await;
+    let mut spec = web_spec(vec![], None);
+    desk.apply(draft_with_web(Draft::default(), spec.clone())).await.unwrap();
+    let here = desk.web_address().unwrap();
+    spec.address = (Ipv4Addr::UNSPECIFIED, here.port()).into();
+    spec.open = true;
+
+    let busy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let taken = Listen {
+        name: "被别人占着".into(),
+        address: busy.local_addr().unwrap(),
+        open: false,
+        users: Vec::new(),
+        to: None,
+    };
+    let bad = Draft { listen: vec![taken], ..Draft::default() };
+    assert!(desk.apply(draft_with_web(bad, spec.clone())).await.is_err());
+    assert_eq!(desk.web_address(), Some(here));
+    assert_eq!(auth_request(here, "GET", "/version", "").await.status, 200);
+
+    desk.apply(draft_with_web(Draft::default(), spec.clone())).await.unwrap();
+    assert_eq!(desk.web_address(), Some(spec.address));
+    assert_eq!(auth_request(here, "GET", "/version", "").await.status, 200);
+    desk.stop().await;
 }

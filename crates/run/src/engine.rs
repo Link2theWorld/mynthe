@@ -30,6 +30,7 @@ use crate::ports::plain;
 use crate::probe::keep_testing;
 use crate::road::Paths;
 use crate::setup::{Now, Setup, SetupError, Tools};
+use crate::swap::{Slot, Swap};
 use crate::take::Takers;
 use crate::update::keep_updating;
 use crate::whole::{Whole, keep_watching};
@@ -79,7 +80,7 @@ pub struct Engine {
 
 /// 一个开着的本机口子。
 struct Gate {
-    address: SocketAddr,
+    slot: Arc<Slot>,
     listen: Arc<RwLock<Arc<Listen>>>,
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
@@ -150,9 +151,10 @@ impl Engine {
         let doors = [listens.is_empty(), take.is_empty(), serve.is_empty()];
         let in_use = doors.contains(&false) || tun.is_some() || mesh.is_some();
         let next = Arc::new(self.build(plan, before.clone()).await?);
-        let fresh = self.open_gates(&listens).await?;
         let take = self.takers.prepare(&take).await?;
         let serve = self.outside.prepare(&serve).await?;
+        // 可能要先放开旧口子，所以排在只做准备的后面。再往后哪一步没成，旧口子自己会装回去。
+        let fresh = self.open_gates(&listens)?;
         self.home.open(mesh.as_ref()).await?;
         let taken = match &tun {
             Some(tun) => self.whole.open(tun).await?,
@@ -166,7 +168,7 @@ impl Engine {
             // 换上新计划以后才说，新计划里的线路和组网也要听到：它们的口子可能开在接管之前。
             self.hub.moved_without_bump(true);
         }
-        self.switch_gates(listens, fresh).await;
+        self.switch_gates(listens, fresh.done()).await;
         self.takers.switch(take).await;
         self.outside.switch(serve).await;
         if tun.is_none() {
@@ -210,20 +212,15 @@ impl Engine {
         self.gates.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    async fn open_gates(
-        &self,
-        wanted: &[Listen],
-    ) -> Result<HashMap<SocketAddr, TcpListener>, StartError> {
-        let mut fresh = HashMap::new();
-        for (at, listen) in wanted.iter().enumerate() {
-            let address = listen.address;
-            if fresh.contains_key(&address) || self.gates().contains_key(&address) {
-                continue;
-            }
-            let failed = |e| StartError::Listen(at + 1, e);
-            fresh.insert(address, TcpListener::bind(address).await.map_err(failed)?);
-        }
-        Ok(fresh)
+    fn open_gates(&self, wanted: &[Listen]) -> Result<Swap, StartError> {
+        let gates = self.gates();
+        // 没能装回去的那种不算开着，要重开。
+        let is_open = |at: &_| gates.get(at).is_some_and(|gate| gate.slot.is_open());
+        let new = wanted.iter().map(|l| l.address).enumerate().filter(|(_, at)| !is_open(at));
+        let stays = |at| wanted.iter().any(|l| l.address == at);
+        let old = gates.iter().filter(|(at, _)| !stays(**at));
+        let old: Vec<_> = old.map(|(_, gate)| gate.slot.clone()).collect();
+        Swap::open(new, &old).map_err(|(at, e)| StartError::Listen(at + 1, e))
     }
 
     async fn switch_gates(&self, wanted: Vec<Listen>, mut fresh: HashMap<SocketAddr, TcpListener>) {
@@ -238,13 +235,14 @@ impl Engine {
             }
             for listen in wanted {
                 let address = listen.address;
-                if let Some(gate) = gates.get(&address) {
+                if let Some(listener) = fresh.remove(&address) {
+                    let gate = Gate::open(listener, listen, self.hub.clone());
+                    closing.extend(gates.insert(address, gate));
+                } else if let Some(gate) = gates.get(&address) {
                     *gate.listen.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(listen);
-                } else if let Some(listener) = fresh.remove(&address) {
-                    gates.insert(address, Gate::open(listener, listen, self.hub.clone()));
                 }
             }
-            self.hub.now.set_doors(gates.values().map(|g| g.address.port()).collect());
+            self.hub.now.set_doors(gates.values().map(|g| g.slot.address().port()).collect());
         }
         for gate in closing {
             gate.close().await;
@@ -253,7 +251,7 @@ impl Engine {
 
     /// 实际监听的地址。计划里端口写 0 时由系统挑。
     pub fn addresses(&self) -> Vec<SocketAddr> {
-        self.gates().values().map(|g| g.address).collect()
+        self.gates().values().map(|g| g.slot.address()).collect()
     }
 
     /// 透明代理和对外的口子开在哪里。
@@ -300,11 +298,11 @@ impl Drop for Engine {
 
 impl Gate {
     fn open(listener: TcpListener, listen: Listen, hub: Arc<Hub>) -> Self {
-        let address = listener.local_addr().unwrap_or(listen.address);
+        let slot = Slot::new(listener, listen.address);
         let listen = Arc::new(RwLock::new(Arc::new(listen)));
         let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(serve(listener, listen.clone(), hub, stopped));
-        Self { address, listen, stop, task }
+        let task = tokio::spawn(serve(slot.clone(), listen.clone(), hub, stopped));
+        Self { slot, listen, stop, task }
     }
 
     async fn close(mut self) {
@@ -331,20 +329,21 @@ pub(crate) async fn next_conn(listener: &TcpListener) -> (TcpStream, SocketAddr)
 }
 
 async fn serve(
-    listener: TcpListener,
+    slot: Arc<Slot>,
     listen: Arc<RwLock<Arc<Listen>>>,
     hub: Arc<Hub>,
     mut stopped: watch::Receiver<bool>,
 ) {
-    let port = listener.local_addr().map_or(0, |a| a.port());
+    let port = slot.address().port();
     let mut busy = JoinSet::new();
     loop {
         tokio::select! {
             _ = stopped.changed() => break,
             Some(_) = busy.join_next() => {}
-            (conn, from) = next_conn(&listener) => {
+            (conn, from) = slot.next() => {
                 // 满了就直接关掉新来的，不影响已经在用的。
                 let Some(guest) = hub.enter() else { continue };
+                let from = plain(from);
                 let listen = listen.read().unwrap_or_else(PoisonError::into_inner).clone();
                 let hub = hub.clone();
                 busy.spawn(async move {
@@ -356,7 +355,7 @@ async fn serve(
             }
         }
     }
-    drop(listener);
+    slot.free();
     let _ = timeout(GOODBYE, async { while busy.join_next().await.is_some() {} }).await;
     busy.shutdown().await;
 }

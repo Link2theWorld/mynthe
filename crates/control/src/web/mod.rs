@@ -29,6 +29,7 @@ use hyper::service::service_fn;
 use hyper::upgrade::OnUpgrade;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use model::WebSpec;
+use run::{Slot, Swap};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
 use tokio::sync::{Semaphore, watch};
@@ -61,46 +62,33 @@ const ALLOW_PRIVATE_NET: HeaderName =
 /// 开着的网页控制口子。丢掉就关，不会留下孤儿任务。
 pub struct Gate {
     configured: SocketAddr,
-    bound: SocketAddr,
+    slot: Arc<Slot>,
     spec: Arc<RwLock<WebSpec>>,
-    state: State,
-}
-
-enum State {
-    Ready(Option<TcpListener>),
-    Running { stop: watch::Sender<bool>, task: JoinHandle<()> },
+    stop: watch::Sender<bool>,
+    task: JoinHandle<()>,
 }
 
 impl Gate {
-    /// 先绑好端口，但不开始收请求：方便 `Desk::apply` 失败时无副作用回退。
-    pub fn open(spec: WebSpec) -> io::Result<Self> {
-        let std_listener = std::net::TcpListener::bind(spec.address)?;
-        std_listener.set_nonblocking(true)?;
-        let bound = std_listener.local_addr()?;
-        let listener = TcpListener::from_std(std_listener)?;
-        let configured = spec.address;
-        Ok(Self {
-            configured,
-            bound,
-            spec: Arc::new(RwLock::new(spec)),
-            state: State::Ready(Some(listener)),
-        })
+    /// 先绑好端口，但不开始收请求：`Desk::apply` 后面没成的话，丢掉它，`old` 照旧接着听。
+    pub fn prepare(at: SocketAddr, old: Option<&Self>) -> io::Result<Swap> {
+        let old: Vec<_> = old.map(|gate| gate.slot.clone()).into_iter().collect();
+        Swap::open([(0, at)], &old).map_err(|(_, e)| e)
     }
 
     /// 真正开始接连接。拿 `Weak<Desk>`，绝不反向拽住核心。
-    pub fn start(&mut self, desk: Weak<Desk>) {
-        let State::Ready(slot) = &mut self.state else { return };
-        let Some(listener) = slot.take() else { return };
+    pub fn open(socket: TcpListener, spec: WebSpec, desk: Weak<Desk>) -> Self {
+        let configured = spec.address;
+        let (slot, spec) = (Slot::new(socket, configured), Arc::new(RwLock::new(spec)));
         let (stop, stopped) = watch::channel(false);
         let shared = Arc::new(Shared {
             desk,
-            spec: self.spec.clone(),
-            local_port: self.bound.port(),
+            spec: spec.clone(),
+            local_port: slot.address().port(),
             failures: Mutex::default(),
             permits: Arc::new(Semaphore::new(MAX_CONNS)),
         });
-        let task = tokio::spawn(accept_loop(listener, shared, stopped));
-        self.state = State::Running { stop, task };
+        let task = tokio::spawn(accept_loop(slot.clone(), shared, stopped));
+        Self { configured, slot, spec, stop, task }
     }
 
     /// 地址没变时热替换口令、允许来源和 `/ui/` 目录。
@@ -108,12 +96,13 @@ impl Gate {
         *self.spec.write().unwrap_or_else(PoisonError::into_inner) = spec;
     }
 
-    pub fn configured(&self) -> SocketAddr {
-        self.configured
+    /// 正听着计划里的这个地址。
+    pub fn is_at(&self, configured: SocketAddr) -> bool {
+        self.configured == configured && self.slot.is_open()
     }
 
     pub fn bound(&self) -> SocketAddr {
-        self.bound
+        self.slot.address()
     }
 
     pub fn spec(&self) -> WebSpec {
@@ -122,21 +111,15 @@ impl Gate {
 
     /// 停掉监听并等所有连接任务收拾干净。
     pub async fn close(mut self) {
-        if let State::Running { stop, mut task } =
-            std::mem::replace(&mut self.state, State::Ready(None))
-        {
-            let _ = stop.send(true);
-            let _ = (&mut task).await;
-        }
+        let _ = self.stop.send(true);
+        let _ = (&mut self.task).await;
     }
 }
 
 impl Drop for Gate {
     fn drop(&mut self) {
-        if let State::Running { stop, task } = &self.state {
-            let _ = stop.send(true);
-            task.abort();
-        }
+        let _ = self.stop.send(true);
+        self.task.abort();
     }
 }
 
@@ -174,33 +157,27 @@ impl Shared {
     }
 }
 
-async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
+async fn accept_loop(slot: Arc<Slot>, shared: Arc<Shared>, mut stop: watch::Receiver<bool>) {
     let mut busy = JoinSet::new();
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             Some(_) = busy.join_next() => {}
-            accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) => {
-                    let Ok(permit) = shared.permits.clone().try_acquire_owned() else {
-                        drop(stream);
-                        continue;
-                    };
-                    let _ = stream.set_nodelay(true);
-                    let (shared, stop) = (shared.clone(), stop.clone());
-                    busy.spawn(async move {
-                        let _permit = permit;
-                        serve_conn(stream, peer, shared, stop).await;
-                    });
-                }
-                Err(e) => {
-                    tracing::warn!("网页控制口收不了新连接：{e}");
-                    sleep(Duration::from_millis(100)).await;
-                }
+            (stream, peer) = slot.next() => {
+                let Ok(permit) = shared.permits.clone().try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
+                let _ = stream.set_nodelay(true);
+                let (shared, stop) = (shared.clone(), stop.clone());
+                busy.spawn(async move {
+                    let _permit = permit;
+                    serve_conn(stream, peer, shared, stop).await;
+                });
             }
         }
     }
-    drop(listener);
+    slot.free();
     busy.shutdown().await;
 }
 

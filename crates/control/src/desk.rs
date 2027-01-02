@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use hello::Hello;
 use model::{Aim, Draft, FORMAT, PlanError, WebSpec};
-use run::{Engine, Phone, StartError};
+use run::{Engine, Phone, StartError, Swap};
 use tokio::sync::{Mutex as Turn, broadcast};
 
 use crate::logs::Tap;
@@ -254,14 +254,12 @@ impl Desk {
         let next_web = plan.web.clone();
 
         // 地址没变就不重开；要开新口子必须先于 `engine.apply`，失败时旧计划原样。
-        let same_addr = next_web
-            .as_ref()
-            .zip(self.web().as_ref())
-            .is_some_and(|(spec, gate)| gate.configured() == spec.address);
-        let fresh = match &next_web {
-            Some(spec) if !same_addr => Some(Gate::open(spec.clone()).map_err(DeskError::Web)?),
-            _ => None,
-        };
+        let fresh = next_web.as_ref().and_then(|spec| {
+            let now = self.web();
+            let same = now.as_ref().is_some_and(|gate| gate.is_at(spec.address));
+            (!same).then(|| Gate::prepare(spec.address, now.as_ref()))
+        });
+        let fresh = fresh.transpose().map_err(DeskError::Web)?;
 
         self.engine.apply(plan).await?;
         // 从这里开始不会再失败。
@@ -283,17 +281,17 @@ impl Desk {
         Ok(self.engine.rehearse(plan).await?)
     }
 
-    async fn switch_web(self: &Arc<Self>, fresh: Option<Gate>, spec: Option<WebSpec>) {
+    async fn switch_web(self: &Arc<Self>, fresh: Option<Swap>, spec: Option<WebSpec>) {
         let closing = {
             let mut slot = self.web();
-            if let Some(mut gate) = fresh {
-                gate.start(Arc::downgrade(self));
-                slot.replace(gate)
-            } else if let Some(spec) = spec {
-                if let Some(gate) = slot.as_ref() {
-                    gate.update(spec);
+            if let Some(spec) = spec {
+                let socket = fresh.and_then(|swap| swap.done().remove(&spec.address));
+                if let Some(socket) = socket {
+                    slot.replace(Gate::open(socket, spec, Arc::downgrade(self)))
+                } else {
+                    slot.iter().for_each(|gate| gate.update(spec.clone()));
+                    None
                 }
-                None
             } else {
                 slot.take()
             }

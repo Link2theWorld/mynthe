@@ -32,6 +32,7 @@ mod probe;
 mod relay;
 mod road;
 mod setup;
+mod swap;
 mod take;
 #[cfg(test)]
 mod tests;
@@ -52,6 +53,7 @@ pub use moves::Ways;
 pub use names::{Asked, Who};
 pub use phone::{Guard, Keeper, Net, Phone};
 pub use setup::SetupError;
+pub use swap::{Slot, Swap};
 #[cfg(unix)]
 pub use system::card;
 pub use system::tun::TunError;
