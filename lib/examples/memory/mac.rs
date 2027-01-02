@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -116,8 +116,7 @@ impl Far {
 
     fn show(&self, what: &str, most: f64) {
         let (now, top) = self.memory();
-        let fine = if now <= most { "✓" } else { "✗" };
-        println!("{fine} {what}：{now:.1} MB（定的是 {most}），最多到过 {top:.1}");
+        say(&format!("{what}（最多到过 {top:.1}）"), now, most);
     }
 }
 
@@ -223,10 +222,18 @@ pub fn main() {
     say("3000 条线路、20 万条规则，装的那一刻", far.memory().1, 40.0);
     thread::sleep(Duration::from_secs(1));
     far.show("装好以后", 40.0);
+    drop(far);
+    if OVER.load(SeqCst) {
+        std::process::exit(1);
+    }
 }
+
+/// 有没有超了的。
+static OVER: AtomicBool = AtomicBool::new(false);
 
 fn say(what: &str, top: f64, most: f64) {
     let good = if top <= most { "✓" } else { "✗" };
+    OVER.fetch_or(top > most, SeqCst);
     println!("{good} {what}：{top:.1} MB（定的是 {most}）");
 }
 

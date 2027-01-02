@@ -432,18 +432,24 @@ def quiet(w):
     time.sleep(45)
     w.phone.sh("dumpsys deviceidle unforce; dumpsys battery reset; input keyevent 224")
     had = len(lines)
-    time.sleep(4)
-    check("睡了一会儿，长连接还在", len(lines) > had and slow.poll() is None, (had, len(lines)))
+    # 深度睡眠时系统会不让后台软件上网，那边重发的间隔越拉越长，醒来以后要等它下一次重发。
+    begun = time.time()
+    while len(lines) < had + 3 and slow.poll() is None and time.time() < begun + 30:
+        time.sleep(.1)
+    took = time.time() - begun
+    check(f"睡了一会儿，长连接还在，{took:.0f} 秒后接着来", len(lines) >= had + 3, (had, len(lines)))
     slow.kill()
     w.phone.sh("pkill nc; pkill sleep")
     w.app.detach()
     w.app.attach(shell=True)
     w.soon()
     time.sleep(45)
-    begun, spent = wakes(w), 60
-    time.sleep(spent)
-    woke = sum(n - begun.get(t, 0) for t, n in wakes(w).items())
-    check(f"没有流量时一分钟醒 {woke} 次", woke <= 2, woke)
+    counts = []  # 前面的连接收尾时还会醒几次，那就再数一分钟
+    while len(counts) < 3 and (not counts or counts[-1] > 2):
+        begun = wakes(w)
+        time.sleep(60)
+        counts.append(sum(n - begun.get(t, 0) for t, n in wakes(w).items()))
+    check(f"没有流量时一分钟醒 {counts[-1]} 次", counts[-1] <= 2, counts)
     w.app.down()
 
 
