@@ -22,6 +22,11 @@ This release closes several ways in which Mynthe could reveal what you asked it 
 - **Windows:** with IPv6 off, programs switch to IPv4 at once instead of waiting a few seconds.
 - **Windows:** if the system gives the card another name than the plan asks for, Mynthe stops and says so.
 
+**Changed**
+
+- Lists and rule sets that are links, or that sit in a linked folder inside the working folder, are no longer updated. Nothing outside the working folder gets written.
+- Line lists with a path outside the working folder are skipped, and `convert` says so.
+
 Taking over all traffic with the virtual network card is tested on Linux, Windows Server 2025 and macOS 26. A program that picks a network card itself can still go around it unless a firewall stops it. On a Mac, so can a name lookup sent straight to the router. Nobody outside the project has audited Mynthe yet.
 
 **Which file:** `windows-x64` for Windows, `macos-arm64` for Macs with Apple silicon, `linux-x64` for most servers and PCs, `linux-arm64` for ARM machines. The Linux files need glibc 2.34 or newer, such as Debian 12 or Ubuntu 22.04.
@@ -53,6 +58,11 @@ Taking over all traffic with the virtual network card is tested on Linux, Window
 - **macOS：** 虚拟网卡没有 IPv6 地址也能用，去 IPv6 的连接立刻拒绝。
 - **Windows：** 系统关掉 IPv6 时，程序会马上改走 IPv4，不用干等几秒。
 - **Windows：** 系统给网卡起的名字和计划里写的不一样时，会停下并说明。
+
+**有变化的**
+
+- 工作文件夹里的名单、规则集，自己是链接或者放在链接文件夹里的，不再更新，免得写到外面去。
+- 线路名单的路径在工作文件夹外面的会跳过，`convert` 会说明。
 
 用虚拟网卡接管整台电脑，在 Linux、Windows Server 2025 和 macOS 26 上都测过。程序自己指定网卡时，没有防火墙拦着，仍能绕过去；在 Mac 上，直接问路由器的域名查询也能绕过去。还没有外面的人做过安全审计。
 
