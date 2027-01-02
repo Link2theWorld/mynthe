@@ -10,6 +10,7 @@ here = pathlib.Path(__file__).resolve().parent
 EN = dict(
     lang="en", path="", root="", other=("zh/", "zh-Hans", "普通话"), chart="", guide=REPO + "/blob/main/standalone/GUIDE.md",
     title="Mynthe: a network proxy core written in Rust",
+    card=("Mynthe: network debugging tool", "Written in Rust, for Linux, macOS and Windows.", "share.png"),
     desc="Mynthe is a network proxy core in Rust for VLESS REALITY, Hysteria 2, NaiveProxy, Shadowsocks and WireGuard. It reads Clash configurations, works as client, server or router, and refuses what no rule covers.",
     h1="Every connection needs a rule",
     lede="Mynthe is a network proxy core written in Rust. It sends each connection where your rules say, and refuses whatever no rule covers.",
@@ -49,6 +50,7 @@ EN = dict(
 ZH = dict(
     lang="zh-Hans", path="zh/", root="../", other=("../", "en", "English"), chart="-zh", guide=REPO + "/blob/main/standalone/GUIDE_zh.md",
     title="Mynthe：用 Rust 写的网络代理核心",
+    card=("Mynthe：网络调试工具", "用 Rust 写的，Linux、macOS 和 Windows 都能用。", "share-zh.png"),
     desc="Mynthe 是用 Rust 写的网络代理核心，支持 VLESS REALITY、Hysteria 2、NaiveProxy、Shadowsocks 和 WireGuard，能读 Clash 配置，可以当客户端、服务器和软路由。没写规则的连接一律拒绝。",
     h1='<span class="keep">每条连接，</span><span class="keep">都要有规则</span>',
     lede="Mynthe 是用 Rust 写的网络代理核心。每条连接去哪里，照你写的规则走；没写到的，一律拒绝。",
@@ -139,10 +141,10 @@ def page(t):
 <link rel="stylesheet" href="{r}style.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Mynthe">
-<meta property="og:title" content="{e(t["title"])}">
-<meta property="og:description" content="{e(t["desc"])}">
+<meta property="og:title" content="{e(t["card"][0])}">
+<meta property="og:description" content="{e(t["card"][1])}">
 <meta property="og:url" content="{url}">
-<meta property="og:image" content="{BASE}share.png">
+<meta property="og:image" content="{BASE}{t["card"][2]}">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
