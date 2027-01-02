@@ -188,11 +188,19 @@ class App:
     def apply(self, config):
         self.ask("config.apply", whole(config))
 
-    def attach(self, v6=False):
-        fd = int(self.own("vpn 6" if v6 else "vpn"))
+    def attach(self, v6=False, shell=False):
+        fd = int(self.own("vpn" + " 6" * v6 + " shell" * shell))
         assert fd >= 0, f"建不了网卡：{fd}"
         addresses = ["10.117.0.1/30"] + (["fdfe:dcba:9876::1/126"] if v6 else [])
         self.ask("card.attach", {"fd": fd, "close": True, "mtu": 9000, "addresses": addresses, "dns": ["10.117.0.2"]})
+
+    def detach(self):
+        """收掉网卡，等系统也收拾完。不等的话，马上再开一张同名的，
+        系统会把“旧的没了”安到新的头上，别的软件就绕开 VPN 了。"""
+        self.ask("card.detach")
+        end = time.time() + 5
+        while "tun" in self.phone.sh("ip rule") and time.time() < end:
+            time.sleep(.05)
 
     def down(self):
         self.own("close")
@@ -347,7 +355,13 @@ def hysteria(w):
         w.app.attach()
         took = w.soon()
         check(f"{turn}开 VPN，三秒内能用", took < 3, took)
-        w.app.ask("card.detach")
+        if turn == "头一次":
+            w.app.detach()
+    # 不收旧的，先开新的再交过来换。平常换网卡该这样。
+    w.app.attach()
+    took = w.soon()
+    check("直接换一张新网卡，三秒内能用", took < 3, took)
+    w.app.detach()
     w.app.down()
 
 
@@ -421,11 +435,15 @@ def quiet(w):
     time.sleep(4)
     check("睡了一会儿，长连接还在", len(lines) > had and slow.poll() is None, (had, len(lines)))
     slow.kill()
-    time.sleep(20)
+    w.phone.sh("pkill nc; pkill sleep")
+    w.app.detach()
+    w.app.attach(shell=True)
+    w.soon()
+    time.sleep(45)
     begun, spent = wakes(w), 60
     time.sleep(spent)
     woke = sum(n - begun.get(t, 0) for t, n in wakes(w).items())
-    check(f"没有流量时一分钟醒 {woke} 次", woke <= 4, woke)
+    check(f"没有流量时一分钟醒 {woke} 次", woke <= 2, woke)
     w.app.down()
 
 

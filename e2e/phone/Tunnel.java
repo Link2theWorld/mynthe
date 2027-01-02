@@ -171,10 +171,10 @@ public final class Tunnel extends VpnService {
                     if (old != 0) close(old);
                     return "ok";
                 case "vpn":
-                    return "" + vpn(words.length > 1 && words[1].equals("6"));
+                    return "" + vpn(line.contains("6"), line.contains("shell"));
                 case "attach":
                     // 界面没开时用：建好网卡，直接交给核心。
-                    give("{\"jsonrpc\":\"2.0\",\"id\":800000,\"method\":\"card.attach\",\"params\":{\"fd\":" + vpn(false)
+                    give("{\"jsonrpc\":\"2.0\",\"id\":800000,\"method\":\"card.attach\",\"params\":{\"fd\":" + vpn(false, false)
                         + ",\"close\":true,\"mtu\":9000,\"addresses\":[\"10.117.0.1/30\"],\"dns\":[\"10.117.0.2\"]}}");
                     return "ok";
                 case "guard":
@@ -196,12 +196,14 @@ public final class Tunnel extends VpnService {
         }
     }
 
-    private int vpn(boolean v6) throws Exception {
+    /** `shell`：只收测试自己的流量。量省不省电时用，不然系统自己的流量会把核心叫醒。 */
+    private int vpn(boolean v6, boolean shell) throws Exception {
         if (prepare(this) != null) return -1;
         Builder card = new Builder().setSession("mynthe").setMtu(9000).setBlocking(false)
             .addAddress("10.117.0.1", 30).addDnsServer("10.117.0.2").addRoute("0.0.0.0", 0);
         if (v6) card.addAddress("fdfe:dcba:9876::1", 126).addDnsServer("fdfe:dcba:9876::2").addRoute("::", 0);
         else card.allowFamily(android.system.OsConstants.AF_INET);
+        if (shell) card.addAllowedApplication("com.android.shell");
         ParcelFileDescriptor fd = card.establish();
         if (fd == null) return -2;
         up = true;
