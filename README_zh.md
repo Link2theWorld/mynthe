@@ -85,8 +85,9 @@ sni = "vpn.example.com"
 | Shadowsocks 2022 | 支持 | 支持 |
 | Shadowsocks 旧的加密方式 | 支持 | 不支持 |
 | VMess、Trojan、WireGuard、[2Simple](https://github.com/Link2theWorld/2simple) | 支持 | 不支持 |
+| HTTP、SOCKS5 | 支持 | 自己的电脑和局域网可以连 |
 
-软件可以走 HTTP、SOCKS5、虚拟网卡进来，Linux 上还能当透明代理。规则可以按域名、地址、国家、程序、端口和规则集来写。yacd、zashboard 这类 Clash 面板可以直接连上。
+软件可以走 HTTP、SOCKS5、虚拟网卡进来，Linux 上还能当透明代理。一条线路可以先经过另一条线路再连出去。规则可以按域名、地址、国家、程序、端口和规则集来写。yacd、zashboard 这类 Clash 面板可以直接连上。
 
 ## 更多
 

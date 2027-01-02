@@ -85,8 +85,9 @@ sni = "vpn.example.com"
 | Shadowsocks 2022 | Yes | Yes |
 | Shadowsocks with older ciphers | Yes | No |
 | VMess, Trojan, WireGuard, [2Simple](https://github.com/Link2theWorld/2simple) | Yes | No |
+| HTTP, SOCKS5 | Yes | From your own computer and network |
 
-Programs reach it through HTTP, SOCKS5, a virtual network card or, on Linux, transparent proxy. Rules can match domains, addresses, countries, programs, ports and rule sets. Dashboards made for Clash, such as yacd and zashboard, can connect to it.
+Programs reach it through HTTP, SOCKS5, a virtual network card or, on Linux, transparent proxy. A line can go through another line first. Rules can match domains, addresses, countries, programs, ports and rule sets. Dashboards made for Clash, such as yacd and zashboard, can connect to it.
 
 ## More
 

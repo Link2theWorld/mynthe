@@ -107,6 +107,41 @@ This turns on the web interface. Dashboards made for Clash, such as yacd and zas
 
 `/mesh` shows which mesh devices can be reached now.
 
+## More a plan can say
+
+Go through one line to reach another. If the first line does not work, the second does not either; it never connects directly:
+
+```toml
+[[line]]
+name = "second"
+kind = "ss"
+server = "vpn.example.com"
+port = 8388
+via = { line = "first" }
+[line.settings]
+method = "aes-256-gcm"
+password = "your-password"
+```
+
+Encrypt the site name of a VLESS, VMess, Trojan or HTTP line that uses TLS. `ask` is the domain whose DNS record holds the key. If you have the key itself, write `config` instead:
+
+```toml
+[line.settings.secure.tls]
+sni = "vpn.example.com"
+ech = { ask = "vpn.example.com" }
+```
+
+Send everything that arrives at one local port to one place, whatever the rules say:
+
+```toml
+[[listen]]
+name = "second only"
+address = "127.0.0.1:7891"
+to = { line = "second" }
+```
+
+On Windows, three environment variables set how the virtual network card appears to other programs: `MYNTHE_CARD_ID` (its GUID), `MYNTHE_CARD_ABOUT` (its description) and `MYNTHE_CARD_LOCK` (the name of the lock that keeps two copies from sharing one card).
+
 ## When something is wrong
 
 - **It does not start.** Run `mynthe check`. If a port cannot be opened, another program is using it, or the port is below 1024 and Mynthe has no permission for it. The included service file grants that permission.

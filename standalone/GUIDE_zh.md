@@ -104,6 +104,41 @@ token = "换成你自己的口令"
 
 组网里别的设备现在通不通，看 `/mesh` 这个地址。
 
+## 计划里还能写什么
+
+先经过一条线路，再连到另一条。前一条不通，后一条也不通，绝不会改成直连：
+
+```toml
+[[line]]
+name = "第二跳"
+kind = "ss"
+server = "vpn.example.com"
+port = 8388
+via = { line = "第一跳" }
+[line.settings]
+method = "aes-256-gcm"
+password = "你的密码"
+```
+
+用 TLS 的 VLESS、VMess、Trojan、HTTP 线路，可以把网站名加密。`ask` 写公钥放在哪个域名的记录里；手里有公钥就改写 `config`：
+
+```toml
+[line.settings.secure.tls]
+sni = "vpn.example.com"
+ech = { ask = "vpn.example.com" }
+```
+
+从某个本机端口进来的，全都送到一处，不看规则：
+
+```toml
+[[listen]]
+name = "只走第二跳"
+address = "127.0.0.1:7891"
+to = { line = "第二跳" }
+```
+
+Windows 上有三个环境变量，决定别的程序看到的虚拟网卡是什么样：`MYNTHE_CARD_ID` 是编号，`MYNTHE_CARD_ABOUT` 是描述，`MYNTHE_CARD_LOCK` 是锁的名字，有了锁，两个核心不会抢同一张网卡。
+
 ## 常见的问题
 
 - **启动不了**：`mynthe check` 看哪里写错；“端口开不了”是被别的程序占着，或者小于 1024 的端口没给权限（附带的服务文件已经给了）。
