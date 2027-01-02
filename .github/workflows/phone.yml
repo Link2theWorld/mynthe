@@ -33,7 +33,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build the library for the three targets
         run: |
-          export ANDROID_NDK_HOME=${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}
+          # The default NDK of the image (27). With NDK 30 the bindings of BoringSSL do not build for x86_64.
+          echo "$ANDROID_NDK_HOME"
           scripts/build_phone.sh android
           ls -l .work/phone/android/*/libmynthe.so
           ABI=x86_64 e2e/phone/build_app.sh
