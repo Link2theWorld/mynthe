@@ -60,6 +60,8 @@ android() {
     # 加密库要配置两遍，编译器写得和 NDK 自己记的不一样，第二遍就忘了是在编安卓。
     export "CC_$low=$tools/clang" "CXX_$low=$tools/clang++" "CFLAGS_$low=--target=$aim" "CXXFLAGS_$low=--target=$aim"
     export "AR_$low=$tools/llvm-ar" "CARGO_TARGET_${up}_LINKER=$clang"
+    # 新的 NDK 不认没写系统版本的架构名，生成接口的那一步也要写明。
+    export "BINDGEN_EXTRA_CLANG_ARGS_$low=--target=$aim"
     cargo rustc --release --locked --quiet -p mynthe-lib --lib --crate-type staticlib --target "$target"
     mkdir -p "$out/android/$abi"
     local so=$out/android/$abi/libmynthe.so
