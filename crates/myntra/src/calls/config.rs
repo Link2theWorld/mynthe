@@ -40,7 +40,6 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
             let fits = host.desk.fits();
             let issues = tokio::task::spawn_blocking(move || check(home, &at, fits)).await;
             let issues = issues.map_err(|_| Bad::failed("读配置时出了意外"))?;
-            let issues: Vec<_> = issues.iter().map(|text| json!({ "message": text })).collect();
             Ok(json!({ "issues": issues }))
         }
         "config.apply" => {

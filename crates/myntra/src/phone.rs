@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 #[cfg(unix)]
 use crate::host::Stage;
 use crate::host::{Fault, Host, free};
-use crate::rpc::{Answer, Bad, read};
+use crate::rpc::{Answer, Bad, Issue, read};
 
 /// 通知栏问得再勤，也至少隔这么久才重新算一次网速。
 const PACE: std::time::Duration = std::time::Duration::from_millis(200);
@@ -163,12 +163,14 @@ impl Host {
     }
 
     /// 头一份配置就没装上，写进状态里。
-    pub(crate) fn nothing_on(&self, issues: &[String]) {
+    pub(crate) fn nothing_on(&self, issues: &[Issue]) {
         if self.desk.engine().phone().is_none() {
             return;
         }
-        let why = std::io::Error::other(issues.first().cloned().unwrap_or_default());
-        let fault = Fault { reason: "rejected", ..Fault::new("config", String::new(), &why) };
+        let why =
+            std::io::Error::other(issues.first().map(|i| i.message.clone()).unwrap_or_default());
+        let code = issues.first().and_then(|i| i.code);
+        let fault = Fault { reason: "rejected", code, ..Fault::new("config", String::new(), &why) };
         let on = self.running();
         self.settle(on, vec![fault], false);
     }

@@ -26,7 +26,7 @@ use crate::ledger::Ledger;
 use crate::patch::{Look, Patch};
 use crate::phone::{Given, Pace};
 use crate::prepare::{Packed, Ready, Text, prepare, read_config};
-use crate::rpc::Bad;
+use crate::rpc::{Bad, Issue};
 use crate::tally::Zero;
 
 /// 最多拿掉几个开不了的口子再试。
@@ -351,7 +351,7 @@ impl Host {
                     let at = draft.web.take().map(|w| w.address.to_string());
                     Fault::new("controller", at.unwrap_or_default(), why)
                 }
-                _ => return Err(Bad::rejected(e)),
+                _ => return Err(refused(&e)),
             };
             faults.push(fault);
         }
@@ -405,6 +405,15 @@ impl Host {
     }
 }
 
+/// 整份不换，原来的接着用。知道具体是什么事的，代码也带上，界面不用认字。
+fn refused(why: &DeskError) -> Bad {
+    let code = match why {
+        DeskError::Start(StartError::Tun(why)) => why.code(),
+        _ => None,
+    };
+    Bad::Rejected(vec![Issue { message: why.to_string(), code }])
+}
+
 /// 关着的时候：不开任何口子，也不自己联网（定时测速、更新名单）。
 fn rest(draft: &mut Draft) {
     draft.listen.clear();
@@ -424,5 +433,22 @@ impl Fault {
             _ => "other",
         };
         Self { service, address, reason, code: None, message: why.to_string() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 正接管着整台电脑，换配置时新网卡开不了：整份拒绝，也要说得出是哪种事。
+    #[test]
+    fn a_refused_config_says_which_trouble_it_is() {
+        let code = |why: DeskError| match refused(&why) {
+            Bad::Rejected(issues) => issues[0].code,
+            other => panic!("{other:?}"),
+        };
+        let off = StartError::Tun(run::TunError::NoFilter);
+        assert_eq!(code(off.into()), Some("filter_service_off"));
+        assert_eq!(code(DeskError::Broken), None);
     }
 }

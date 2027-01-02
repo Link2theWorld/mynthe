@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::faces::{Faces, REFUSE};
 use crate::geo::{self, Wanted};
-use crate::rpc::Bad;
+use crate::rpc::{Bad, Issue};
 
 /// 配置文件最大多少。
 const MOST_FILE: u64 = 64 << 20;
@@ -64,7 +64,7 @@ pub fn prepare(
 }
 
 /// 只看读不读得懂，哪里不对。
-pub fn check(home: PathBuf, path: &Path, fits: Fits) -> Vec<String> {
+pub fn check(home: PathBuf, path: &Path, fits: Fits) -> Vec<Issue> {
     let tried = || {
         let own = load(home, &read_config(path)?, BTreeMap::new(), fits)?;
         own.draft.check().map_err(Bad::rejected)
@@ -72,7 +72,7 @@ pub fn check(home: PathBuf, path: &Path, fits: Fits) -> Vec<String> {
     match tried() {
         Ok(_) => Vec::new(),
         Err(Bad::Rejected(issues)) => issues,
-        Err(other) => vec![other.to_string()],
+        Err(other) => vec![other.to_string().into()],
     }
 }
 
@@ -96,7 +96,7 @@ fn load(
     }
     // 一条规则看不懂就整份不要：悄悄丢掉它，流量就会照后面的规则走，去了别的地方。
     let lost = own.notes.iter().filter(|n| n.place == Place::Rule && n.level == Level::Dropped);
-    let lost: Vec<_> = lost.map(said).collect();
+    let lost: Vec<_> = lost.map(|n| said(n).into()).collect();
     if lost.is_empty() { Ok(own) } else { Err(Bad::Rejected(lost)) }
 }
 

@@ -53,6 +53,7 @@ pub use phone::{Guard, Keeper, Net, Phone};
 pub use setup::SetupError;
 #[cfg(unix)]
 pub use system::card;
+pub use system::tun::TunError;
 pub use system::{as_user, frugal, give_up, is_admin, memory, speaks_chinese, tidy};
 pub use update::{FetchError, Question, Told, save};
 pub use view::{GroupView, LineView, MemberView, PickError, SetView, UpdateError, Verdict};

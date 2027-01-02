@@ -19,16 +19,35 @@ pub struct Request<'a> {
     pub params: Option<&'a RawValue>,
 }
 
+/// 内容哪里不合格。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Issue {
+    pub message: String,
+    /// 知道具体是什么事时才有，和 `engine.state` 里的一样。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
+}
+
+impl From<String> for Issue {
+    fn from(message: String) -> Self {
+        Self { message, code: None }
+    }
+}
+
+fn joined(issues: &[Issue]) -> String {
+    issues.iter().map(|i| &*i.message).collect::<Vec<_>>().join("；")
+}
+
 /// 办不成的原因。Myntra 主要看 `kind`，文字是给人看的。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Bad {
     #[error("没有“{name}”")]
     Missing { entity: &'static str, name: String },
-    #[error("{}", .0.join("；"))]
-    Rejected(Vec<String>),
+    #[error("{}", joined(.0))]
+    Rejected(Vec<Issue>),
     /// 内容不合格，而且以前也没有装上过：现在谁来都拒绝。
-    #[error("{}", .0.join("；"))]
-    Nothing(Vec<String>),
+    #[error("{}", joined(.0))]
+    Nothing(Vec<Issue>),
     /// 时机不对，写明现在是什么状态。
     #[error("现在还不能做这件事")]
     Conflict(&'static str),
@@ -46,7 +65,7 @@ impl Bad {
     }
 
     pub fn rejected(why: impl ToString) -> Self {
-        Self::Rejected(vec![why.to_string()])
+        Self::Rejected(vec![why.to_string().into()])
     }
 
     pub fn failed(why: impl ToString) -> Self {
@@ -59,7 +78,6 @@ impl Bad {
                 (-32010, json!({ "kind": "not_found", "entity": entity, "name": name }))
             }
             Self::Rejected(issues) | Self::Nothing(issues) => {
-                let issues: Vec<_> = issues.iter().map(|text| json!({ "message": text })).collect();
                 let mut data = json!({ "kind": "rejected", "issues": issues });
                 if let (Self::Nothing(_), Some(data)) = (self, data.as_object_mut()) {
                     data.insert("fellBack".into(), true.into());
@@ -145,6 +163,12 @@ mod tests {
         );
         let rejected = said(Err(Bad::rejected("不行")));
         assert_eq!(rejected["error"]["data"]["issues"], json!([{ "message": "不行" }]));
+        let why = Issue { code: Some("filter_service_off"), ..Issue::from("没开".to_owned()) };
+        let known = said(Err(Bad::Rejected(vec![why])));
+        assert_eq!(
+            known["error"]["data"]["issues"],
+            json!([{ "message": "没开", "code": "filter_service_off" }])
+        );
         let long = said(Ok(json!({ "x": "a".repeat(crate::wire::MOST_OUT) })));
         assert_eq!(long["error"]["data"]["kind"], "failed");
     }
