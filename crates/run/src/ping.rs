@@ -15,7 +15,7 @@ use std::time::Duration;
 use line::Line;
 use model::{Host, LineId, Probe, To, Way, Why};
 use names::Whose;
-use stack::{Ping, Pong};
+use stack::{Ask, Ping, Pong};
 use tokio::sync::{Mutex as Turn, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, sleep_until, timeout};
 
@@ -24,6 +24,29 @@ use crate::fence;
 use crate::hub::Hub;
 use crate::probe::Meter;
 use crate::setup::Setup;
+
+/// 等着回音的一问。从虚拟网卡、防火墙、访客那里来的都有。
+pub(crate) trait Asked: Send + Sync + 'static {
+    /// 问的是谁。
+    fn to(&self) -> IpAddr;
+    fn ask(&self) -> &Ask;
+    /// 装成被问的那个回它。
+    fn answer(&self, pong: &Pong);
+}
+
+impl Asked for Ping {
+    fn to(&self) -> IpAddr {
+        self.to
+    }
+
+    fn ask(&self) -> &Ask {
+        &self.ask
+    }
+
+    fn answer(&self, pong: &Pong) {
+        Ping::answer(self, pong);
+    }
+}
 
 /// 同时最多有几个在等结果，再多的丢掉。
 const AT_ONCE: usize = 256;
@@ -154,14 +177,19 @@ impl Beat {
 
 impl Hub {
     /// 有程序来 ping。有真的结果才回。
-    pub(crate) async fn pinged(self: Arc<Self>, ping: Ping, seen: Seen) {
+    pub(crate) async fn pinged(self: Arc<Self>, ping: impl Asked, seen: Seen) {
         let since = Instant::now();
         if let Ok(Some(pong)) = timeout(MOST, self.echo(&ping, seen, since)).await {
             ping.answer(&pong);
         }
     }
 
-    async fn echo(self: &Arc<Self>, ping: &Ping, mut seen: Seen, since: Instant) -> Option<Pong> {
+    async fn echo(
+        self: &Arc<Self>,
+        ping: &impl Asked,
+        mut seen: Seen,
+        since: Instant,
+    ) -> Option<Pong> {
         let setup = self.now.get()?;
         // 别的机器来问的，早就知道不是本机的程序。
         let known = seen.program.is_some();
@@ -182,34 +210,34 @@ impl Hub {
                 if line.carries_pings() {
                     let to = self.as_taken(&setup, way, &mut seen, Whose::Target).await.ok()?;
                     let to = to.host.ip().filter(|ip| !fence::is_nowhere(*ip))?;
-                    return line.ping(to, &ping.ask).await.ok();
+                    return line.ping(to, ping.ask()).await.ok();
                 }
                 // 线路那头多半也够不着内网的地址，够得着我们也不知道。
                 let empty = |ip| fence::is_private(ip) || fence::is_nowhere(ip);
                 let far = self.pings.distance(&seen.host);
-                if seen.host.ip().is_some_and(empty) || ping.ask.hops <= far {
+                if seen.host.ip().is_some_and(empty) || ping.ask().hops <= far {
                     return None;
                 }
                 let took = self.beat(&setup, id, line, said.to).await?;
                 sleep_until(since + took).await;
-                Some(Pong { hops: Some(START - far), data: ping.ask.data.clone() })
+                Some(Pong { hops: Some(START - far), data: ping.ask().data.clone() })
             }
         }
     }
 
-    async fn echo_direct(&self, setup: &Setup, ping: &Ping, seen: &mut Seen) -> Option<Pong> {
+    async fn echo_direct(&self, setup: &Setup, ping: &impl Asked, seen: &mut Seen) -> Option<Pong> {
         let _turn = self.pings.direct.try_acquire().ok()?;
         let found = match seen.addresses.take() {
             Some(found) if seen.host.ip().is_none() => found,
             _ => self.addresses(setup, &seen.host, Whose::Direct).await.ok()?,
         };
         // 程序问的是哪种地址，就尽量找同一种的。
-        let same = found.iter().find(|ip| ip.is_ipv4() == ping.to.is_ipv4());
+        let same = found.iter().find(|ip| ip.is_ipv4() == ping.to().is_ipv4());
         let to = *same.or(found.first())?;
         if fence::is_nowhere(to) || !self.may_reach(seen, to) {
             return None;
         }
-        let mut pong = self.tools.dial.ping(to, &ping.ask).await.ok()?;
+        let mut pong = self.tools.dial.ping(to, ping.ask()).await.ok()?;
         // 有的系统不肯说这个。
         pong.hops.get_or_insert_with(|| START - self.pings.distance(&seen.host));
         Some(pong)

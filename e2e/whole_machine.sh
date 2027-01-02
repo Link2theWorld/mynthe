@@ -3,6 +3,7 @@
 # 两台“电脑”都是容器里的网络空间，没有外网，碰不到这台 Mac。
 # 用法：e2e/whole_machine.sh [每一段跑几秒]          接管一台电脑
 #       WHAT=router e2e/whole_machine.sh [几秒]      当软路由
+#       WHAT=takes e2e/whole_machine.sh              当软路由，每一种线路都走一遍（ONLY=hy2,naive 只试这几种）
 #       WHAT=mesh e2e/whole_machine.sh [几秒]        几台设备在不同的路由器后面组网
 #       WHAT=switch_net e2e/whole_machine.sh [几轮]      旧连接忽然断路，多久换上新的（和 Concord 一起量，有 .work/linux/mihomo 就再加上它）
 # 先要有 .work/linux/mynthe-arm64（ARCH=arm64 scripts/build_linux.sh）和 .tools/linux/xray。

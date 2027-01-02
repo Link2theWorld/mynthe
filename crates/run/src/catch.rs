@@ -20,6 +20,7 @@ use crate::caller::Caller;
 use crate::decide::{Door, Say, Seen};
 use crate::finder::Ends;
 use crate::hub::Hub;
+use crate::ping::Asked;
 use crate::udp::{Back, Session, TIDY};
 
 const DNS: u16 = 53;
@@ -138,15 +139,32 @@ impl Catch {
         self.deliver((from, None), (to, data), seen, back);
     }
 
-    /// 有程序 ping 一个地址。
+    /// 本机的程序 ping 一个地址。
     pub fn ping(&mut self, ping: Ping) {
         // 我们自己替程序去 ping 时，Windows 万一把它送回了虚拟网卡，不能再接，不然会绕圈。
         if cfg!(windows) && !self.hub.exit.is_from_card(ping.from) {
             return;
         }
+        let seen = self.seen_ping(ping.from, ping.to);
+        self.echo(ping, seen);
+    }
+
+    /// 别的设备 ping 一个地址。
+    pub fn ping_from_afar(&mut self, from: IpAddr, ping: impl Asked) {
+        let mut seen = self.seen_ping(from, ping.to());
+        // 不是本机的程序，不用去查是哪个。
+        seen.program = Some(None);
+        self.echo(ping, seen);
+    }
+
+    /// ping 没有端口。
+    fn seen_ping(&self, from: IpAddr, to: IpAddr) -> Seen {
+        self.seen(Transport::Udp, SocketAddr::new(from, 0), SocketAddr::new(to, 0))
+    }
+
+    fn echo(&mut self, ping: impl Asked, seen: Seen) {
         let Some(turn) = self.hub.pings.enter() else { return };
-        let (from, to) = (SocketAddr::new(ping.from, 0), SocketAddr::new(ping.to, 0));
-        let (hub, seen) = (self.hub.clone(), self.seen(Transport::Udp, from, to));
+        let hub = self.hub.clone();
         self.busy.spawn(async move {
             let _turn = turn;
             hub.pinged(ping, seen).await;

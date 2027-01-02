@@ -4,7 +4,7 @@ use super::*;
 use crate::packet::{Frag, IpHead, set_hops};
 use crate::ping::Echo;
 use crate::reassemble::Reassembler;
-use crate::{Arrivals, Ask, Pong};
+use crate::{Arrivals, Ask, Pong, asked, message, reply};
 
 const US: [&str; 2] = ["10.0.0.1", "fd00::1"];
 const THEM: [&str; 2] = ["10.0.0.9", "fd00::9"];
@@ -144,4 +144,25 @@ async fn a_flood_leaves_room_for_connections() {
     }
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!((1..=512).contains(&arrivals.rx.len()), "{}", arrivals.rx.len());
+}
+
+/// 系统交来的问认得出来，拼给系统的答对方也认得。
+#[test]
+fn speaks_through_the_system() {
+    let (from, to): (IpAddr, IpAddr) = ("10.0.0.2".parse().unwrap(), "1.1.1.1".parse().unwrap());
+    let ask = Ask { hops: 9, seq: 7, data: Bytes::from_static(b"hello") };
+    let body = message(false, 0x1234, &ask);
+    let (id, heard) = asked(from, to, 9, &body).unwrap();
+    assert_eq!((id, heard.hops, heard.seq, &heard.data[..]), (0x1234, 9, 7, &b"hello"[..]));
+
+    let answer = reply(false, 0x1234, 7, b"hello");
+    assert_eq!((answer[0], &answer[4..]), (0, &body[4..]), "种类是答，别的一样");
+    assert!(asked(to, from, 9, &answer).is_none(), "答不是问");
+    // 短了、坏了的都不认。
+    for cut in 0..body.len() {
+        assert!(asked(from, to, 9, &body[..cut]).is_none(), "{cut}");
+        let mut bad = body.clone();
+        bad[cut] ^= 1;
+        assert!(asked(from, to, 9, &bad).is_none(), "{cut}");
+    }
 }

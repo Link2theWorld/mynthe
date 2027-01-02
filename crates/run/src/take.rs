@@ -1,11 +1,11 @@
 //! 透明代理入口（只有 Linux）：防火墙把别的设备的连接转到这里，软路由用。
 //!
-//! 管：开口子、认出原来要去哪里、把回答装成目标自己发的送回去。
+//! 管：开口子、认出原来要去哪里、把回答装成目标自己发的送回去，ping 也一样。
 //! 不管：防火墙规则（独立版附带的脚本设），去向（和别处一样由规则定，没写明的一律拒绝）。
 
 use std::collections::HashMap;
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -14,8 +14,10 @@ use intake::No;
 use model::{Dest, TakeKind, TakeSpec};
 use pool::Buf;
 use socket2::SockRef;
+use stack::{Ask, Pong};
 use system::tproxy;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::sleep;
 
 use crate::caller::Caller;
@@ -23,6 +25,7 @@ use crate::catch::Catch;
 use crate::dial::tune;
 use crate::engine::{StartError, next_conn};
 use crate::hub::Hub;
+use crate::ping::Asked;
 use crate::ports::{Now, Ports, Ready, Spec, listen, plain};
 use crate::udp::Back;
 
@@ -34,6 +37,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 /// 开着的透明代理口子。
 pub(crate) struct Takers {
     hub: Arc<Hub>,
+    /// IPv4、IPv6 的 ping 各由哪个口子听。同时只能有一个，不然会回好几遍。
+    ears: [Arc<Semaphore>; 2],
     ports: Ports<TakeSpec>,
 }
 
@@ -65,7 +70,7 @@ type Waiting = Option<Sockets>;
 
 impl Takers {
     pub fn new(hub: Arc<Hub>) -> Self {
-        Self { hub, ports: Ports::new() }
+        Self { hub, ears: [1, 1].map(|n| Arc::new(Semaphore::new(n))), ports: Ports::new() }
     }
 
     /// 出了错旧的原样接着用。
@@ -99,7 +104,9 @@ impl Takers {
             };
             let at = sockets.tcp.local_addr()?;
             let catch = Catch::new(self.hub.clone(), kind, &spec.name, spec.take_names);
-            Ok((at, tokio::spawn(run(sockets, TakeSpec { address: at, ..spec.clone() }, catch))))
+            let spec = TakeSpec { address: at, ..spec.clone() };
+            let ears = self.ears.clone().map(Ear::new);
+            Ok((at, tokio::spawn(run(sockets, spec, catch, ears))))
         };
         self.ports.switch(ready, start).await;
     }
@@ -113,8 +120,12 @@ impl Takers {
     }
 }
 
-async fn run(sockets: Sockets, spec: TakeSpec, mut catch: Catch) {
+async fn run(sockets: Sockets, spec: TakeSpec, mut catch: Catch, ears: [Ear; 2]) {
     let Sockets { tcp, udp } = sockets;
+    let tproxy = spec.kind == TakeKind::Tproxy;
+    let any = spec.address.ip().is_unspecified();
+    let [mut ear, mut ear6] = ears;
+    let (v4, v6) = (tproxy && spec.address.is_ipv4(), tproxy && spec.address.is_ipv6());
     loop {
         tokio::select! {
             (conn, from) = next_conn(&tcp) => {
@@ -129,7 +140,85 @@ async fn run(sockets: Sockets, spec: TakeSpec, mut catch: Catch) {
                     catch.udp(from, to, data, back);
                 }
             }
+            (from, ping) = ear.next(false), if v4 || v6 && any => catch.ping_from_afar(from, ping),
+            (from, ping) = ear6.next(true), if v6 => catch.ping_from_afar(from, ping),
             () = catch.tidy() => {}
+        }
+    }
+}
+
+/// 听防火墙转来的 ping。
+struct Ear {
+    turn: Arc<Semaphore>,
+    open: Option<(tproxy::Pings, OwnedSemaphorePermit)>,
+}
+
+impl Ear {
+    fn new(turn: Arc<Semaphore>) -> Self {
+        Self { turn, open: None }
+    }
+
+    /// 下一个。别的口子在听就等它关，系统不许听就一直等着，不碍别的事。
+    async fn next(&mut self, v6: bool) -> (IpAddr, Afar) {
+        let pings = match &self.open {
+            Some((pings, _)) => pings,
+            None => {
+                let Ok(turn) = self.turn.clone().acquire_owned().await else {
+                    return std::future::pending().await;
+                };
+                match tproxy::Pings::listen(v6) {
+                    Ok(pings) => &self.open.insert((pings, turn)).0,
+                    Err(e) => {
+                        tracing::warn!("听不到别的设备的 ping：{e}。给程序加上 CAP_NET_RAW 就行");
+                        self.turn.close();
+                        return std::future::pending().await;
+                    }
+                }
+            }
+        };
+        loop {
+            let mut buf = Buf::large();
+            let heard = match pings.recv(&mut buf).await {
+                Ok(heard) => heard,
+                Err(e) => {
+                    tracing::warn!("透明代理收 ping 出错：{e}");
+                    sleep(PAUSE).await;
+                    continue;
+                }
+            };
+            let body = buf.get(heard.body.clone()).unwrap_or_default();
+            // 过我们这一个路由器也要减一，减没了的就到不了。
+            let Some(hops) = heard.hops.checked_sub(1).filter(|hops| *hops > 0) else { continue };
+            if let Some((id, ask)) = stack::asked(heard.from.ip(), heard.to, hops, body) {
+                return (heard.from.ip(), Afar { from: heard.from, to: heard.to, id, ask });
+            }
+        }
+    }
+}
+
+/// 别的设备的一问。
+struct Afar {
+    from: SocketAddr,
+    to: IpAddr,
+    id: u16,
+    ask: Ask,
+}
+
+impl Asked for Afar {
+    fn to(&self) -> IpAddr {
+        self.to
+    }
+
+    fn ask(&self) -> &Ask {
+        &self.ask
+    }
+
+    fn answer(&self, pong: &Pong) {
+        let body = stack::reply(self.to.is_ipv6(), self.id, self.ask.seq, &pong.data);
+        // 回来也要过我们这一个。
+        let hops = pong.hops.unwrap_or(64).saturating_sub(1).max(1);
+        if let Err(e) = tproxy::echo_as(self.to, self.from, hops, &body) {
+            tracing::debug!("ping 的回音送不回去：{e}");
         }
     }
 }

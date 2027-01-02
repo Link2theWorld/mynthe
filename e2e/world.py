@@ -6,10 +6,12 @@
 """
 import asyncio, collections, ipaddress, json, os, pathlib, random, re, signal, socket, struct, subprocess, sys, tempfile, time
 
-from fake_net import METHOD, PASSWORD, reply
+from fake_net import METHOD, PASSWORD, names_over_tcp, reply
 
 WORK = pathlib.Path(tempfile.mkdtemp())
 LINE = ("198.51.100.1", 18001)
+LINE_PORTS = range(18001, 18050)  # 各种线路的服务器都开在这一段
+BIG = 3_000_000
 # 两根网线：网卡名、家里的地址、外面的地址。
 WIRES = [("h0", "10.1.0.2", "10.1.0.1", "2001:db8:1::2", "2001:db8:1::1"),
          ("h1", "10.2.0.2", "10.2.0.1", "2001:db8:2::2", "2001:db8:2::1")]
@@ -34,6 +36,14 @@ async def greet(reader, writer):
             data = await reader.read(2000)
         who = "直连" if home_address(writer.get_extra_info("peername")[0]) else "线路"
         writer.write(f"{who} ".encode())
+        if data.startswith(b"get"):  # 一大段，数一数少没少
+            writer.write(b"x" * BIG)
+        if data.startswith(b"put"):
+            size = len(data)
+            # 有的服务端不转告“我说完了”，照说好的长度数。
+            while size < BIG + 3 and (more := await reader.read(1 << 16)):
+                size += len(more)
+            writer.write(str(size).encode())
         if data.startswith(b"slow"):  # 一直慢慢地发，看换网络时断不断
             while not writer.is_closing():
                 writer.write(b".")
@@ -62,7 +72,7 @@ def datagrams(v6, port):
         data, extra, _, at = s.recvmsg(2000, 200)
         info = extra[0][2]
         back = info[:16] + bytes(4) if v6 else bytes(4) + info[8:12] + bytes(4)
-        answer = reply(data) if port == 53 else ("直连" if home_address(at[0]) else "线路").encode()
+        answer = reply(data) if port == 53 else data if data.startswith(b"echo") else ("直连" if home_address(at[0]) else "线路").encode()
         try:
             s.sendmsg([answer], [(level, option, back)], 0, at)
         except OSError:
@@ -76,7 +86,7 @@ def nobody_listens(rest):
     if rest[:2] != b"\x03\x03" or len(was) < 24:
         return False
     source, port = ipaddress.ip_address(was[12:16]), struct.unpack("!H", was[(was[0] & 15) * 4:][:2])[0]
-    return was[9] == 17 and (str(source), port) == LINE
+    return was[9] == 17 and str(source) == LINE[0] and port in LINE_PORTS
 
 
 def watch(card, seen):
@@ -104,7 +114,7 @@ def watch(card, seen):
         if kind in (1, 58) and str(to) in {w[2] for w in WIRES} | {w[4] for w in WIRES}:
             return
         port = struct.unpack("!H", rest[2:4])[0] if kind in (6, 17) else None
-        if (str(to), port) == LINE or kind == 1 and str(to) == LINE[0] and nobody_listens(rest):
+        if str(to) == LINE[0] and port in LINE_PORTS or kind == 1 and str(to) == LINE[0] and nobody_listens(rest):
             return
         name = {6: "tcp", 17: "udp", 1: "icmp", 58: "icmp6"}.get(kind, kind)
         name = f"{name} {rest[0]}/{rest[1]}" if kind in (1, 58) else name
@@ -128,13 +138,13 @@ async def outside():
         run(f"ip route add {net} dev {out} table local")
         run(f"ip -6 route add {net6} dev {out} table local")
     for v6 in [False, True]:
-        for port in PORTS:
+        for port in PORTS + [53]:
             s = socket.socket(socket.AF_INET6 if v6 else socket.AF_INET)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             if v6:
                 s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             s.bind(("::" if v6 else "0.0.0.0", port))
-            await asyncio.start_server(greet, sock=s, backlog=1000)
+            await asyncio.start_server(names_over_tcp if port == 53 else greet, sock=s, backlog=1000)
         for port in PORTS + [53]:
             datagrams(v6, port)
     seen = open(sys.argv[3], "a")

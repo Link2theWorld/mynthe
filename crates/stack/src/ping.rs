@@ -100,14 +100,33 @@ impl<'a> Echo<'a> {
     }
 }
 
-/// 拼好一个问，交给系统去发。IPv6 的校验和要看从哪里出去，由系统填。
+/// 拼好一个问，交给系统去发。
 pub fn message(v6: bool, id: u16, ask: &Ask) -> Vec<u8> {
-    let mut body = Echo { asks: true, id, seq: ask.seq, data: &ask.data }.body(v6);
+    by_system(v6, &Echo { asks: true, id, seq: ask.seq, data: &ask.data })
+}
+
+/// 拼好一个答，交给系统去发。
+pub fn reply(v6: bool, id: u16, seq: u16, data: &[u8]) -> Vec<u8> {
+    by_system(v6, &Echo { asks: false, id, seq, data })
+}
+
+/// IPv6 的校验和要看从哪里出去，由系统填。
+fn by_system(v6: bool, echo: &Echo<'_>) -> Vec<u8> {
+    let mut body = echo.body(v6);
     if !v6 {
         let sum = checksum_finish(checksum_add(0, &body));
         write_u16(&mut body, 2, sum);
     }
     body
+}
+
+/// 认出系统交来的一个问，`body` 是 IP 头后面的部分。给出编号和问的什么。
+pub fn asked(from: IpAddr, to: IpAddr, hops: u8, body: &[u8]) -> Option<(u16, Ask)> {
+    let proto = if to.is_ipv6() { PROTO_ICMPV6 } else { PROTO_ICMPV4 };
+    let total_len = body.len();
+    let head = IpHead { src: from, dst: to, proto, hops, header_len: 0, total_len };
+    let echo = Echo::parse(&head, body).filter(|echo| echo.asks)?;
+    Some((echo.id, Ask { hops, seq: echo.seq, data: Bytes::copy_from_slice(echo.data) }))
 }
 
 /// 来了一个 ICMP 报文。问我们自己的马上回，答我们的交给等着的，问别人的拿出来。

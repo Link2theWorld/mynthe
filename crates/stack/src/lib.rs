@@ -31,7 +31,7 @@ use crate::driver::Driver;
 use crate::engine::{Command, Engine, arrivals_channel};
 use crate::packet::DEFAULT_TTL;
 use crate::ping::Echo;
-pub use crate::ping::message;
+pub use crate::ping::{asked, message, reply};
 use crate::stream::{ConnId, ConnectFuture, StreamState, WakeHub};
 use crate::tcp_wire::{TCP_ACK, TCP_MIN_HDR, TCP_SYN, build_tcp_control, parse_tcp};
 use crate::udp::UdpShared;
