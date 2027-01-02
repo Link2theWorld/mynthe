@@ -35,4 +35,5 @@ web.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+line.workspace = true
 tokio = { workspace = true, features = ["full", "test-util"] }

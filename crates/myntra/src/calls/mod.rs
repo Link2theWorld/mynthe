@@ -183,7 +183,7 @@ fn hello(host: &Host, params: Option<&RawValue>) -> Answer {
 }
 
 fn features() -> Value {
-    json!({ "mitm": false, "ech": false, "systemStack": false })
+    json!({ "mitm": false, "ech": true, "systemStack": false })
 }
 
 /// 会什么。界面据此决定显示哪些选项，所以只写真会的。
@@ -192,7 +192,7 @@ fn able() -> Value {
         "implementation": "mynthe",
         "version": env!("CARGO_PKG_VERSION"),
         "proxyTypes": ["direct", "reject", "ss", "vmess", "vless", "trojan", "hysteria2", "naive",
-            "wireguard", "2simple"],
+            "wireguard", "2simple", "http", "socks5"],
         "transports": ["ws", "grpc", "h2", "http", "xhttp", "httpupgrade"],
         "ruleTypes": ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-REGEX",
             "DOMAIN-WILDCARD", "GEOSITE", "GEOIP", "SRC-GEOIP", "IP-CIDR", "IP-CIDR6",

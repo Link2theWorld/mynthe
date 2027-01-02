@@ -485,3 +485,17 @@ async fn a_check_says_what_a_change_would_say() {
         }
     }
 }
+
+/// 界面照这张表决定哪些线路能新建：真会的一样都不能漏。
+#[tokio::test]
+async fn every_kind_of_line_is_listed() {
+    let mut ui = Ui::new("会什么").await;
+    ui.greet().await;
+    let able = ui.ask("core.capabilities", json!({})).await.unwrap();
+    for kind in line::KINDS {
+        let name = if kind.name == "hy2" { "hysteria2" } else { kind.name };
+        let listed = able["proxyTypes"].as_array().unwrap().contains(&json!(name));
+        assert!(listed, "表里没有 {name}");
+    }
+    assert_eq!(able["features"]["ech"], true);
+}

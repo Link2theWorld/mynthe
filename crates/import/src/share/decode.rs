@@ -10,6 +10,7 @@ use crate::hide::to_opts;
 use crate::line_other::parse_wg_reserved_str;
 use crate::share::Raw;
 use crate::share::decode_v::{decode_trojan, decode_vless, decode_vmess};
+use crate::share::plain::decode_plain;
 use crate::text::{
     decode_base64, normalize_cidr, normalize_host, normalize_hy2_ports, normalize_key32_std,
     parse_query, percent_decode, split_host_port, split_host_port_raw, strip_bom,
@@ -61,6 +62,7 @@ fn decode_single(trimmed: &str) -> Option<Raw> {
         "vmess" => decode_vmess(body),
         "wireguard" | "wg" => decode_wg(body),
         "2simple" => decode_two_simple(body),
+        scheme @ ("http" | "https" | "socks" | "socks5" | "socks5h") => decode_plain(scheme, body),
         _ => None,
     }
 }

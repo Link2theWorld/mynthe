@@ -57,8 +57,9 @@ pub(crate) fn parse_link(text: &str) -> Result<(LineDraft, Vec<Note>), ImportErr
         "hysteria" => return Err(ImportError::Unsupported("不支持旧版 hysteria 协议")),
         "anytls" => return Err(ImportError::Unsupported("不支持 anytls 协议")),
         "snell" => return Err(ImportError::Unsupported("不支持 snell 协议")),
-        "socks" | "socks5" => return Err(ImportError::Unsupported("不支持 socks 协议")),
-        "http" | "https" => return Err(ImportError::Unsupported("不支持 http 代理协议")),
+        "socks" | "socks5" | "socks5h" | "http" | "https" => {
+            crate::share::plain(&scheme, body, &mut notes)?
+        }
         _ => return Err(ImportError::Unknown),
     };
     Ok((line, notes))

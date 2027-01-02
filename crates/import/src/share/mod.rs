@@ -8,6 +8,7 @@ mod decode_v;
 pub(crate) mod encode;
 mod encode_v;
 mod inspect;
+mod plain;
 mod ruleset;
 
 #[cfg(test)]
@@ -37,7 +38,21 @@ pub fn check_line(line: &Raw) -> Option<String> {
 
 /// 读 `2simple://` 链接。
 pub(crate) fn two_simple(body: &str, notes: &mut Vec<crate::Note>) -> Option<model::LineDraft> {
-    let line = inspect::json_map_to_val(&decode::decode_two_simple(body)?, 0)?;
+    to_line(&decode::decode_two_simple(body)?, notes)
+}
+
+/// 读普通代理的链接。只是一个网址的，不是线路。
+pub(crate) fn plain(
+    scheme: &str,
+    body: &str,
+    notes: &mut Vec<crate::Note>,
+) -> Result<model::LineDraft, ImportError> {
+    let raw = plain::decode_plain(scheme, body).ok_or(ImportError::Unknown)?;
+    to_line(&raw, notes).ok_or(ImportError::Syntax { line: 1 })
+}
+
+fn to_line(raw: &Raw, notes: &mut Vec<crate::Note>) -> Option<model::LineDraft> {
+    let line = inspect::json_map_to_val(raw, 0)?;
     Some(crate::line::parse_proxy_yaml(&line, notes)?.1)
 }
 

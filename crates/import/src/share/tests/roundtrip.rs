@@ -199,3 +199,49 @@ fn two_simple_becomes_a_line() {
     raw.insert("skip-cert-verify".into(), true.into());
     assert!(check_line(&raw).is_some_and(|why| why.contains("正式证书")));
 }
+
+/// 普通代理的链接：几种常见写法都认，转回去再读还是一样。
+#[test]
+fn plain_proxies_have_links_too() {
+    let text = |raw: &crate::share::Raw, key: &str| {
+        raw.get(key).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+    };
+    let some = |s: &str| Some(s.to_owned());
+    let first = assert_roundtrip_link("socks5://a:p%40b@s.example:1080#%E7%94%B2");
+    assert_eq!((text(&first, "type"), text(&first, "name")), (some("socks5"), some("甲")));
+    assert_eq!((text(&first, "username"), text(&first, "password")), (some("a"), some("p@b")));
+    // 名字和密码合起来做了 base64，和整段都做了的。
+    for link in ["socks://YTpw@s.example:1080#x", "socks://YTpwQHMuZXhhbXBsZToxMDgw#x"] {
+        let raw = assert_roundtrip_link(link);
+        assert_eq!((text(&raw, "username"), text(&raw, "password")), (some("a"), some("p")));
+        assert_eq!((text(&raw, "server"), text(&raw, "port")), (some("s.example"), some("1080")));
+    }
+    let open = assert_roundtrip_link("http://[2001:db8::1]:8080");
+    assert_eq!((text(&open, "type"), text(&open, "tls")), (some("http"), None));
+    assert_eq!(text(&open, "username"), None);
+    let tls = assert_roundtrip_link("https://a:b@s.example:443?sni=n.example&insecure=1#y");
+    assert_eq!((text(&tls, "type"), text(&tls, "tls")), (some("http"), some("true")));
+    assert_eq!(text(&tls, "sni"), some("n.example"));
+
+    // 订阅里夹着的网址不是线路。
+    for page in [
+        "https://example.com",
+        "https://example.com/help",
+        "https://example.com:443/help",
+        "http://example.com/a@b:1",
+        "socks5://:1",
+    ] {
+        assert!(decode_link(page).is_empty(), "{page}");
+        assert!(crate::link(page).is_err(), "{page}");
+    }
+    // 换成计划也一样认。
+    for (link, kind) in [
+        ("socks5://a:b@s.example:1080#x", "socks5"),
+        ("http://s.example:8080#x", "http"),
+        ("https://a:b@s.example:443#x", "http"),
+    ] {
+        let (line, _) = crate::link(link).unwrap();
+        assert_eq!((&*line.kind, &*line.name), (kind, "x"));
+        assert_eq!(line.settings.contains_key("secure"), link.starts_with("https"));
+    }
+}

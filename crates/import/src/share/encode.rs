@@ -13,6 +13,7 @@ use crate::hide::to_link;
 use crate::line_other::parse_wg_reserved_str;
 use crate::share::Raw;
 use crate::share::encode_v::{encode_trojan, encode_vless, encode_vmess};
+use crate::share::plain::encode_plain;
 use crate::text::{encode_base64url_nopad, normalize_hy2_ports};
 
 /// 一条线路换成分享链接；没有通用链接写法的协议返回 `None`。
@@ -27,6 +28,8 @@ pub(crate) fn encode_link(line: &Raw) -> Option<String> {
         "vmess" => encode_vmess(line),
         "wireguard" | "wg" => encode_wg(line),
         "2simple" => encode_two_simple(line),
+        "http" => encode_plain(line, false),
+        "socks5" => encode_plain(line, true),
         _ => None,
     }
 }
