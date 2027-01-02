@@ -23,6 +23,8 @@ mod windows;
 mod windows_card;
 #[cfg(windows)]
 mod windows_names;
+#[cfg(windows)]
+mod windows_records;
 
 #[cfg(test)]
 mod tests;

@@ -62,6 +62,42 @@ fn records() -> usize {
     said(&["powershell", "-NoProfile", "-NonInteractive", "-Command", ask]).trim().parse().unwrap()
 }
 
+/// 直接写出去：测试过了的话，`println!` 说的会被吞掉，日志里就看不到了。
+#[cfg(windows)]
+fn tell(text: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
+
+/// 系统照着查重名的登记，一张网卡一个文件夹。
+#[cfg(windows)]
+const CARDS_KEPT: &str =
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Network\{4D36E972-E325-11CE-BFC1-08002BE10318}";
+
+/// 没过的时候，把系统记着的网卡全写进日志：叫什么、是什么设备、还在不在。
+struct Look;
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        if std::thread::panicking() {
+            let ask = r"Get-ChildItem -LiteralPath ('Registry::' + $args[0]) | ForEach-Object {
+                $c = Get-ItemProperty -LiteralPath ($_.PSPath + '\Connection') -ErrorAction SilentlyContinue
+                if ($c) {
+                    $d = Get-PnpDevice -InstanceId $c.PnpInstanceID -ErrorAction SilentlyContinue
+                    '{0} | {1} | {2} | {3} | {4}' -f $c.Name, $_.PSChildName, $c.PnpInstanceID, $d.FriendlyName, $d.Present
+                }
+            }
+            Get-NetAdapter -IncludeHidden | Sort-Object Name |
+                ForEach-Object { '{0} | {1} | {2} | {3}' -f $_.Name, $_.InterfaceGuid, $_.InterfaceDescription, $_.Status }";
+            let ask = ask.replace("$args[0]", &format!("'{CARDS_KEPT}'"));
+            let ask = ask.replace("HKLM\\", "HKEY_LOCAL_MACHINE\\");
+            tell("== 登记着的：名字 | 编号 | 设备 | 描述 | 还在不在；下面是接口表里的 ==");
+            tell(&said(&["powershell", "-NoProfile", "-NonInteractive", "-Command", &ask]));
+        }
+    }
+}
+
 /// 只接管一小段没人用的地址，测试机自己的联网不受影响。
 fn open(name: &str) -> Result<Tun, TunError> {
     Tun::open(&TunSpec {
@@ -110,6 +146,7 @@ fn kill(mut child: Child) {
 #[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
 async fn nothing_is_left_behind() {
     only_on_test_machines();
+    let _look = Look;
     if let Ok(name) = std::env::var(CHILD) {
         let start = Instant::now();
         let tun = match open(&name) {
@@ -209,6 +246,7 @@ fn killed_again_and_again(name: &str, before: &str) {
 #[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
 async fn v6_fails_at_once_when_it_is_off() {
     only_on_test_machines();
+    let _look = Look;
     for name in CARDS {
         let tun = Tun::open(&TunSpec {
             name: name.into(),
@@ -252,6 +290,7 @@ async fn v6_fails_at_once_when_it_is_off() {
 #[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
 fn the_card_is_what_it_was_told_to_be() {
     only_on_test_machines();
+    let _look = Look;
     const ID: &str = "6F0E4C52-93B1-4E0A-9D55-2B7C1A8E4F30";
     const OTHER_ID: &str = "1D2B7A94-5C08-4F6E-8E17-90A3C4D5B6F7";
     const LOCK: &str = "q7f3k9x2";
@@ -298,4 +337,94 @@ fn the_card_is_what_it_was_told_to_be() {
     wait(false);
     let now = records();
     assert!(now <= at_first + 1, "记录越积越多：{at_first} 变成 {now}");
+}
+
+/// 一张早就不在的网卡，接口表里没有它，只剩名字还登记着。丢掉就抹掉。
+#[cfg(windows)]
+struct Gone(String);
+
+#[cfg(windows)]
+impl Gone {
+    fn new(id: &str, name: &str, device: &str) -> Self {
+        let gone = Self(format!(r"{CARDS_KEPT}\{{{id}}}"));
+        let at = gone.place();
+        for (what, text) in [("Name", name), ("PnpInstanceID", device)] {
+            said(&["reg", "add", &at, "/v", what, "/t", "REG_SZ", "/d", text, "/f"]);
+        }
+        assert!(gone.shown().contains(name), "没登记上：{}", gone.shown());
+        gone
+    }
+
+    fn place(&self) -> String {
+        format!(r"{}\Connection", self.0)
+    }
+
+    /// 现在登记的是什么。
+    fn shown(&self) -> String {
+        said(&["reg", "query", &self.place(), "/v", "Name"]).trim().to_owned()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Gone {
+    fn drop(&mut self) {
+        said(&["reg", "delete", &self.0, "/f"]);
+    }
+}
+
+/// 名字被早就不在的网卡占着时，系统会悄悄在后面加个号码。没写名字的换一个，一定开得起来；
+/// 写明名字的不许悄悄换；占着它的是没了的 Wintun 网卡（换过编号、升级以后），要能接着用这个名字。
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "要管理员，会真改系统设置，只在测试机上跑"]
+async fn a_name_held_by_a_card_long_gone() {
+    only_on_test_machines();
+    let _look = Look;
+    const OLD: &str = "5B8E2D10-7C43-4F19-A6D2-E0934B7F1C58";
+    const MOVED: [&str; 2] =
+        ["A41C7E93-0D52-4B86-9F3E-61D8B25C07FA", "C96F3B08-E2A7-4D15-8B40-7A15F9D3E624"];
+    wait(false);
+    let free = |when: &str| {
+        let start = Instant::now();
+        let tun = open("").unwrap_or_else(|e| panic!("{when}，没写名字也开不起来：{e}"));
+        let (name, took) = (tun.name().to_owned(), start.elapsed());
+        drop(tun);
+        wait(false);
+        tell(&format!("{when}，没写名字：{name}，用了 {took:?}"));
+        name
+    };
+    let name = free("名字没人占");
+    let old = Gone::new(OLD, &name, r"PCI\VEN_1AF4&DEV_1000&SUBSYS_00000000&REV_00\0");
+    let others: Vec<_> = (0..3).map(|_| free("名字被占着")).collect();
+    let strict = open(&name).map(|tun| tun.name().to_owned());
+    wait(false);
+    tell(&format!("名字被占着，写明要 {name}：{strict:?}，登记的是 {}", old.shown()));
+    drop(old);
+
+    let old = Gone::new(OLD, "mynthe-old", &format!(r"SWD\WINTUN\{{{OLD}}}"));
+    let again = open("mynthe-old").map(|tun| tun.name().to_owned());
+    wait(false);
+    tell(&format!("没了的 Wintun 占着，写明要它：{again:?}，登记的变成 {}", old.shown()));
+    drop(old);
+
+    // 真的开一张、强行结束，再换个编号用同一个名字。
+    let moved = MOVED.map(|id| {
+        let child = start("mynthe-moved", &[("MYNTHE_CARD_ID", id)])?;
+        wait(true);
+        kill(child);
+        Ok::<_, String>(())
+    });
+    wait(false);
+    tell(&format!("强行结束以后换个编号，用同一个名字：{moved:?}"));
+
+    // 都试完、都写进日志了再判断，一趟就看得全。
+    for other in &others {
+        let number = other.strip_prefix("Ethernet ").and_then(|n| n.parse::<u32>().ok());
+        assert!(number.is_some() && *other != name, "不像系统自己起的，或者撞名了：{other}");
+        assert_eq!(*other, others[0], "每次都换，会越攒越多");
+    }
+    assert_eq!(again.unwrap(), "mynthe-old");
+    assert!(moved.iter().all(Result::is_ok), "换了编号就开不起来：{moved:?}");
+    // 系统真的认为名字有主，前面没写名字的那几遍才算数。
+    assert!(matches!(strict, Err(TunError::Renamed(_))), "悄悄换了，或者没骗过系统：{strict:?}");
 }

@@ -7,12 +7,12 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use model::{Net, Own, Routes, TunSpec};
 
-use super::FUZZ;
 use super::netlink::{
     self, NetlinkMsg, RT_TABLE_MAIN, RTN_UNICAST, RTN_UNREACHABLE, RouteSpec, RuleSpec,
 };
 use super::plan::{self, TargetOs, V4Prefix, V6Prefix};
 use super::rtmsg::{self, RTF_HOST, RTM_ADD, RTM_DELETE, RTM_GET, RouteAddr, RouteTarget};
+use super::{FUZZ, TunError};
 
 fn own(text: &str) -> Own {
     let (ip, bits) = text.split_once('/').unwrap();
@@ -66,8 +66,12 @@ fn prepare_validates_addresses_and_mtu() {
         take_names: true,
     };
     assert!(plan::prepare(&spec, TargetOs::Linux).is_ok());
+    // Mac 上我们自己会再加一个 IPv6 地址，写的太小就抬高，不能说是写错了。
+    assert_eq!(plan::prepare(&spec, TargetOs::MacOs).unwrap().mtu, 1280);
+    assert_eq!(plan::prepare(&spec, TargetOs::Windows).unwrap().mtu, 576);
     spec.mtu = 575;
     assert!(plan::prepare(&spec, TargetOs::Linux).is_err());
+    assert!(plan::prepare(&spec, TargetOs::MacOs).is_err());
 
     spec.address.push(own("fd00::1/64"));
     spec.mtu = 1279;
@@ -86,6 +90,61 @@ fn the_picked_name_is_free_and_says_nothing() {
     let taken = |name: &str| ["Ethernet 2", "Ethernet 3"].contains(&name);
     assert_eq!(plan::pick_name("Ethernet ", 2, taken).unwrap(), "Ethernet 4");
     assert_eq!(plan::pick_name("tun", 0, |_| true), None);
+}
+
+/// 系统在名字后面加了号码时：写明名字的算没开成，没写的换几个再试，最后也一定开得起来。
+#[test]
+fn a_name_the_system_changed_stops_only_those_who_asked_for_it() {
+    use plan::{Named, settle_name};
+    use std::cell::Cell;
+
+    /// 开着的网卡。不对的要先关掉，才能开下一张。
+    struct Open<'a>(&'a Cell<u32>);
+    impl Drop for Open<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() - 1);
+        }
+    }
+    let open = Cell::new(0);
+    // 挑到第几个名字时系统照给。写零就是每次都改。
+    let make = |good: usize| {
+        let open = &open;
+        move |tried: &mut Vec<String>| {
+            assert_eq!(open.get(), 0, "上一张还没关");
+            let wanted = format!("Ethernet {}", tried.len() + 2);
+            tried.push(wanted.clone());
+            open.set(1);
+            let real =
+                if tried.len() == good { wanted.to_uppercase() } else { format!("{wanted} 1") };
+            Ok(Named { wanted, real, card: Open(open) })
+        }
+    };
+    let real = |strict, good| settle_name(strict, make(good)).map(|made| made.real);
+    assert_eq!(real(true, 1).unwrap(), "ETHERNET 2");
+    assert!(matches!(real(true, 2), Err(TunError::Renamed(name)) if &*name == "Ethernet 2 1"));
+    assert_eq!(real(false, 1).unwrap(), "ETHERNET 2");
+    assert_eq!(real(false, 3).unwrap(), "ETHERNET 4");
+    assert_eq!(real(false, 0).unwrap(), "Ethernet 4 1");
+    assert_eq!(open.get(), 0);
+
+    // 挑好以后才被人占的，换一个再试；连挑都挑不成的、没有权限的，马上说。
+    let (times, taken) = (Cell::new(0), || TunError::Taken("".into()));
+    let count = |strict, picks: bool, why: fn() -> TunError| {
+        times.set(0);
+        let made = settle_name::<()>(strict, |tried| {
+            times.set(times.get() + 1);
+            if picks {
+                tried.push(format!("{}", times.get()));
+            }
+            Err(why())
+        });
+        assert!(made.is_err());
+        times.get()
+    };
+    assert_eq!(count(false, true, taken), 3);
+    assert_eq!(count(false, false, taken), 1);
+    assert_eq!(count(true, true, taken), 1);
+    assert_eq!(count(false, true, || TunError::Denied), 1);
 }
 
 /// 网卡的编号每次开都一样，才不会每被强行结束一次就多留一条记录。

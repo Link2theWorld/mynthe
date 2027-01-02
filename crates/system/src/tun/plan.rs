@@ -5,13 +5,23 @@
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::time::{Duration, Instant};
 
 use model::{Net, Own, Routes, TunSpec};
+
+use crate::tun::TunError;
 
 /// Linux 与 macOS 网卡名长度上限（含末尾 NUL 为 16，见 POSIX `<net/if.h>` `IFNAMSIZ`）。
 const UNIX_MAX_NAME_LEN: usize = 15;
 /// Windows 适配器别名上限（与 `model::plan::check` 保持一致）。
 const WINDOWS_MAX_NAME_LEN: usize = 127;
+
+/// 没写名字时，最多试几个名字。一张网卡开了再关不到一秒。
+#[cfg_attr(not(windows), allow(dead_code))]
+const MOST_NAMES: usize = 3;
+/// 已经花了这么久就不再换名字。
+#[cfg_attr(not(windows), allow(dead_code))]
+const LONGEST: Duration = Duration::from_secs(10);
 
 /// IPv4 最小 MTU（RFC 791 第 3.1 节）。
 const MIN_MTU_V4: u16 = 576;
@@ -92,12 +102,14 @@ pub(crate) fn prepare(
     if v4_addrs.is_empty() {
         return Err(("虚拟网卡缺少 IPv4 地址", io::Error::from(io::ErrorKind::InvalidInput)));
     }
-    // Mac 上不接 IPv6 时也要先给网卡一个 IPv6 地址，才拒绝得了（见 `macos.rs`）。
-    let carries_v6 = !v6_addrs.is_empty() || os == TargetOs::MacOs && spec.routes == Routes::All;
-    let min_mtu = if carries_v6 { MIN_MTU_V6 } else { MIN_MTU_V4 };
+    let min_mtu = if v6_addrs.is_empty() { MIN_MTU_V4 } else { MIN_MTU_V6 };
     if spec.mtu < min_mtu {
         return Err(("虚拟网卡 MTU 太小", io::Error::from(io::ErrorKind::InvalidInput)));
     }
+    // Mac 上不接 IPv6 时也要先给网卡一个 IPv6 地址，才拒绝得了（见 `macos.rs`）。那是我们自己加的，
+    // 写的 MTU 放不下它的话抬高一点，不算写错。
+    let adds_v6 = os == TargetOs::MacOs && spec.routes == Routes::All;
+    let mtu = if adds_v6 { spec.mtu.max(MIN_MTU_V6) } else { spec.mtu };
     let mut except = spec.except.clone();
     if os == TargetOs::MacOs {
         except.extend(mac_keeps());
@@ -116,7 +128,7 @@ pub(crate) fn prepare(
     {
         routes.v4.push(V4Prefix { addr, bits: 32 });
     }
-    Ok(CheckedSpec { name, v4_addrs, v6_addrs, mtu: spec.mtu, routes, names })
+    Ok(CheckedSpec { name, v4_addrs, v6_addrs, mtu, routes, names })
 }
 
 /// Mac 上留给系统的两段。路由的地址部分全是零时（`0.0.0.0/1`、`::/1`），Mac 把它当成默认路由：
@@ -147,7 +159,48 @@ fn names_server(own: Ipv4Addr, bits: u8) -> Ipv4Addr {
 /// 不写软件自己的名字：网卡名是本机每个程序都看得到的。
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn pick_name(base: &str, first: u32, taken: impl Fn(&str) -> bool) -> Option<String> {
-    (first..first + 100).map(|n| format!("{base}{n}")).find(|name| !taken(name))
+    (first..first + 1000).map(|n| format!("{base}{n}")).find(|name| !taken(name))
+}
+
+/// 系统认不认这两个名字是同一个：不分大小写。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// 开好的一张网卡：要的名字、系统真正给的名字。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) struct Named<T> {
+    pub(crate) wanted: String,
+    pub(crate) real: String,
+    pub(crate) card: T,
+}
+
+/// 开一张名字对得上的网卡。`make` 挑一个没试过的名字，记进清单，再去开。
+///
+/// 计划里写明名字的（`strict`），对不上就算没开成：断网保护是照名字认它的。没写的绝不能因为名字
+/// 开不了：换几个再试，都对不上就用系统给的，下面全照真正的名字办。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn settle_name<T>(
+    strict: bool,
+    mut make: impl FnMut(&mut Vec<String>) -> Result<Named<T>, TunError>,
+) -> Result<Named<T>, TunError> {
+    let (start, mut tried) = (Instant::now(), Vec::new());
+    loop {
+        let before = tried.len();
+        let made = make(&mut tried);
+        let last = strict || tried.len() >= MOST_NAMES || start.elapsed() > LONGEST;
+        match made {
+            Ok(made) if same_name(&made.wanted, &made.real) => return Ok(made),
+            Ok(made) if strict => return Err(TunError::Renamed(made.real.into())),
+            Ok(made) if last => return Ok(made),
+            // 挑好以后才被人占了。连挑都没挑成的，是另一个核心开着，换名字没用。
+            Err(TunError::Taken(_)) if !last && tried.len() > before => {}
+            // 名字不对的那张在这里丢掉，先关了它再开下一张。
+            Ok(made) => drop(made),
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// 编号照系统的写法写出来（RFC 9562 第 4 节）。

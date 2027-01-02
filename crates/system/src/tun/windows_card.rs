@@ -6,7 +6,7 @@
 //! 名字有三种占法，处理不一样：
 //! - 真有程序在用：不抢。是不是另一个核心，看一把跟着进程走的锁，进程一没系统就放开。
 //! - 我们上次被强行结束留下的：编号和算出来的一样，锁又没人拿着。等它走干净，接着用那条记录。
-//! - 网卡早没了，只剩名字还登记在系统里：当没人用。
+//! - 网卡早没了，只剩名字还登记在系统里：写明了要这个名字的，让它让出来；没写的换一个，不去碰它。
 //!
 //! 编号、描述和锁的名字可以由启动核心的程序用环境变量指定（`CARD_ID` 那几个）。算出来的编号别的程序
 //! 照着也算得出来，能拿它认出这是哪个软件；每台电脑随机取一个，就只有启动的程序自己认得。
@@ -34,7 +34,8 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::core::GUID;
 
 use crate::tun::TunError;
-use crate::tun::plan::{card_id, id_text, parse_id, pick_name};
+use crate::tun::plan::{card_id, id_text, parse_id, pick_name, same_name};
+use crate::tun::windows_records as records;
 
 /// 自己上次留下的正在消失，最多等它这么久。
 const OURS: Duration = Duration::from_secs(10);
@@ -59,7 +60,8 @@ pub(crate) struct Seat {
 }
 
 impl Seat {
-    pub(crate) fn take(wanted: Option<&str>) -> Result<Self, TunError> {
+    /// `tried` 是这次已经试过、不行的名字，没写名字时不再挑它们。
+    pub(crate) fn take(wanted: Option<&str>, tried: &[String]) -> Result<Self, TunError> {
         // 写了却不能用就不开：启动的程序照自己给的编号找这张网卡，悄悄换一个它会以为没开。
         let given = told(CARD_ID)
             .map(|text| parse_id(&text).ok_or_else(|| bad("MYNTHE_CARD_ID 不是网卡编号")))
@@ -76,12 +78,16 @@ impl Seat {
         }
         let lock_for = |id| lock.clone().unwrap_or_else(|| format!("{{{}}}", id_text(id)));
         let own_id = |name: &str| given.unwrap_or_else(|| own_id(name));
+        let old = if wanted.is_none() { records::all() } else { Vec::new() };
         let name = match wanted {
             Some(name) => name.to_owned(),
             None => pick_name("Ethernet ", 2, |name| {
                 let id = own_id(name);
                 // 拔掉的真网卡也算占着，不然它插回来时会被改名；自己上次留下的不算。
-                let other = Card::named(name).is_some_and(|c| c.id != Some(id));
+                // 有的早就不在了，网络接口表里查不到，系统却还当名字有主，所以登记也要看。
+                let other = tried.iter().any(|t| same_name(t, name))
+                    || Card::named(name).is_some_and(|c| c.id != Some(id))
+                    || old.iter().any(|r| r.id != id && same_name(&r.name, name));
                 // 锁是指定的时候，换哪个名字都是同一把，下面再等它。
                 let shared = given.is_some() || lock.is_some();
                 other || !shared && Lock::take(&lock_for(id)).is_none()
@@ -113,11 +119,14 @@ impl Seat {
             let (why, patience) = match self.holder() {
                 Some(card) if card.id == Some(self.id) => (format!("上次留下的，{card}"), OURS),
                 Some(card) => (format!("别的程序的，{card}"), THEIRS),
-                None => match build() {
-                    Ok(made) => return Ok(made),
-                    Err(e) if is_taken(&e) => (format!("建的时候系统说：{e}"), OURS),
-                    Err(e) => return Err(failed(e)),
-                },
+                None => {
+                    self.clear();
+                    match build() {
+                        Ok(made) => return Ok(made),
+                        Err(e) if is_taken(&e) => (format!("建的时候系统说：{e}"), OURS),
+                        Err(e) => return Err(failed(e)),
+                    }
+                }
             };
             let waited = start.elapsed();
             if waited > patience {
@@ -131,6 +140,14 @@ impl Seat {
     /// 开好的是不是要的那一张。编号不对的，是接到了别的程序的网卡上。
     pub(crate) fn owns(&self, card: NET_LUID_LH) -> bool {
         id_of(card) == Some(self.id)
+    }
+
+    /// 换过编号以后（升级、换了软件），上次被强行结束的那张还登记着这个名字，让它让出来。
+    /// 系统找得到那张的时候，建网卡的 Wintun 自己会让，不用我们动。
+    fn clear(&self) {
+        let found = Card::named(&self.name).and_then(|c| c.id);
+        let busy = |id| found == Some(id) || Device::find(id) == Device::Here;
+        records::let_go(&self.name, self.id, busy);
     }
 
     /// 还占着这个名字，或者还占着这个编号的那张网卡。
@@ -307,6 +324,6 @@ fn number(id: GUID) -> u128 {
         | u128::from(low)
 }
 
-fn wide(text: &str) -> Vec<u16> {
+pub(crate) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }

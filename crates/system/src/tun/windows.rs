@@ -38,7 +38,7 @@ use windows_sys::Win32::System::Rpc::{EPT_S_NOT_REGISTERED, RPC_S_SERVER_UNAVAIL
 
 use crate::tun::TunError;
 use crate::tun::gso::refuse_v6;
-use crate::tun::plan::{CheckedSpec, RoutePlan};
+use crate::tun::plan::{CheckedSpec, Named, RoutePlan, settle_name};
 use crate::tun::windows_card::Seat;
 use crate::tun::windows_names::{Names, NoV6};
 
@@ -82,22 +82,10 @@ struct WindowsPackets {
 impl PlatformTun {
     pub(crate) fn open(checked: &CheckedSpec) -> Result<Self, TunError> {
         let dll_path = locate_wintun_dll()?;
-        let seat = Seat::take(checked.name.as_deref())?;
+        let made =
+            settle_name(checked.name.is_some(), |tried| Card::make(checked, &dll_path, tried))?;
+        let (real_name, Card { dev, if_index, luid, seat }) = (made.real, made.card);
         let has_v6 = !checked.v6_addrs.is_empty();
-        let dev = seat.open(|| build(checked, &seat, &dll_path), map_open_error)?;
-        let if_index =
-            dev.if_index().map_err(|e| TunError::System("读取 Windows 网卡编号失败", e))?;
-        let luid = index_to_luid(if_index)
-            .map_err(|e| TunError::System("读取 Windows 网卡 LUID 失败", e))?;
-        if !seat.owns(luid) {
-            return Err(TunError::Taken("，系统给的是另一张网卡".into()));
-        }
-        // 以系统登记的为准。上次留下的记录会改成这次的名字；名字撞上了别的，系统会悄悄换一个，不会报错。
-        let real_name =
-            name_of(luid).map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
-        if real_name.to_lowercase() != seat.name.to_lowercase() {
-            return Err(TunError::Renamed(real_name.into()));
-        }
 
         // 补装额外的 IPv4 地址（tun-rs 未开 address-management 时仅配置第一个 IPv4）。
         for &(ip, bits) in checked.v4_addrs.iter().skip(1) {
@@ -179,6 +167,38 @@ impl Drop for PlatformTun {
         teardown_routes(&mut guard);
         drop(guard);
         self.io.close();
+    }
+}
+
+/// 刚建好的一张网卡，路由和域名都还没设。丢掉就关掉，先关网卡再让出名字。
+struct Card {
+    dev: AsyncDevice,
+    if_index: u32,
+    luid: NET_LUID_LH,
+    seat: Seat,
+}
+
+impl Card {
+    fn make(
+        checked: &CheckedSpec,
+        dll_path: &str,
+        tried: &mut Vec<String>,
+    ) -> Result<Named<Self>, TunError> {
+        let seat = Seat::take(checked.name.as_deref(), tried)?;
+        let wanted = seat.name.clone();
+        tried.push(wanted.clone());
+        let dev = seat.open(|| build(checked, &seat, dll_path), map_open_error)?;
+        let if_index =
+            dev.if_index().map_err(|e| TunError::System("读取 Windows 网卡编号失败", e))?;
+        let luid = index_to_luid(if_index)
+            .map_err(|e| TunError::System("读取 Windows 网卡 LUID 失败", e))?;
+        if !seat.owns(luid) {
+            return Err(TunError::Taken("，系统给的是另一张网卡".into()));
+        }
+        // 以系统登记的为准。上次留下的记录会改成这次的名字；名字撞上了别的，系统会悄悄换一个，不会报错。
+        let real =
+            name_of(luid).map_err(|e| TunError::System("读取 Windows 虚拟网卡名字失败", e))?;
+        Ok(Named { wanted, real, card: Self { dev, if_index, luid, seat } })
     }
 }
 
