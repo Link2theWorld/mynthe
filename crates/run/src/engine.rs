@@ -145,15 +145,7 @@ impl Engine {
         let before = self.hub.now.get();
         let (listens, tun) = (plan.listen.clone(), plan.tun.clone());
         let (take, serve, mesh) = (plan.take.clone(), plan.serve.clone(), plan.mesh.clone());
-        let (hub, old) = (self.hub.clone(), before.clone());
-        // 大计划要算很久，放到一边去，不耽误正在传的数据。
-        let next = tokio::task::spawn_blocking(move || {
-            // 规则集和地区数据是用户的文件，用用户自己的权限去读。
-            let next = system::as_user(|| Setup::new(plan, old.as_deref(), &hub.tools));
-            system::tidy();
-            next
-        });
-        let next = Arc::new(next.await.map_err(|_| SetupError::Broken)??);
+        let next = Arc::new(self.build(plan, before.clone()).await?);
         let fresh = self.open_gates(&listens).await?;
         let take = self.takers.prepare(&take).await?;
         let serve = self.outside.prepare(&serve).await?;
@@ -185,6 +177,26 @@ impl Engine {
             before.retire(Some(&next));
         }
         Ok(())
+    }
+
+    /// 全部建一遍，看有没有毛病，不换上。口子和网卡不试：真去开会碰到正在用的。
+    pub async fn rehearse(&self, plan: Plan) -> Result<(), StartError> {
+        let now = self.hub.now.get();
+        let next = self.build(plan, now.clone()).await?;
+        next.retire(now.as_deref());
+        Ok(())
+    }
+
+    async fn build(&self, plan: Plan, before: Option<Arc<Setup>>) -> Result<Setup, SetupError> {
+        let hub = self.hub.clone();
+        // 大计划要算很久，放到一边去，不耽误正在传的数据。
+        let next = tokio::task::spawn_blocking(move || {
+            // 规则集和地区数据是用户的文件，用用户自己的权限去读。
+            let next = system::as_user(|| Setup::new(plan, before.as_deref(), &hub.tools));
+            system::tidy();
+            next
+        });
+        next.await.map_err(|_| SetupError::Broken)?
     }
 
     fn gates(&self) -> MutexGuard<'_, HashMap<SocketAddr, Gate>> {

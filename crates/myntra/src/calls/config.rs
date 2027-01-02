@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::AtFile;
 use crate::host::Host;
 use crate::patch::Patch;
-use crate::prepare::{check, read_file};
+use crate::prepare::read_file;
 use crate::rpc::{Answer, Bad, read};
 
 #[derive(Deserialize)]
@@ -36,11 +36,8 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
     match method {
         "config.validate" => {
             let at = read::<AtFile>(params)?.profile.path;
-            let home = host.home().ok_or(Bad::Conflict("created"))?;
-            let fits = host.desk.fits();
-            let issues = tokio::task::spawn_blocking(move || check(home, &at, fits)).await;
-            let issues = issues.map_err(|_| Bad::failed("读配置时出了意外"))?;
-            Ok(json!({ "issues": issues }))
+            let (issues, warnings) = host.check(at).await?;
+            Ok(json!({ "issues": issues, "warnings": warnings }))
         }
         "config.apply" => {
             let Whole { path, selection } = read::<Apply>(params)?.source.whole;
@@ -100,6 +97,7 @@ fn general(host: &Host) -> Answer {
     Ok(json!({
         "seq": host.seq(), "port": 0, "socksPort": 0, "redirPort": 0, "tproxyPort": 0,
         "mixedPort": look.port, "allowLan": look.open, "bindAddress": look.bind,
+        "lanNeedsLogin": look.needs_login,
         "mode": "rule", "logLevel": level, "ipv6": look.ipv6, "findProcessMode": "always",
         "tun": { "enable": look.tun.is_some(), "device": look.tun.as_deref().unwrap_or_default() },
         "selections": picks,

@@ -534,3 +534,25 @@ rules: ['DOMAIN,x.example,坏', 'MATCH,组']
     assert_eq!(own.draft.rule[0].to, Aim::Refuse, "指着坏线路的规则还在，变成拒绝");
     assert_eq!(members("全坏").1, vec![], "空着就是谁来都拒绝，不许变成直连");
 }
+
+/// 配置里设了总的账号密码，另外开的入口也要；它自己写了别的，就照它自己的，写空的也算。
+#[test]
+fn extra_doors_ask_for_the_shared_login() {
+    let own = read_ok(
+        "
+authentication: ['总:密码']
+mixed-port: 1000
+listeners:
+  - {name: 没写, type: mixed, port: 1001, listen: 0.0.0.0}
+  - {name: 自己的, type: socks, port: 1002, users: [{username: 甲, password: 乙}]}
+  - {name: 不要, type: http, port: 1003, users: []}
+rules: ['MATCH,DIRECT']
+",
+    );
+    let names =
+        |at: usize| -> Vec<&str> { own.draft.listen[at].users.iter().map(|u| &*u.name).collect() };
+    assert_eq!(names(0), ["总"]);
+    assert_eq!(names(1), ["总"]);
+    assert_eq!(names(2), ["甲"]);
+    assert!(names(3).is_empty());
+}

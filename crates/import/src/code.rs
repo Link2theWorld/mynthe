@@ -2,6 +2,7 @@
 //!
 //! 界面照代码换成自己的话、别的语言。说法可以改，代码不能改；意思变了才另起一个。
 
+use crate::own::LAN_NEEDS_LOGIN;
 use crate::{Level, Note, Place};
 
 pub(crate) const RESOLVER_CERTIFICATE: &str = "解析服务器要求不核对证书，我们照样严格核对";
@@ -20,6 +21,7 @@ impl Note {
             (Place::Set, Level::Dropped, _) => "rule_set_dropped",
             (Place::List, Level::Dropped, _) => "proxy_list_dropped",
             (Place::Line, Level::Dropped, _) => "proxy_quarantined",
+            (Place::Other, _, LAN_NEEDS_LOGIN) => "lan_needs_login",
             _ => "config_changed",
         }
     }

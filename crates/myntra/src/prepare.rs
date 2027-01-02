@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use import::own::{self, Given, GroupFace, Own};
+use import::own::{self, Given, GroupFace, LAN_NEEDS_LOGIN, Logins, Own};
 use import::{Fits, Level, MEMBER_LOST, Place};
 use model::{Aim, Draft, Send};
 use ruzstd::decoding::StreamingDecoder;
@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::faces::{Faces, REFUSE};
 use crate::geo::{self, Wanted};
-use crate::rpc::{Bad, Issue};
+use crate::rpc::Bad;
 
 /// 配置文件最大多少。
 const MOST_FILE: u64 = 64 << 20;
@@ -26,6 +26,8 @@ pub type Text = Zeroizing<Vec<u8>>;
 /// 准备好了，就差换上。
 pub struct Ready {
     pub draft: Draft,
+    /// 配置里直接写了内容的规则集，换上之前要存好。
+    files: Vec<(PathBuf, Box<[u8]>)>,
     pub faces: Faces,
     pub warnings: Vec<Value>,
     pub digest: String,
@@ -34,6 +36,19 @@ pub struct Ready {
     pub wanted: Vec<Wanted>,
     /// 日志记到哪一级。
     pub log: Option<Box<str>>,
+    /// 谁能从本机口子进来。界面改总的那一份时，不能盖掉口子自己写的。
+    pub logins: Logins,
+}
+
+impl Ready {
+    /// 把要用的文件存好。只是检查的时候不存。
+    pub fn save(&mut self, home: &Path) -> Result<(), Bad> {
+        for (at, data) in std::mem::take(&mut self.files) {
+            run::save(Some(home), &at, &data)
+                .map_err(|e| Bad::rejected(format!("规则集存不下来：{e}")))?;
+        }
+        Ok(())
+    }
 }
 
 /// 读懂一份配置。要算一阵子，别放在传数据的线程上。
@@ -44,36 +59,22 @@ pub fn prepare(
     fits: Fits,
 ) -> Result<Ready, Bad> {
     let mut own = load(home.clone(), &text, picks.clone(), fits)?;
-    for (at, data) in std::mem::take(&mut own.files) {
-        run::save(Some(&home), &at, &data)
-            .map_err(|e| Bad::rejected(format!("规则集存不下来：{e}")))?;
-    }
     let faces = Faces::new(&mut own);
+    // 缺不缺密码，要等界面的设置盖上来以后再看。
+    own.notes.retain(|n| *n.why != *LAN_NEEDS_LOGIN);
     let (lost, other): (Vec<_>, Vec<_>) = own.notes.iter().partition(|n| *n.why == *MEMBER_LOST);
     let lost: BTreeSet<&str> = lost.iter().map(|n| &*n.name).collect();
     let short = |g: &&GroupFace| matches!(&g.aim, Aim::Group(name) if lost.contains(&**name));
     let short = faces.groups.iter().filter(short).map(fewer);
     let warnings = other.into_iter().map(warning).chain(short).collect();
     let digest = Sha256::digest(&*text).iter().map(|b| format!("{b:02x}")).collect();
-    let (mut draft, text, log) = (own.draft, Packed::new(&text), own.log);
+    let (mut draft, text, log, logins) = (own.draft, Packed::new(&text), own.log, own.logins);
+    let files = own.files;
     let wanted = match draft.send {
         Send::Rules => geo::place(&mut draft, &home, &own.geo),
         _ => Vec::new(),
     };
-    Ok(Ready { draft, faces, warnings, digest, text, wanted, log })
-}
-
-/// 只看读不读得懂，哪里不对。
-pub fn check(home: PathBuf, path: &Path, fits: Fits) -> Vec<Issue> {
-    let tried = || {
-        let own = load(home, &read_config(path)?, BTreeMap::new(), fits)?;
-        own.draft.check().map_err(Bad::rejected)
-    };
-    match tried() {
-        Ok(_) => Vec::new(),
-        Err(Bad::Rejected(issues)) => issues,
-        Err(other) => vec![other.to_string().into()],
-    }
+    Ok(Ready { draft, files, faces, warnings, digest, text, wanted, log, logins })
 }
 
 fn load(
@@ -127,6 +128,16 @@ pub fn read_file(path: &Path) -> io::Result<Text> {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         std::fs::read(path).map(Zeroizing::new)
+    })
+}
+
+/// 打开了局域网共享却没设密码，别的设备连不上。
+pub fn lan_needs_login() -> Value {
+    warning(&import::Note {
+        place: Place::Other,
+        name: "allow-lan".into(),
+        level: Level::Changed,
+        why: LAN_NEEDS_LOGIN.into(),
     })
 }
 

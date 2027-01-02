@@ -333,3 +333,155 @@ async fn nonsense_ends_the_talk() {
         assert!(matches!(ended, Err(TalkError::Wire(WireError::Garbled))), "{ended:?}");
     }
 }
+
+/// 一个现在没人用的本机端口。
+fn free_port() -> u16 {
+    let at = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    at.local_addr().unwrap().port()
+}
+
+/// 这个口子要不要密码：不带密码去问，`0xff` 是不让进。
+async fn lets_in(port: u16) -> bool {
+    use tokio::io::AsyncReadExt;
+    let mut conn = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    conn.write_all(&[5, 1, 0]).await.unwrap();
+    let mut got = [0; 2];
+    conn.read_exact(&mut got).await.unwrap();
+    got == [5, 0]
+}
+
+/// 打开局域网共享却没设密码：别的设备连不上，界面问得到为什么。设了就开。
+#[tokio::test]
+async fn sharing_needs_a_login() {
+    let mut ui = Ui::new("共享").await;
+    ui.greet().await;
+    ui.apply(PLAN).await.unwrap();
+    ui.ask("engine.start", json!({})).await.unwrap();
+    let port = free_port();
+    let set =
+        |login: Value| json!({ "mixedPort": port, "allowLan": true, "authentication": login });
+    let needs = async |ui: &mut Ui| {
+        let now = ui.ask("config.general", json!({})).await.unwrap();
+        (now["allowLan"].clone(), now["lanNeedsLogin"].clone())
+    };
+    // 界面没有密码可给时，每次都发空的来。
+    ui.ask("config.patch", set(json!([]))).await.unwrap();
+    assert_eq!(needs(&mut ui).await, (json!(true), json!(true)));
+    assert!(lets_in(port).await);
+    ui.ask("config.patch", set(json!(["甲:乙"]))).await.unwrap();
+    assert_eq!(needs(&mut ui).await, (json!(true), json!(false)));
+    assert!(!lets_in(port).await);
+
+    // 订阅里写的共享也一样，提醒里有固定的代码。
+    let text = format!("mixed-port: {port}\nallow-lan: true\n{PLAN}");
+    let got = ui.apply(&text).await.unwrap();
+    let codes: Vec<_> = got["warnings"].as_array().unwrap().iter().map(|w| &w["code"]).collect();
+    assert!(codes.contains(&&json!("lan_needs_login")), "{codes:?}");
+}
+
+/// 界面盖上来的总密码，不能盖掉入口自己写的。
+#[tokio::test]
+async fn a_door_keeps_its_own_login() {
+    let mut ui = Ui::new("自己的密码").await;
+    ui.greet().await;
+    let (main, own, plain) = (free_port(), free_port(), free_port());
+    let text = format!(
+        "mixed-port: {main}
+listeners:
+  - {{name: 自己的, type: socks, port: {own}, users: [{{username: 甲, password: 乙}}]}}
+  - {{name: 没写, type: socks, port: {plain}}}
+{PLAN}"
+    );
+    ui.apply(&text).await.unwrap();
+    ui.ask("engine.start", json!({})).await.unwrap();
+    assert!(lets_in(main).await && !lets_in(own).await && lets_in(plain).await);
+    ui.ask("config.patch", json!({ "mixedPort": main, "authentication": [] })).await.unwrap();
+    assert!(!lets_in(own).await);
+    let login = json!({ "mixedPort": main, "authentication": ["丙:丁"] });
+    ui.ask("config.patch", login).await.unwrap();
+    assert!(!lets_in(main).await && !lets_in(own).await && !lets_in(plain).await);
+}
+
+/// 正在用的时候换成开不全的配置：不换，旧的接着用，旧连接一条都不断。
+#[tokio::test]
+async fn what_works_stays_when_the_next_one_does_not() {
+    use tokio::io::AsyncReadExt;
+    let mut ui = Ui::new("留着旧的").await;
+    ui.greet().await;
+    let port = free_port();
+    let text = format!("mixed-port: {port}\n{PLAN}");
+    ui.apply(&text).await.unwrap();
+    ui.ask("engine.start", json!({})).await.unwrap();
+    let mut old = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = busy.local_addr().unwrap().port();
+
+    // 改设置、换订阅，都一样。
+    let refused = Err("rejected".to_owned());
+    assert_eq!(ui.ask("config.patch", json!({ "mixedPort": taken })).await, refused);
+    assert_eq!(ui.apply(&text.replace(&port.to_string(), &taken.to_string())).await, refused);
+    let state = ui.ask("engine.state", json!({})).await.unwrap();
+    assert_eq!(state["snapshot"], json!({ "state": "running" }), "{state}");
+    let now = ui.ask("config.general", json!({})).await.unwrap();
+    assert_eq!(now["mixedPort"], port);
+    old.write_all(&[5, 1, 0]).await.unwrap();
+    let mut got = [0; 2];
+    old.read_exact(&mut got).await.unwrap();
+    assert!(lets_in(port).await);
+}
+
+/// 检查和换上是同一套判断：检查说没问题的，换的时候不能再说有问题，提醒也一样多。
+#[tokio::test]
+async fn a_check_says_what_a_change_would_say() {
+    let mut ui = Ui::new("同一套").await;
+    ui.greet().await;
+    let rules = |more: &str| format!("rules:\n{more}  - MATCH,选择\n");
+    let base = |proxies: &str, groups: &str, rules: &str| {
+        let pick = "  - {name: 选择, type: select, proxies: [REJECT, DIRECT]}";
+        format!("proxies:\n{proxies}\nproxy-groups:\n{pick}\n{groups}\n{rules}")
+    };
+    let line = "  - {name: 好, type: socks5, server: a.example, port: 1}";
+    let cases = [
+        ("没毛病", base(line, "", &rules(""))),
+        ("正则写错", base(line, "", &rules("  - 'DOMAIN-REGEX,^a(,选择'\n"))),
+        ("正则里有逗号", base(line, "", &rules("  - 'DOMAIN-REGEX,^a{1,3}\\.example$,选择'\n"))),
+        ("正则太大", base(line, "", &rules("  - 'DOMAIN-REGEX,^(a{1000}){1000}$,选择'\n"))),
+        ("规则指着没有的线路", base(line, "", &rules("  - 'DOMAIN,a.example,没有'\n"))),
+        (
+            "组里没有这个成员",
+            base(line, "  - {name: 二, type: select, proxies: [没有]}", &rules("")),
+        ),
+        (
+            "组绕成圈",
+            base(
+                line,
+                "  - {name: 二, type: select, proxies: [三]}\n  - {name: 三, type: select, proxies: [二]}",
+                &rules(""),
+            ),
+        ),
+        ("组的类型不认识", base(line, "  - {name: 二, type: 怪, proxies: [好]}", &rules(""))),
+        ("线路缺字段", base("  - {name: 坏, type: vless, server: a.example}", "", &rules(""))),
+        ("线路重名", base(&format!("{line}\n{line}2"), "", &rules(""))),
+        (
+            "域名服务器写错",
+            base(line, "", &rules("")) + "dns: {enable: true, nameserver: ['https://']}\n",
+        ),
+        (
+            "筛选写错",
+            base(line, "  - {name: 二, type: select, proxies: [好], filter: '('}", &rules("")),
+        ),
+    ];
+    for (what, text) in &cases {
+        let at = ui.home.0.join("check.yaml");
+        std::fs::write(&at, text).unwrap();
+        let asked = ui.ask("config.validate", json!({ "profile": { "path": at } })).await.unwrap();
+        let fine = asked["issues"] == json!([]);
+        let changed = ui.apply(text).await;
+        assert_eq!(fine, changed.is_ok(), "{what}：检查说 {asked}，换上说 {changed:?}");
+        if let Ok(changed) = changed {
+            assert_eq!(asked["warnings"], changed["warnings"], "{what}");
+            let told = changed["warnings"].as_array().unwrap().len();
+            assert_eq!(told == 0, matches!(*what, "没毛病" | "正则里有逗号"), "{what}：{changed}");
+        }
+    }
+}

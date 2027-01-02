@@ -21,7 +21,17 @@ pub(crate) struct Listens {
     pub listen: Vec<Listen>,
     /// 哪些口子只看自己的那一组规则：口子的名字对子规则（`sub-rules`）的名字。
     pub own_rules: Vec<(Box<str>, Box<str>)>,
+    pub logins: Logins,
     seen: HashSet<SocketAddr>,
+}
+
+/// 谁能从本机口子进来。
+#[derive(Debug, Default, Clone)]
+pub struct Logins {
+    /// 配置里总的那一份（`authentication`），没写就是空的。
+    pub shared: Vec<User>,
+    /// 哪些口子写了自己的，不看总的。写明了不要密码的也算。
+    pub own: HashSet<SocketAddr>,
 }
 
 /// 读顶层代理端口与 `listeners`，生成 `draft.listen`。
@@ -66,7 +76,12 @@ pub(crate) fn parse_listens(
         out.listen.push(Listen { name, address: addr, open, users, to: None });
     }
 
-    parse_listeners(root, books, &mut out, notes);
+    out.logins.shared = users;
+    parse_listeners(root, books, auth_blocked, &mut out, notes);
+    if let Some(listen) = out.listen.iter().find(|l| l.needs_login()) {
+        let owner = if *listen.name == *"DEFAULT-MIXED" { "allow-lan" } else { &*listen.name };
+        notes.push(other_note(owner, Level::Changed, LAN_NEEDS_LOGIN));
+    }
     out
 }
 
@@ -167,9 +182,13 @@ fn parse_colon_users(items: &[String], owner: &str, notes: &mut Vec<Note>) -> Ve
     users
 }
 
+/// 没设密码就开给别的设备用。
+pub const LAN_NEEDS_LOGIN: &str = "没有设账号和密码，别的设备连不上，只有本机能用";
+
 fn parse_listeners(
     root: &Val,
     books: Option<(&LineBook, &GroupBook)>,
+    auth_blocked: bool,
     out: &mut Listens,
     notes: &mut Vec<Note>,
 ) {
@@ -182,13 +201,14 @@ fn parse_listeners(
         return;
     };
     for item in seq {
-        parse_one_listener(item, books, out, notes);
+        parse_one_listener(item, books, auth_blocked, out, notes);
     }
 }
 
 fn parse_one_listener(
     item: &Val,
     books: Option<(&LineBook, &GroupBook)>,
+    auth_blocked: bool,
     out: &mut Listens,
     notes: &mut Vec<Note>,
 ) {
@@ -220,8 +240,14 @@ fn parse_one_listener(
         notes.push(other_note(owner, Level::Dropped, "入口监听地址写得不对，已跳过"));
         return;
     };
-    let Some(users) = parse_listener_users(item, owner, notes) else {
-        return;
+    let own = match parse_listener_users(item, owner, notes) {
+        Err(()) => return,
+        Ok(None) if auth_blocked => {
+            let why = "总的登录口令全部写得不对，为避免无口令开放已跳过该入口";
+            notes.push(other_note(owner, Level::Dropped, why));
+            return;
+        }
+        Ok(own) => own,
     };
     let Ok(to) = own_way(item, owner, books, out, notes) else { return };
     let addr = SocketAddr::new(ip, port);
@@ -234,6 +260,10 @@ fn parse_one_listener(
     {
         out.own_rules.push((name.as_str().into(), rules.trim().into()));
     }
+    if own.is_some() {
+        out.logins.own.insert(addr);
+    }
+    let users = own.unwrap_or_else(|| out.logins.shared.clone());
     out.listen.push(Listen { name: name.into(), address: addr, open, users, to });
 }
 
@@ -300,17 +330,23 @@ fn parse_listener_ip(val: Option<&Val>) -> Option<(IpAddr, bool)> {
     Some((ip, !ip.is_loopback()))
 }
 
-/// 解析单个 `listeners` 条目的 `users` 或 `authentication`。返回 `None` 表示声明了口令但全部无效。
-fn parse_listener_users(item: &Val, owner: &str, notes: &mut Vec<Note>) -> Option<Vec<User>> {
+/// 解析单个 `listeners` 条目的 `users` 或 `authentication`。没写是 `None`，照总的来；
+/// 写了空的是不要口令。`Err` 表示声明了口令但全部无效。
+fn parse_listener_users(
+    item: &Val,
+    owner: &str,
+    notes: &mut Vec<Note>,
+) -> Result<Option<Vec<User>>, ()> {
     let mut users = Vec::new();
-    let mut declared = false;
+    let (mut declared, mut written) = (false, false);
     if let Some(val) = item.get("users")
         && !matches!(val, Val::Null)
     {
         let Some(seq) = val.as_seq() else {
             notes.push(other_note(owner, Level::Dropped, "入口 users 格式不对，已跳过该入口"));
-            return None;
+            return Err(());
         };
+        written = true;
         if !seq.is_empty() {
             declared = true;
             for entry in seq {
@@ -335,8 +371,9 @@ fn parse_listener_users(item: &Val, owner: &str, notes: &mut Vec<Note>) -> Optio
     {
         let Some(list) = val.as_str_list() else {
             notes.push(other_note(owner, Level::Dropped, "入口口令格式不对，已跳过该入口"));
-            return None;
+            return Err(());
         };
+        written = true;
         if !list.is_empty() {
             declared = true;
             users.extend(parse_colon_users(&list, owner, notes));
@@ -348,9 +385,9 @@ fn parse_listener_users(item: &Val, owner: &str, notes: &mut Vec<Note>) -> Optio
             Level::Dropped,
             "入口声明了登录口令但全部无效，为避免无口令开放已跳过该入口",
         ));
-        return None;
+        return Err(());
     }
-    Some(users)
+    Ok(written.then_some(users))
 }
 
 /// 读 `sniffer` 配置，合并 `sniff` 下各项的 `ports`，没写时用默认端口列表。

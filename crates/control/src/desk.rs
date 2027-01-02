@@ -73,7 +73,7 @@ pub fn tidy_soon() {
 impl PlanInfo {
     fn from_draft(draft: &Draft) -> Self {
         let mixed_port = draft.listen.first().map_or(0, |l| l.address.port());
-        let allow_lan = draft.listen.iter().any(|l| l.open);
+        let allow_lan = draft.listen.iter().any(|l| l.open && !l.needs_login());
         let bind_address = if allow_lan {
             "*".into()
         } else {
@@ -252,6 +252,13 @@ impl Desk {
         let _ = self.news.send(News::Applied);
         tidy_soon();
         Ok(())
+    }
+
+    /// 照 `apply` 的样子全部建一遍，看有没有毛病，不换上。
+    pub async fn rehearse(&self, draft: Draft) -> Result<(), DeskError> {
+        let plan = tokio::task::spawn_blocking(move || draft.check()).await;
+        let plan = plan.map_err(|_| DeskError::Broken)??;
+        Ok(self.engine.rehearse(plan).await?)
     }
 
     async fn switch_web(self: &Arc<Self>, fresh: Option<Gate>, spec: Option<WebSpec>) {

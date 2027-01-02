@@ -25,7 +25,7 @@ use crate::geo::Wanted;
 use crate::ledger::Ledger;
 use crate::patch::{Look, Patch};
 use crate::phone::{Given, Pace};
-use crate::prepare::{Packed, Ready, Text, prepare, read_config};
+use crate::prepare::{Packed, Ready, Text, lan_needs_login, prepare, read_config};
 use crate::rpc::{Bad, Issue};
 use crate::tally::Zero;
 
@@ -213,6 +213,28 @@ impl Host {
         Ok(loaded)
     }
 
+    /// 和换上走一样的路，只是不换。回哪里不对，和换上时会提醒的那些。
+    pub async fn check(&self, path: PathBuf) -> Result<(Vec<Issue>, Vec<Value>), Bad> {
+        let home = self.home().ok_or(Bad::Conflict("created"))?;
+        let fits = self.desk.fits();
+        let work = move || prepare(home, read_config(&path)?, &BTreeMap::new(), fits);
+        let ready = tokio::task::spawn_blocking(work).await;
+        let tried = match ready.map_err(|_| Bad::failed("读配置时出了意外"))? {
+            Ok(Ready { draft, mut warnings, .. }) => {
+                if draft.listen.iter().any(model::Listen::needs_login) {
+                    warnings.push(lan_needs_login());
+                }
+                self.desk.rehearse(draft).await.map(|()| warnings).map_err(|e| refused(&e))
+            }
+            Err(bad) => Err(bad),
+        };
+        match tried {
+            Ok(warnings) => Ok((Vec::new(), warnings)),
+            Err(Bad::Rejected(issues)) => Ok((issues, Vec::new())),
+            Err(other) => Ok((vec![other.to_string().into()], Vec::new())),
+        }
+    }
+
     /// 线路名单有了新内容：同一份配置重新读一遍。
     pub async fn reload(&self) -> Result<Arc<Loaded>, Bad> {
         let _turn = self.turn.lock().await;
@@ -278,16 +300,22 @@ impl Host {
         let home = self.home().ok_or(Bad::Conflict("created"))?;
         let fits = self.desk.fits();
         let work = move || {
-            let ready = prepare(home, text, &picks, fits).map(|ready| (ready, picks));
+            let ready = prepare(home.clone(), text, &picks, fits).and_then(|mut ready| {
+                ready.save(&home)?;
+                Ok((ready, picks))
+            });
             run::tidy();
             ready
         };
         // 大配置要算几百毫秒，放到一边去，不耽误正在传的数据。
         let work = tokio::task::spawn_blocking(work).await;
         let (ready, picks) = work.map_err(|_| Bad::failed("读配置时出了意外"))??;
-        let Ready { mut draft, faces, warnings, digest, text, wanted, log } = ready;
-        free(&self.patch).put(&mut draft);
+        let Ready { mut draft, faces, mut warnings, digest, text, wanted, log, logins, .. } = ready;
+        free(&self.patch).put(&mut draft, &logins);
         let look = Look::new(&draft);
+        if look.needs_login {
+            warnings.push(lan_needs_login());
+        }
         if self.desk.engine().phone().is_some() {
             // 手机上网卡由界面开，配置里写的不算。
             draft.tun = free(&self.card).as_ref().map(|c| c.spec.clone());
@@ -326,7 +354,12 @@ impl Host {
     }
 
     /// 换上。哪个口子开不了就拿掉它再试，并记下来。
+    ///
+    /// 正在用的时候不这样：拿掉一个口子，从那里上网的程序就断了。开不全就整份不换，旧的接着用。
+    /// 本来就开不了的那个不算，不然它一直占着，别的设置也改不了。
     async fn open(&self, mut draft: Draft) -> Result<Vec<Fault>, Bad> {
+        let working = self.now().is_some() && self.running();
+        let known = self.state().faults;
         let had_tun = self.now().is_some_and(|n| n.look.tun.is_some()) && self.running();
         let mut faults = Vec::new();
         while faults.len() < MOST_FAULTS {
@@ -353,6 +386,9 @@ impl Host {
                 }
                 _ => return Err(refused(&e)),
             };
+            if working && !known.iter().any(|k| k.is_same_place(&fault)) {
+                return Err(Bad::Rejected(vec![fault.into()]));
+            }
             faults.push(fault);
         }
         Err(Bad::rejected("开不了的口子太多"))
@@ -411,7 +447,7 @@ fn refused(why: &DeskError) -> Bad {
         DeskError::Start(StartError::Tun(why)) => why.code(),
         _ => None,
     };
-    Bad::Rejected(vec![Issue { message: why.to_string(), code }])
+    Bad::Rejected(vec![Issue { message: why.to_string(), code, fault: None }])
 }
 
 /// 关着的时候：不开任何口子，也不自己联网（定时测速、更新名单）。
@@ -433,6 +469,10 @@ impl Fault {
             _ => "other",
         };
         Self { service, address, reason, code: None, message: why.to_string() }
+    }
+
+    fn is_same_place(&self, other: &Self) -> bool {
+        self.service == other.service && self.address == other.address
     }
 }
 

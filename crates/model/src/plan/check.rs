@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use super::doors::shut_unguarded;
 use super::group::{GroupSpec, How, Picked};
 use super::line::{LineDraft, LineSpec, also, line_id};
 use super::{
@@ -52,7 +53,7 @@ impl Book {
 
 impl Draft {
     /// 查一遍并换成 `Plan`。不联网，也不读规则集文件。
-    pub fn check(self) -> Result<Plan, PlanError> {
+    pub fn check(mut self) -> Result<Plan, PlanError> {
         if self.format != FORMAT {
             return Err(PlanError::Format);
         }
@@ -92,6 +93,7 @@ impl Draft {
                 Send::All(book.find(&aim).ok_or(why)?)
             }
         };
+        shut_unguarded(&mut self.listen);
         check_listen(&self.listen, &self.take, &self.serve)?;
         let mut ways = HashMap::new();
         for (at, listen) in self.listen.iter().enumerate() {

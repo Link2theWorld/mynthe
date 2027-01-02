@@ -193,7 +193,11 @@ fn watch_logs(tap: &Tap, verbose: bool) {
 fn read_plan(path: &Path) -> Result<Draft, Failed> {
     // 计划里有密码，读完就从内存里抹掉。
     let text = Zeroizing::new(std::fs::read_to_string(path)?);
-    Ok(Draft::read(&text)?)
+    let draft = Draft::read(&text)?;
+    for door in draft.listen.iter().filter(|l| l.needs_login()) {
+        eprintln!("{}: {}", door.address, convert::needs_login());
+    }
+    Ok(draft)
 }
 
 /// 等停止信号：终端里按 Ctrl-C，或者系统叫它结束。

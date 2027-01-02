@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 
+use import::own::LAN_NEEDS_LOGIN;
 use import::{Fits, Level, Note, Options};
 use model::{Draft, Listen};
 use zeroize::Zeroizing;
@@ -67,6 +68,14 @@ pub fn convert(from: &Path, folder: &Path, fits: Fits) -> Result<Vec<String>, Co
     Ok(said)
 }
 
+/// 开给别的设备用的口子没写谁能连。
+pub fn needs_login() -> &'static str {
+    say(
+        "Only this device can use it. To let others in, add users with a name and a password",
+        "只有这台机器能用。要给别的设备用，在 users 里写上名字和密码",
+    )
+}
+
 /// 把配置里写的本机口子和网页控制接口带过来，一个口子都没写的给一个默认的，不然跑起来没有地方可连。
 /// `said` 里写上开了哪些。
 fn add_doors(text: &[u8], draft: &mut Draft, notes: &mut Vec<Note>, said: &mut Vec<String>) {
@@ -76,7 +85,8 @@ fn add_doors(text: &[u8], draft: &mut Draft, notes: &mut Vec<Note>, said: &mut V
     if let Some(doors) = doors {
         (listen, asked_web, draft.web) = (doors.listen, doors.asked_web, doors.web);
         // 没口令这件事下面单独说。
-        notes.extend(doors.notes.into_iter().filter(|n| &*n.name != "external-controller"));
+        let later = |n: &Note| &*n.name == "external-controller" || *n.why == *LAN_NEEDS_LOGIN;
+        notes.extend(doors.notes.into_iter().filter(|n| !later(n)));
     }
     let chosen = !listen.is_empty();
     if !chosen {
@@ -96,14 +106,8 @@ fn add_doors(text: &[u8], draft: &mut Draft, notes: &mut Vec<Note>, said: &mut V
             say("The file names no local port, so this one is used", "配置里没写本机端口，用默认的")
         };
         said.push(format!("{what}: {}", door.address));
-        if door.open && door.users.is_empty() {
-            said.push(
-                say(
-                    "  Other devices can use it without a password (allow-lan)",
-                    "  别的设备不用口令就能连（allow-lan）",
-                )
-                .into(),
-            );
+        if door.needs_login() {
+            said.push(format!("  {}", needs_login()));
         }
     }
     draft.listen = listen;

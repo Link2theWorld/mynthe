@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
+use crate::host::Fault;
+
 #[derive(Deserialize)]
 pub struct Request<'a> {
     /// 没有编号的是通知，不用回。
@@ -26,11 +28,21 @@ pub struct Issue {
     /// 知道具体是什么事时才有，和 `engine.state` 里的一样。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<&'static str>,
+    /// 哪个口子开不了，写法和 `engine.state` 的 `faults` 一样。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fault: Option<Fault>,
 }
 
 impl From<String> for Issue {
     fn from(message: String) -> Self {
-        Self { message, code: None }
+        Self { message, code: None, fault: None }
+    }
+}
+
+impl From<Fault> for Issue {
+    fn from(fault: Fault) -> Self {
+        let code = fault.code.or((fault.reason != "other").then_some(fault.reason));
+        Self { message: fault.message.clone(), code, fault: Some(fault) }
     }
 }
 

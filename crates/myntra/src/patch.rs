@@ -2,6 +2,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 
+use import::own::Logins;
 use model::{Draft, Listen, Secret, User, WebSpec};
 use serde::Deserialize;
 
@@ -26,6 +27,8 @@ pub struct Patch {
 pub struct Look {
     pub port: u16,
     pub open: bool,
+    /// 没设密码，别的设备其实连不上。
+    pub needs_login: bool,
     pub bind: String,
     pub ipv6: bool,
     pub tun: Option<String>,
@@ -37,6 +40,7 @@ impl Look {
         Self {
             port: first.map_or(0, |l| l.address.port()),
             open: draft.listen.iter().any(|l| l.open),
+            needs_login: draft.listen.iter().any(Listen::needs_login),
             bind: first.map_or_else(|| "127.0.0.1".into(), |l| l.address.ip().to_string()),
             ipv6: draft.names.ipv6,
             tun: draft.tun.as_ref().map(|t| t.name.to_string()),
@@ -65,18 +69,19 @@ impl Patch {
         }
     }
 
-    pub fn put(&self, draft: &mut Draft) {
+    pub fn put(&self, draft: &mut Draft, logins: &Logins) {
         if let Some(ipv6) = self.ipv6 {
             draft.names.ipv6 &= ipv6;
         }
-        self.put_port(draft);
+        self.put_port(draft, logins);
         if let Some(users) = &self.authentication {
             let user = |text: &Secret| {
                 let (name, password) = text.reveal().split_once(':')?;
                 Some(User { name: name.into(), password: Secret::new(password.into()) })
             };
             let users: Vec<_> = users.iter().filter_map(user).collect();
-            draft.listen.iter_mut().for_each(|l| l.users.clone_from(&users));
+            let shared = draft.listen.iter_mut().filter(|l| !logins.own.contains(&l.address));
+            shared.for_each(|l| l.users.clone_from(&users));
         }
         if let Some(at) = &self.external_controller {
             let token = self.secret.as_ref().filter(|s| !s.reveal().is_empty());
@@ -91,7 +96,7 @@ impl Patch {
         }
     }
 
-    fn put_port(&self, draft: &mut Draft) {
+    fn put_port(&self, draft: &mut Draft, logins: &Logins) {
         let at = draft.listen.iter().position(|l| *l.name == *MIXED);
         if let Some(port) = self.mixed_port {
             match at.and_then(|at| draft.listen.get_mut(at)) {
@@ -103,7 +108,7 @@ impl Patch {
                         name: MIXED.into(),
                         address: ([127, 0, 0, 1], port).into(),
                         open: false,
-                        users: Vec::new(),
+                        users: logins.shared.clone(),
                         to: None,
                     },
                 ),

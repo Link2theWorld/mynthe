@@ -28,6 +28,7 @@ use crate::clash::{is_clash_document, note_global_client_fp, parse_mode};
 use crate::dns::parse_dns_and_hosts;
 use crate::group::parse_proxy_groups_own;
 use crate::line::parse_proxy_yaml_opts;
+pub use crate::own::doors::{LAN_NEEDS_LOGIN, Logins};
 use crate::own::doors::{parse_listens, parse_sniffer};
 use crate::own::raw::{build_line_faces, val_as_object};
 use crate::own::source::{PendingSource, load_own_proxy_providers, resolve_sources};
@@ -81,6 +82,7 @@ pub struct Own {
     pub geo: BTreeMap<Box<str>, Box<str>>,
     /// 日志记到哪一级（`log-level`），没写就是空的。
     pub log: Option<Box<str>>,
+    pub logins: Logins,
     pub notes: Vec<Note>,
 }
 
@@ -313,6 +315,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
         files: parsed_sets.files,
         geo: parse_geo_urls(root),
         log: root.get("log-level").and_then(Val::as_non_empty).map(|s| s.to_lowercase().into()),
+        logins: doors.logins,
         notes,
     })
 }

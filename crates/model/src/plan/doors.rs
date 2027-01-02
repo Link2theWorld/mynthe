@@ -1,6 +1,6 @@
 //! 从哪里进来：本机代理端口、虚拟网卡、网页控制接口。
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -15,7 +15,7 @@ pub struct Listen {
     #[serde(default)]
     pub name: Box<str>,
     pub address: SocketAddr,
-    /// 允许本机以外的设备来连。不写明就只能听本机地址。
+    /// 允许本机以外的设备来连，还要写明谁能连（`users`）。少一样就只听本机地址。
     #[serde(default)]
     pub open: bool,
     /// 写了就要求登录。
@@ -24,6 +24,38 @@ pub struct Listen {
     /// 从这里进来的全都送到一处，不看规则，也不看总去向。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Aim>,
+}
+
+impl Listen {
+    /// 开给别的设备用，却没写谁能连。谁都能借去上网的口子不开，只让本机用。
+    pub fn needs_login(&self) -> bool {
+        self.open && self.users.is_empty() && !self.address.ip().is_loopback()
+    }
+
+    fn shut(&mut self) {
+        let here: IpAddr = match self.address.ip() {
+            IpAddr::V6(ip) if !ip.is_unspecified() => Ipv6Addr::LOCALHOST.into(),
+            _ => Ipv4Addr::LOCALHOST.into(),
+        };
+        self.address.set_ip(here);
+        self.open = false;
+    }
+}
+
+/// 缺密码的改成只听本机。本机的那个地址已经有口子了，就不再多开。
+pub(super) fn shut_unguarded(listens: &mut Vec<Listen>) {
+    let mut at = 0;
+    while let Some(listen) = listens.get_mut(at) {
+        if listen.needs_login() {
+            listen.shut();
+            let here = listen.address;
+            if listens.iter().enumerate().any(|(i, l)| i != at && l.address == here) {
+                listens.remove(at);
+                continue;
+            }
+        }
+        at += 1;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

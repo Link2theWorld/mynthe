@@ -79,7 +79,29 @@ fn wrong_references_are_reported_with_their_place() {
         let got = why(plan(&text));
         assert!(got.contains(part), "{text} → {got}");
     }
-    assert!(plan("[[listen]]\naddress=\"0.0.0.0:1\"\nopen=true\n").is_ok());
+}
+
+/// 开给别的设备用，却没写谁能连：只听本机。不算写错，本机的程序照样要能用。
+#[test]
+fn a_door_for_others_needs_a_login() {
+    let listens = |text: &str| -> Vec<_> {
+        let plan = plan(text).unwrap();
+        plan.listen.iter().map(|l| (l.address.to_string(), l.open)).collect()
+    };
+    let door = |at: &str, more: &str| format!("[[listen]]\naddress=\"{at}\"\nopen=true\n{more}\n");
+    let login = "users=[{name=\"a\",password=\"b\"}]";
+    let here = |at: &str| vec![(at.to_owned(), false)];
+    assert_eq!(listens(&door("0.0.0.0:1", "")), here("127.0.0.1:1"));
+    assert_eq!(listens(&door("192.0.2.1:1", "")), here("127.0.0.1:1"));
+    assert_eq!(listens(&door("[::]:1", "")), here("127.0.0.1:1"));
+    assert_eq!(listens(&door("[2001:db8::1]:1", "")), here("[::1]:1"));
+    assert_eq!(listens(&door("0.0.0.0:1", login)), [("0.0.0.0:1".to_owned(), true)]);
+    // 本机的那个已经有人写了，就不再多开一个一样的。
+    let both = door("0.0.0.0:1", "") + "[[listen]]\naddress=\"127.0.0.1:1\"\n";
+    assert_eq!(listens(&both), here("127.0.0.1:1"));
+    // 写了去哪里的，挪了地方还认得。
+    let own = plan(&door("0.0.0.0:1", "to=\"direct\"")).unwrap();
+    assert!(own.ways.contains_key(&own.listen[0].address));
 }
 
 #[test]
