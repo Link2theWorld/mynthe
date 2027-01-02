@@ -63,13 +63,21 @@ pub fn chacha_key(key: &[u8; 16]) -> Result<[u8; 32], LineError> {
     Ok(out)
 }
 
-/// 单块 16 字节 AES-128-ECB 加密，用于加密 VMess AEAD 的 AuthID。
+/// 单块 16 字节 AES-128-ECB，VMess AEAD 的 AuthID 用它。
 pub fn aes128_ecb_encrypt(key: &[u8; 16], block: &[u8; 16]) -> Result<[u8; 16], LineError> {
-    let mut crypter = Crypter::new(Cipher::aes_128_ecb(), Mode::Encrypt, key, None)
+    aes128_ecb(Mode::Encrypt, key, block)
+}
+
+pub fn aes128_ecb_decrypt(key: &[u8; 16], block: &[u8; 16]) -> Result<[u8; 16], LineError> {
+    aes128_ecb(Mode::Decrypt, key, block)
+}
+
+fn aes128_ecb(mode: Mode, key: &[u8; 16], block: &[u8; 16]) -> Result<[u8; 16], LineError> {
+    let mut crypter = Crypter::new(Cipher::aes_128_ecb(), mode, key, None)
         .map_err(|_| LineError::Protocol("AES 初始化失败"))?;
     crypter.pad(false);
     let mut out = [0u8; 32];
-    let n = crypter.update(block, &mut out).map_err(|_| LineError::Protocol("AES 加密失败"))?;
+    let n = crypter.update(block, &mut out).map_err(|_| LineError::Protocol("AES 运算失败"))?;
     let rest = crypter
         .finalize(out.get_mut(n..).unwrap_or(&mut []))
         .map_err(|_| LineError::Protocol("AES 结束失败"))?;

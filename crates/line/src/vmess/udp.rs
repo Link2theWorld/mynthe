@@ -13,7 +13,7 @@ use tokio::sync::{Mutex, mpsc, watch};
 
 use super::Vmess;
 use super::chunk::MAX_CHUNK_PLAIN;
-use super::header::{Command, seal_request};
+use super::header::{Command, Side, seal_request};
 use super::stream::{VmessUdpReader, VmessUdpWriter, split_udp};
 use crate::{BoxFuture, Datagrams, LineError};
 
@@ -69,7 +69,7 @@ impl VmessUdp {
             self.vmess.padding,
             self.vmess.auth_len,
         )?;
-        let (writer, reader) = split_udp(io, head, session)?;
+        let (writer, reader) = split_udp(io, head, &session, Side::Client)?;
         let writer = Arc::new(Mutex::new(writer));
         let (cancel_tx, cancel_rx) = watch::channel(false);
 

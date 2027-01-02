@@ -10,7 +10,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 
-use super::{NOT_FOUND_BODY, NOT_FOUND_HEAD, parse_http_cover, uuid};
+use super::uuid;
+use crate::front::parse_http_cover;
 use crate::testing::{TEST_NAME, certs, local_dial};
 use crate::{Arrival, Door, Parts, ServeError};
 
@@ -178,7 +179,9 @@ async fn tls_fallback_forwards_to_cover_or_replies_404() {
     c.flush().await.unwrap();
     let mut resp = Vec::new();
     c.read_to_end(&mut resp).await.unwrap();
-    assert_eq!(resp, [NOT_FOUND_HEAD, NOT_FOUND_BODY].concat());
+    let not_found = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n\
+        Content-Length: 10\r\nConnection: close\r\n\r\nNot Found\n";
+    assert_eq!(String::from_utf8(resp).unwrap(), not_found);
 
     let cover_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let cover_port = cover_listener.local_addr().unwrap().port();

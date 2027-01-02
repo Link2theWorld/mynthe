@@ -15,32 +15,32 @@ use super::crypto::{aes128_ecb_encrypt, crc32, fnv1a32, kdf12, kdf16};
 use crate::LineError;
 
 /// VMess 协议版本，固定为 1。
-const VERSION: u8 = 1;
+pub const VERSION: u8 = 1;
 /// 请求选项位（VMess 公开说明）。
-const OPT_CHUNK_STREAM: u8 = 0x01;
-const OPT_CHUNK_MASKING: u8 = 0x04;
-const OPT_GLOBAL_PADDING: u8 = 0x08;
-const OPT_AUTHENTICATED_LENGTH: u8 = 0x10;
+pub const OPT_CHUNK_STREAM: u8 = 0x01;
+pub const OPT_CHUNK_MASKING: u8 = 0x04;
+pub const OPT_GLOBAL_PADDING: u8 = 0x08;
+pub const OPT_AUTHENTICATED_LENGTH: u8 = 0x10;
 
 /// 套件编号（请求头里低 4 位）。
-const SEC_AES_128_GCM: u8 = 0x03;
-const SEC_CHACHA20_POLY1305: u8 = 0x04;
-const SEC_NONE: u8 = 0x05;
+pub const SEC_AES_128_GCM: u8 = 0x03;
+pub const SEC_CHACHA20_POLY1305: u8 = 0x04;
+pub const SEC_NONE: u8 = 0x05;
 
 /// 回应头最大合理明文长度，防止恶意服务器报离谱长度撑爆内存。
 const MAX_RESP_HEADER: usize = 1024;
-const TAG_LEN: usize = 16;
+pub const TAG_LEN: usize = 16;
 
 /// VMess AEAD 密钥派生路径盐（V2Fly VMess AEAD 说明）。
-const SALT_AUTH_ID: &[u8] = b"AES Auth ID Encryption";
-const SALT_REQ_LEN_KEY: &[u8] = b"VMess Header AEAD Key_Length";
-const SALT_REQ_LEN_NONCE: &[u8] = b"VMess Header AEAD Nonce_Length";
-const SALT_REQ_KEY: &[u8] = b"VMess Header AEAD Key";
-const SALT_REQ_NONCE: &[u8] = b"VMess Header AEAD Nonce";
-const SALT_RESP_LEN_KEY: &[u8] = b"AEAD Resp Header Len Key";
-const SALT_RESP_LEN_IV: &[u8] = b"AEAD Resp Header Len IV";
-const SALT_RESP_KEY: &[u8] = b"AEAD Resp Header Key";
-const SALT_RESP_IV: &[u8] = b"AEAD Resp Header IV";
+pub const SALT_AUTH_ID: &[u8] = b"AES Auth ID Encryption";
+pub const SALT_REQ_LEN_KEY: &[u8] = b"VMess Header AEAD Key_Length";
+pub const SALT_REQ_LEN_NONCE: &[u8] = b"VMess Header AEAD Nonce_Length";
+pub const SALT_REQ_KEY: &[u8] = b"VMess Header AEAD Key";
+pub const SALT_REQ_NONCE: &[u8] = b"VMess Header AEAD Nonce";
+pub const SALT_RESP_LEN_KEY: &[u8] = b"AEAD Resp Header Len Key";
+pub const SALT_RESP_LEN_IV: &[u8] = b"AEAD Resp Header Len IV";
+pub const SALT_RESP_KEY: &[u8] = b"AEAD Resp Header Key";
+pub const SALT_RESP_IV: &[u8] = b"AEAD Resp Header IV";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CipherKind {
@@ -65,8 +65,40 @@ pub struct Session {
     pub resp_iv: [u8; 16],
     pub resp_v: u8,
     pub cipher: CipherKind,
+    /// 块的长度有没有遮盖。
+    pub masked: bool,
     pub padding: bool,
     pub auth_len: bool,
+}
+
+/// 站在哪一头。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Client,
+    Server,
+}
+
+impl Session {
+    /// 这一头发出去的内容用哪把密钥和起始值。
+    pub(super) fn sends(&self, side: Side) -> (&[u8; 16], &[u8; 16]) {
+        match side {
+            Side::Client => (&self.req_key, &self.req_iv),
+            Side::Server => (&self.resp_key, &self.resp_iv),
+        }
+    }
+
+    /// 这一头收到的内容用哪把。
+    pub(super) fn receives(&self, side: Side) -> (&[u8; 16], &[u8; 16]) {
+        self.sends(match side {
+            Side::Client => Side::Server,
+            Side::Server => Side::Client,
+        })
+    }
+}
+
+/// 回应的密钥（起始值也一样）是请求的那把算出来的。
+pub fn answer_key(asked: &[u8; 16]) -> [u8; 16] {
+    sha256(asked).first_chunk::<16>().copied().unwrap_or([0; 16])
 }
 
 /// 构造 AuthID（16 字节）：`AES-128-ECB(KDF16(cmd_key, "AES Auth ID Encryption"), [ts 8B][rand 4B][crc32 4B])`。
@@ -163,8 +195,7 @@ pub fn seal_request(
     let wire = seal_aead_header(cmd_key, &auth_id, &conn_nonce, &plain)?;
 
     // AEAD 模式下，回应体密钥和 IV 是请求体密钥和 IV 的 SHA-256 前 16 字节。
-    let resp_key = sha256(&req_key).first_chunk::<16>().copied().unwrap_or([0; 16]);
-    let resp_iv = sha256(&req_iv).first_chunk::<16>().copied().unwrap_or([0; 16]);
+    let (resp_key, resp_iv) = (answer_key(&req_key), answer_key(&req_iv));
     let session = Session {
         req_key,
         req_iv,
@@ -172,6 +203,7 @@ pub fn seal_request(
         resp_iv,
         resp_v,
         cipher: effective_cipher,
+        masked: true,
         padding: use_padding,
         auth_len: use_auth_len,
     };
@@ -205,7 +237,7 @@ fn seal_aead_header(
     Ok(out)
 }
 
-fn seal_gcm(
+pub fn seal_gcm(
     key: &[u8; 16],
     nonce: &[u8; 12],
     aad: &[u8],
@@ -219,7 +251,7 @@ fn seal_gcm(
     Ok(tag)
 }
 
-fn open_gcm(
+pub fn open_gcm(
     key: &[u8; 16],
     nonce: &[u8; 12],
     aad: &[u8],
@@ -228,7 +260,7 @@ fn open_gcm(
 ) -> Result<(), &'static str> {
     let mut ctx =
         AeadCtx::new_default_tag(&Algorithm::aes_128_gcm(), key).map_err(|_| "AEAD 初始化失败")?;
-    ctx.open_in_place_mut(nonce, buf, tag, aad).map_err(|_| "VMess 回应头校验失败")
+    ctx.open_in_place_mut(nonce, buf, tag, aad).map_err(|_| "VMess 头校验失败")
 }
 
 /// 端口在前，地址在后；地址种类：1=IPv4、2=域名、3=IPv6。

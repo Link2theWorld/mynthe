@@ -1,8 +1,8 @@
-//! VLESS 底下的加密连接抽象：把 boring TLS 和 REALITY 的 `TlsStream` 统一成一套读写与脱壳接口。
+//! 底下的加密连接抽象：把 boring TLS 和 REALITY 的 `TlsStream` 统一成一套读写与脱壳接口。
 //!
 //! 管：TLS 模式的单记录分步投喂（防止 boring 提前读走脱壳后的原始字节）、登录前字节额度限制、
 //! 以及两个方向都脱壳后立即释放 boring 的 `SslStream`。
-//! 不管：握手流程本身和上层的 VLESS 报文。
+//! 不管：握手流程本身和上层的报文。
 
 use std::io;
 use std::pin::Pin;
@@ -27,6 +27,11 @@ impl Transport {
 
     pub fn from_reality(tls: Box<TlsStream>) -> Self {
         Self::Reality(tls)
+    }
+
+    /// 什么都没套的。
+    pub fn from_tcp(io: TcpStream) -> Self {
+        Self::Tls(BoringTransport(BoringState::Raw { io, raw: Held::default() }))
     }
 
     /// 哪个方向已经脱壳，剩下的就是套接字里的原样字节。

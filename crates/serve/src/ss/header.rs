@@ -22,14 +22,12 @@ use tokio::net::TcpStream;
 use tokio::time::Instant;
 
 use super::{Auth, Clock, SaltTable};
+use crate::gate::drain;
 
 /// 最长固定头：32 字节盐 + 16 字节身份头 + 11 字节固定头 + 16 字节标签（SIP022 / SIP023）。
 const MAX_FIXED_WIRE: usize = 32 + BLOCK_LEN + REQ_FIXED_LEN + TAG_LEN;
 /// 最短变长头明文：7 字节 IPv4 地址 + 2 字节填充长度（SIP022）。
 const MIN_VAR_LEN: usize = 7 + 2;
-/// 静默吸收乱数据的上限（1 MiB），超过后不再耗带宽，等门卫到点断开。
-const MAX_DRAIN: usize = 1 << 20;
-
 /// 交给 `SsServerStream` 的握手后状态。
 pub(crate) struct StreamInit {
     pub(crate) request_salt: [u8; 32],
@@ -226,23 +224,6 @@ async fn finish_var(
     })
 }
 
-/// 静默吃掉对方后续字节直到对方关写端（EOF），确保关闭时不因接收缓冲残留触发 RST（SIP022 3.1）。
-pub(crate) async fn drain(conn: &mut TcpStream, mut drained: usize) {
-    while drained < MAX_DRAIN {
-        if conn.readable().await.is_err() {
-            return;
-        }
-        let mut sink = [0u8; 2048];
-        match conn.try_read(&mut sink) {
-            Ok(0) => return,
-            Ok(n) => drained = drained.saturating_add(n),
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-            Err(_) => return,
-        }
-    }
-    std::future::pending::<()>().await;
-}
-
 fn parse_fixed(
     auth: &Auth,
     salts: &SaltTable,
@@ -339,7 +320,7 @@ pub fn fuzz(data: &[u8]) {
         (Method::Blake3Aes256Gcm, Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="), &u32),
         (Method::Blake3ChaCha20Poly1305, None, &u32),
     ];
-    let salts = SaltTable::new(16);
+    let salts = SaltTable::new(16, super::SALT_TTL);
     let clock = Clock::system();
     for (method, sk, user) in cases {
         let Ok(auth) = Auth::parse(method, sk, std::slice::from_ref(user)) else { continue };

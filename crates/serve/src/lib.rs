@@ -9,6 +9,8 @@
 mod cert;
 mod chunk;
 mod cover;
+mod fresh;
+mod front;
 mod gate;
 mod guests;
 mod hy2;
@@ -20,7 +22,10 @@ mod ss;
 mod testing;
 #[cfg(test)]
 mod tests;
+mod trojan;
 mod vless;
+mod vmess;
+mod xudp;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -126,7 +131,8 @@ pub struct Kind {
     pub fuzz: &'static [Fuzz],
 }
 
-pub const KINDS: &[Kind] = &[hy2::KIND, naive::KIND, ss::KIND, vless::KIND];
+pub const KINDS: &[Kind] =
+    &[hy2::KIND, naive::KIND, ss::KIND, trojan::KIND, vless::KIND, vmess::KIND];
 
 pub fn build(parts: Parts) -> Result<Arc<dyn Door>, ServeError> {
     if parts.spec.users.is_empty() {

@@ -18,7 +18,8 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 
 use super::Auth;
-use super::header::{HandshakeOk, StreamInit, drain};
+use super::header::{HandshakeOk, StreamInit};
+use crate::gate::drain;
 
 /// 最长的目标地址：种类、域名长度、255 个字节的域名、端口。
 const MAX_ADDR: usize = 1 + 1 + 255 + 2;

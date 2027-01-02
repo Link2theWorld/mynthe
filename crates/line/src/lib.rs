@@ -60,6 +60,12 @@ pub mod parts {
     pub mod ss {
         pub use crate::ss::{addr, crypto, frame, packet};
     }
+    pub mod trojan {
+        pub use crate::trojan::wire;
+    }
+    pub mod vmess {
+        pub use crate::vmess::{chunk, crypto, header, stream};
+    }
 }
 
 /// 一种协议的登记卡。

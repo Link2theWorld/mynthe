@@ -9,7 +9,7 @@ mod tests;
 mod udp;
 #[cfg(test)]
 mod units;
-mod wire;
+pub mod wire;
 
 use std::sync::Arc;
 

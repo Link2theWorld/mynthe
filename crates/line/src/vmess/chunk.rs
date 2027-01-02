@@ -7,7 +7,7 @@
 use boring::aead::{AeadCtx, Algorithm};
 
 use super::crypto::{Shake128, chacha_key, kdf16};
-use super::header::{CipherKind, ResponseHeaderDecoder, Session};
+use super::header::{CipherKind, ResponseHeaderDecoder, Session, Side};
 use crate::LineError;
 
 /// 单块最大明文负载（含 16B 标签 + 最多 63B 填充 + 18B 长度头后仍不超过 16 KB）。
@@ -69,8 +69,29 @@ impl AeadState {
 }
 
 enum LengthCoder {
-    Shake { shake: Shake128, padding: bool },
-    Auth(AeadState),
+    Plain,
+    Shake {
+        shake: Shake128,
+        padding: bool,
+    },
+    /// 长度自己也加密。和全局填充一起开时，填充长度还从遮盖那一串里抽。
+    Auth(AeadState, Option<Shake128>),
+}
+
+impl LengthCoder {
+    fn new(session: &Session, iv: &[u8; 16]) -> Result<Self, LineError> {
+        if session.auth_len {
+            // 两个方向都用请求那把密钥算，套件和正文一样。
+            let key = kdf16(&session.req_key, &[SALT_AUTH_LEN]);
+            let aead = AeadState::new(session.cipher, &key, &session.req_iv)?;
+            return Ok(Self::Auth(aead, session.padding.then(|| Shake128::new(iv))));
+        }
+        Ok(if session.masked {
+            Self::Shake { shake: Shake128::new(iv), padding: session.padding }
+        } else {
+            Self::Plain
+        })
+    }
 }
 
 /// 往外写分块。
@@ -81,25 +102,18 @@ pub struct ChunkEncoder {
 }
 
 impl ChunkEncoder {
-    pub fn new(session: &Session) -> Result<Self, LineError> {
+    pub fn new(session: &Session, side: Side) -> Result<Self, LineError> {
+        let (key, iv) = session.sends(side);
         if session.cipher == CipherKind::Zero {
             return Ok(Self { cipher: CipherKind::Zero, aead: None, length: None });
         }
         let aead = match session.cipher {
             CipherKind::Aes128Gcm | CipherKind::ChaCha20Poly1305 => {
-                Some(AeadState::new(session.cipher, &session.req_key, &session.req_iv)?)
+                Some(AeadState::new(session.cipher, key, iv)?)
             }
             CipherKind::None | CipherKind::Zero => None,
         };
-        let length = if session.auth_len {
-            let len_key = kdf16(&session.req_key, &[SALT_AUTH_LEN]);
-            Some(LengthCoder::Auth(AeadState::new(session.cipher, &len_key, &session.req_iv)?))
-        } else {
-            Some(LengthCoder::Shake {
-                shake: Shake128::new(&session.req_iv),
-                padding: session.padding,
-            })
-        };
+        let length = Some(LengthCoder::new(session, iv)?);
         Ok(Self { cipher: session.cipher, aead, length })
     }
 
@@ -112,6 +126,11 @@ impl ChunkEncoder {
         let overhead = if self.aead.is_some() { TAG_LEN } else { 0 };
         let Some(length) = &mut self.length else { return Ok(()) };
         let (pad_len, len_bytes) = match length {
+            LengthCoder::Plain => {
+                let size = u16::try_from(payload.len() + overhead)
+                    .map_err(|_| LineError::Protocol("VMess 块太长"))?;
+                (0, size.to_be_bytes().to_vec())
+            }
             LengthCoder::Shake { shake, padding } => {
                 // V2Ray/Xray 顺序：先抽填充长度，再抽长度掩码。
                 let pad_len = if *padding { shake.next_padding() } else { 0 };
@@ -120,16 +139,17 @@ impl ChunkEncoder {
                 let masked = wire_size ^ shake.next_u16();
                 (pad_len, masked.to_be_bytes().to_vec())
             }
-            LengthCoder::Auth(auth_len) => {
-                // AuthenticatedLength 长度块里加密的是 `wire_size - TAG_LEN`（即明文长度）。
-                let plain_len = u16::try_from(payload.len())
+            LengthCoder::Auth(auth_len, pad) => {
+                let pad_len = pad.as_mut().map_or(0, Shake128::next_padding);
+                // 长度块里加密的是 `wire_size - TAG_LEN`（即明文加填充的长度）。
+                let plain_len = u16::try_from(payload.len() + pad_len)
                     .map_err(|_| LineError::Protocol("VMess 块太长"))?;
                 let mut buf = plain_len.to_be_bytes();
                 let tag = auth_len.seal(&mut buf)?;
                 let mut enc = Vec::with_capacity(2 + TAG_LEN);
                 enc.extend_from_slice(&buf);
                 enc.extend_from_slice(&tag);
-                (0, enc)
+                (pad_len, enc)
             }
         };
         out.reserve(len_bytes.len() + payload.len() + overhead + pad_len);
@@ -159,7 +179,7 @@ pub enum DecodedChunk {
     Eof { consumed: usize },
 }
 
-/// 从服务器收分块的解码器。
+/// 收分块的解码器。
 pub struct ChunkDecoder {
     cipher: CipherKind,
     aead: Option<AeadState>,
@@ -169,26 +189,18 @@ pub struct ChunkDecoder {
 }
 
 impl ChunkDecoder {
-    pub fn new(session: &Session) -> Result<Self, LineError> {
+    pub fn new(session: &Session, side: Side) -> Result<Self, LineError> {
+        let (key, iv) = session.receives(side);
         if session.cipher == CipherKind::Zero {
             return Ok(Self { cipher: CipherKind::Zero, aead: None, length: None, pending: None });
         }
         let aead = match session.cipher {
             CipherKind::Aes128Gcm | CipherKind::ChaCha20Poly1305 => {
-                Some(AeadState::new(session.cipher, &session.resp_key, &session.resp_iv)?)
+                Some(AeadState::new(session.cipher, key, iv)?)
             }
             CipherKind::None | CipherKind::Zero => None,
         };
-        let length = if session.auth_len {
-            // 官方 V2Ray/Xray 的服务端在回包长度块上仍沿用请求方向的密钥和 IV，并采用与正文相同的 AEAD 套件。
-            let len_key = kdf16(&session.req_key, &[SALT_AUTH_LEN]);
-            Some(LengthCoder::Auth(AeadState::new(session.cipher, &len_key, &session.req_iv)?))
-        } else {
-            Some(LengthCoder::Shake {
-                shake: Shake128::new(&session.resp_iv),
-                padding: session.padding,
-            })
-        };
+        let length = Some(LengthCoder::new(session, iv)?);
         Ok(Self { cipher: session.cipher, aead, length, pending: None })
     }
 
@@ -241,6 +253,10 @@ impl ChunkDecoder {
     fn decode_length(&mut self, buf: &[u8]) -> Result<Option<(usize, usize, usize)>, &'static str> {
         let Some(length) = &mut self.length else { return Err("无长度解码器") };
         match length {
+            LengthCoder::Plain => {
+                let Some(&raw) = buf.first_chunk::<2>() else { return Ok(None) };
+                Ok(Some((2, usize::from(u16::from_be_bytes(raw)), 0)))
+            }
             LengthCoder::Shake { shake, padding } => {
                 if buf.len() < 2 {
                     return Ok(None);
@@ -256,7 +272,7 @@ impl ChunkDecoder {
                 }
                 Ok(Some((2, body_len, pad_len)))
             }
-            LengthCoder::Auth(auth_len) => {
+            LengthCoder::Auth(auth_len, pad) => {
                 let head_len = 2 + TAG_LEN;
                 if buf.len() < head_len {
                     return Ok(None);
@@ -269,7 +285,8 @@ impl ChunkDecoder {
                 if body_len > MAX_WIRE_BODY {
                     return Err("VMess 分块长度离谱");
                 }
-                Ok(Some((head_len, body_len, 0)))
+                let pad_len = pad.as_mut().map_or(0, Shake128::next_padding);
+                Ok(Some((head_len, body_len, pad_len)))
             }
         }
     }
@@ -282,6 +299,7 @@ pub fn fuzz(data: &[u8]) {
         (CipherKind::Aes128Gcm, true, false),
         (CipherKind::Aes128Gcm, false, true),
         (CipherKind::ChaCha20Poly1305, false, false),
+        (CipherKind::Aes128Gcm, true, true),
         (CipherKind::None, true, false),
     ];
     for (cipher, padding, auth_len) in cases {
@@ -292,12 +310,14 @@ pub fn fuzz(data: &[u8]) {
             resp_iv: [4; 16],
             resp_v: 0x5a,
             cipher,
+            masked: true,
             padding,
             auth_len,
         };
         let mut head = ResponseHeaderDecoder::new(&session);
         let _ = head.parse(data);
-        if let Ok(mut dec) = ChunkDecoder::new(&session) {
+        for side in [Side::Client, Side::Server] {
+            let Ok(mut dec) = ChunkDecoder::new(&session, side) else { continue };
             let mut at = 0;
             while let Some(rest) = data.get(at..).filter(|r| !r.is_empty()) {
                 match dec.decode(rest) {

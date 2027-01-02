@@ -4,9 +4,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
 
-use bytes::Bytes;
 use line::{Line, LineError};
 use model::{Dest, Host, Secret, ServeSpec, User};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,7 +12,10 @@ use tokio::net::TcpStream;
 
 use crate::testing::{
     COVER_HTTP_REPLY, Proc, TEST_NAME, certs, free_port, local_dial, pattern, start_door_relay,
-    start_https_cover, start_talker, start_tcp_target, start_udp_echo, wait_tcp, x25519_pair,
+    start_https_cover, start_tcp_target, start_udp_echo, wait_tcp, x25519_pair,
+};
+use crate::tests::exercise::{
+    exercise_datagrams, exercise_line, socks5_tcp, socks5_udp_echo, within,
 };
 use crate::{Door, Parts};
 
@@ -71,71 +72,6 @@ fn line_client(port: u16, pub_key: &str, flow: &str, short_id: &str, sni: &str) 
     .unwrap()
 }
 
-async fn within<F: std::future::Future>(f: F) -> F::Output {
-    tokio::time::timeout(Duration::from_secs(20), f).await.expect("等得太久")
-}
-
-async fn exercise_line(client: &dyn Line) {
-    let target = start_tcp_target().await;
-    // 小往返与大块往返。
-    let mut s = within(client.open(&target)).await.unwrap();
-    s.write_all(b"E").await.unwrap();
-    for size in [1usize, 100, 5000, 70_000] {
-        let data: Vec<u8> = (0..size).map(pattern).collect();
-        s.write_all(&data).await.unwrap();
-        s.flush().await.unwrap();
-        let mut back = vec![0u8; size];
-        within(s.read_exact(&mut back)).await.unwrap();
-        assert_eq!(back, data, "往返 {size} 字节");
-    }
-
-    // 10 MB 下载。
-    let total = 10 << 20;
-    let mut s = within(client.open(&target)).await.unwrap();
-    s.write_all(b"D").await.unwrap();
-    s.write_u64(total as u64).await.unwrap();
-    s.flush().await.unwrap();
-    let mut back = Vec::with_capacity(total);
-    within(s.read_to_end(&mut back)).await.unwrap();
-    assert_eq!(back.len(), total);
-    assert!(back.iter().enumerate().all(|(i, b)| *b == pattern(i)));
-
-    // 10 MB 上传。
-    let mut s = within(client.open(&target)).await.unwrap();
-    s.write_all(b"U").await.unwrap();
-    s.write_u64(total as u64).await.unwrap();
-    let data: Vec<u8> = (0..total).map(pattern).collect();
-    within(s.write_all(&data)).await.unwrap();
-    s.flush().await.unwrap();
-    assert_eq!(within(s.read_u8()).await.unwrap(), b'!');
-
-    // 目标先开口。
-    let mut s = within(client.open(&start_talker().await)).await.unwrap();
-    s.flush().await.unwrap();
-    let mut first = [0u8; 5];
-    within(s.read_exact(&mut first)).await.unwrap();
-    assert_eq!(&first, b"hello");
-
-    // 多条并发连接。
-    let mut tasks = Vec::new();
-    for round in 0..16u8 {
-        let target = target.clone();
-        let mut s = within(client.open(&target)).await.unwrap();
-        tasks.push(tokio::spawn(async move {
-            let msg = vec![round; 4096];
-            s.write_all(b"E").await.unwrap();
-            s.write_all(&msg).await.unwrap();
-            s.shutdown().await.unwrap();
-            let mut got = Vec::new();
-            s.read_to_end(&mut got).await.unwrap();
-            assert_eq!(got, msg);
-        }));
-    }
-    for t in tasks {
-        within(t).await.unwrap();
-    }
-}
-
 #[tokio::test]
 async fn our_client_works_with_reality_plain_vision_and_xudp() {
     let cover_port = start_https_cover(None).await;
@@ -150,17 +86,7 @@ async fn our_client_works_with_reality_plain_vision_and_xudp() {
     let vision_port = start_door_relay(reality_door(cover_port, &priv_k, true, 60)).await;
     let client = line_client(vision_port, &pub_k, "xtls-rprx-vision", SHORT_ID, TEST_NAME);
     exercise_line(&*client).await;
-
-    let (u1, u2) = (start_udp_echo().await, start_udp_echo().await);
-    let d = within(client.datagrams()).await.unwrap();
-    for round in 0..15u8 {
-        for to in [&u1, &u2] {
-            let data = Bytes::from(vec![round; 1100]);
-            d.send(to, data.clone()).await.unwrap();
-            let (from, back) = within(d.recv()).await.unwrap();
-            assert_eq!((&from, back), (to, data));
-        }
-    }
+    exercise_datagrams(&*client).await;
 }
 
 /// 内层是真 TLS 1.3 时，REALITY + Vision 两个方向都要能脱壳并无损传完大文件。
@@ -504,43 +430,6 @@ async fn official_xray_client_works_against_our_server() {
     let at = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     assert_eq!(got.len() - at, big);
     assert!(got[at..].iter().all(|b| *b == 7), "xray TLS Vision 内层 TLS 1.3 脱壳下载");
-}
-
-async fn socks5_tcp(socks_port: u16, target_port: u16) -> TcpStream {
-    let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, socks_port)).await.unwrap();
-    s.set_nodelay(true).unwrap();
-    s.write_all(&[5, 1, 0]).await.unwrap();
-    let mut ans = [0u8; 2];
-    within(s.read_exact(&mut ans)).await.unwrap();
-    assert_eq!(ans, [5, 0]);
-    let mut req = vec![5, 1, 0, 1, 127, 0, 0, 1];
-    req.extend_from_slice(&target_port.to_be_bytes());
-    s.write_all(&req).await.unwrap();
-    let mut reply = [0u8; 10];
-    within(s.read_exact(&mut reply)).await.unwrap();
-    assert_eq!(reply[1], 0, "SOCKS5 连接目标失败");
-    s
-}
-
-async fn socks5_udp_echo(socks_port: u16, udp_port: u16) {
-    let mut ctrl = TcpStream::connect((Ipv4Addr::LOCALHOST, socks_port)).await.unwrap();
-    ctrl.write_all(&[5, 1, 0]).await.unwrap();
-    let mut ans = [0u8; 2];
-    within(ctrl.read_exact(&mut ans)).await.unwrap();
-    ctrl.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
-    let mut reply = [0u8; 10];
-    within(ctrl.read_exact(&mut reply)).await.unwrap();
-    assert_eq!(reply[1], 0);
-    let relay_port = u16::from_be_bytes([reply[8], reply[9]]);
-
-    let sock = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let mut pkt = vec![0, 0, 0, 1, 127, 0, 0, 1];
-    pkt.extend_from_slice(&udp_port.to_be_bytes());
-    pkt.extend_from_slice(b"hello-xray-udp");
-    sock.send_to(&pkt, (Ipv4Addr::LOCALHOST, relay_port)).await.unwrap();
-    let mut buf = [0u8; 256];
-    let (n, _) = within(sock.recv_from(&mut buf)).await.unwrap();
-    assert_eq!(&buf[10..n], b"hello-xray-udp");
 }
 
 #[test]

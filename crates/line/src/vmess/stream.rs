@@ -1,4 +1,4 @@
-//! VMess 的异步流封装：首包把 AEAD 请求头和第一块内容合在一起发，收时先核对回应头再解分块。
+//! VMess 的异步流封装，客户端和服务端共用：头和第一块内容合在一起发，收时先核对头再解分块。
 //!
 //! 管：TCP 字节流（`VmessStream`）和单目标 UDP 分块读写（`VmessUdpStream`）。
 //! 不管：UDP 多目标映射表（见 `udp.rs`）。
@@ -12,7 +12,7 @@ use pool::Held;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use super::chunk::{ChunkDecoder, ChunkEncoder, DecodedChunk, MAX_CHUNK_PLAIN};
-use super::header::{ResponseHeaderDecoder, Session};
+use super::header::{ResponseHeaderDecoder, Session, Side};
 use crate::{LineError, Stream};
 
 pub struct VmessStream {
@@ -35,11 +35,31 @@ pub struct VmessStream {
     read_eof: bool,
 }
 
+struct Codec {
+    encoder: ChunkEncoder,
+    decoder: ChunkDecoder,
+    resp_head: Option<ResponseHeaderDecoder>,
+}
+
+impl Codec {
+    fn new(session: &Session, side: Side) -> Result<Self, LineError> {
+        Ok(Self {
+            encoder: ChunkEncoder::new(session, side)?,
+            decoder: ChunkDecoder::new(session, side)?,
+            resp_head: (side == Side::Client).then(|| ResponseHeaderDecoder::new(session)),
+        })
+    }
+}
+
 impl VmessStream {
-    pub fn new(io: Stream, head: Vec<u8>, session: Session) -> Result<Self, LineError> {
-        let encoder = ChunkEncoder::new(&session)?;
-        let decoder = ChunkDecoder::new(&session)?;
-        let resp_head = Some(ResponseHeaderDecoder::new(&session));
+    /// `head` 是还没发的那个头：客户端的请求头，或者服务端的回应头。服务端收的那个头已经看过了。
+    pub fn new(
+        io: Stream,
+        head: Vec<u8>,
+        session: &Session,
+        side: Side,
+    ) -> Result<Self, LineError> {
+        let Codec { encoder, decoder, resp_head } = Codec::new(session, side)?;
         Ok(Self {
             io,
             head,
@@ -234,11 +254,10 @@ pub struct VmessUdpReader {
 pub fn split_udp(
     io: Stream,
     head: Vec<u8>,
-    session: Session,
+    session: &Session,
+    side: Side,
 ) -> Result<(VmessUdpWriter, VmessUdpReader), LineError> {
-    let encoder = ChunkEncoder::new(&session)?;
-    let decoder = ChunkDecoder::new(&session)?;
-    let resp_head = Some(ResponseHeaderDecoder::new(&session));
+    let Codec { encoder, decoder, resp_head } = Codec::new(session, side)?;
     let (r, w) = tokio::io::split(io);
     Ok((
         VmessUdpWriter { io: w, head, encoder },

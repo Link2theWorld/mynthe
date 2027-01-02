@@ -16,7 +16,7 @@ use line::parts::vless::vision::{
 use pool::Held;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-use super::transport::Transport;
+use crate::front::transport::Transport;
 
 const HANDSHAKE: u8 = 22;
 const DATA: u8 = 23;

@@ -13,7 +13,8 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
-use super::rig::{ProbeOutcome, encode_req, make_parts, run_probe};
+use super::rig::{encode_req, make_parts};
+use crate::tests::exercise::{ProbeOutcome, run_probe};
 use crate::{Arrival, Door, ServeError};
 
 const METHODS: [(&str, Method); 3] = [

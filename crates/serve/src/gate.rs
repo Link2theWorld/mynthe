@@ -7,11 +7,13 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::io;
 use std::net::IpAddr;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 /// 没登录成功之前，每条连接最多允许读入的字节数。
@@ -28,6 +30,9 @@ const PATIENCE: Duration = Duration::from_secs(50);
 pub const PER_IP: usize = 64;
 /// 整个口子同时最多允许这么多条未登录连接。
 pub const TOTAL: usize = 4096;
+
+/// 静默吸收乱数据的上限（1 MiB），超过后不再耗带宽，等门卫到点断开。
+const MAX_DRAIN: usize = 1 << 20;
 
 /// 未登录连接的准入与限额控制。可以克隆在多个任务间共用。
 #[derive(Clone)]
@@ -165,6 +170,23 @@ impl Drop for Permit {
             _ => drop(count.per_ip.remove(&self.ip)),
         }
     }
+}
+
+/// 静默吃掉对方后续字节直到对方关写端（EOF），确保关闭时不因接收缓冲残留触发 RST（SIP022 3.1）。
+pub async fn drain(conn: &mut TcpStream, mut drained: usize) {
+    while drained < MAX_DRAIN {
+        if conn.readable().await.is_err() {
+            return;
+        }
+        let mut sink = [0u8; 2048];
+        match conn.try_read(&mut sink) {
+            Ok(0) => return,
+            Ok(n) => drained = drained.saturating_add(n),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(_) => return,
+        }
+    }
+    std::future::pending::<()>().await;
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

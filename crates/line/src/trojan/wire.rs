@@ -18,7 +18,7 @@ const ATYP_V4: u8 = 1;
 const ATYP_NAME: u8 = 3;
 const ATYP_V6: u8 = 4;
 
-const CRLF: &[u8; 2] = b"\r\n";
+pub const CRLF: &[u8; 2] = b"\r\n";
 
 /// 把密码算成 56 字节小写十六进制的 SHA-224。
 pub fn password_hash(password: &str) -> [u8; 56] {
@@ -67,6 +67,32 @@ pub fn put_address(out: &mut Vec<u8>, dest: &Dest) {
     out.u16(dest.port);
 }
 
+/// 读地址与端口。没收齐返回 `Ok(None)`。
+pub fn read_address(r: &mut Reader<'_>) -> Result<Option<Dest>, &'static str> {
+    let Some(atyp) = r.u8() else { return Ok(None) };
+    let host = match atyp {
+        ATYP_V4 => {
+            let Some(ip) = r.array::<4>() else { return Ok(None) };
+            Host::V4(ip.into())
+        }
+        ATYP_NAME => {
+            let Some(len) = r.u8() else { return Ok(None) };
+            if len == 0 {
+                return Err("Trojan 域名为空");
+            }
+            let Some(raw) = r.take(usize::from(len)) else { return Ok(None) };
+            let text = std::str::from_utf8(raw).map_err(|_| "Trojan 域名不是文本")?;
+            Host::parse(text).map_err(|_| "Trojan 域名不合法")?
+        }
+        ATYP_V6 => {
+            let Some(ip) = r.array::<16>() else { return Ok(None) };
+            Host::from(IpAddr::V6(ip.into()))
+        }
+        _ => return Err("Trojan 地址种类不认识"),
+    };
+    Ok(r.u16().map(|port| Dest::new(host, port)))
+}
+
 /// 写一条 Trojan UDP 报文：`[atyp][addr][port][len 2B BE]\r\n[payload]`。
 pub fn encode_udp(out: &mut Vec<u8>, dest: &Dest, payload: &[u8]) -> Option<()> {
     let len = u16::try_from(payload.len()).ok()?;
@@ -89,28 +115,7 @@ pub struct UdpFrame {
 /// 尝试从 `buf` 开头解析一条完整的 Trojan UDP 报文。不够长返回 `Ok(None)`，非法返回 `Err`。
 pub fn parse_udp(buf: &[u8]) -> Result<Option<UdpFrame>, &'static str> {
     let mut r = Reader::new(buf);
-    let Some(atyp) = r.u8() else { return Ok(None) };
-    let host = match atyp {
-        ATYP_V4 => {
-            let Some(ip) = r.array::<4>() else { return Ok(None) };
-            Host::V4(ip.into())
-        }
-        ATYP_NAME => {
-            let Some(len) = r.u8() else { return Ok(None) };
-            if len == 0 {
-                return Err("Trojan UDP 域名为空");
-            }
-            let Some(raw) = r.take(usize::from(len)) else { return Ok(None) };
-            let text = std::str::from_utf8(raw).map_err(|_| "Trojan UDP 域名不是文本")?;
-            Host::parse(text).map_err(|_| "Trojan UDP 域名不合法")?
-        }
-        ATYP_V6 => {
-            let Some(ip) = r.array::<16>() else { return Ok(None) };
-            Host::from(IpAddr::V6(ip.into()))
-        }
-        _ => return Err("Trojan UDP 地址种类不认识"),
-    };
-    let Some(port) = r.u16() else { return Ok(None) };
+    let Some(from) = read_address(&mut r)? else { return Ok(None) };
     let Some(len) = r.u16() else { return Ok(None) };
     let Some(crlf) = r.array::<2>() else { return Ok(None) };
     if &crlf != CRLF {
@@ -122,5 +127,5 @@ pub fn parse_udp(buf: &[u8]) -> Result<Option<UdpFrame>, &'static str> {
         return Ok(None);
     }
     let total = payload_start + payload_len;
-    Ok(Some(UdpFrame { from: Dest::new(host, port), payload_start, payload_len, total }))
+    Ok(Some(UdpFrame { from, payload_start, payload_len, total }))
 }

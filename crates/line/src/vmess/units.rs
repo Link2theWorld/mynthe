@@ -13,7 +13,7 @@ use tokio::time::{Duration, timeout};
 
 use super::chunk::{ChunkDecoder, ChunkEncoder, DecodedChunk, fuzz};
 use super::crypto::{Shake128, cmd_key, crc32, fnv1a32, has_aes_hw, kdf12, kdf16};
-use super::header::{CipherKind, Command, ResponseHeaderDecoder, Session, seal_request};
+use super::header::{CipherKind, Command, ResponseHeaderDecoder, Session, Side, seal_request};
 use super::stream::VmessStream;
 
 #[test]
@@ -99,22 +99,25 @@ fn chunk_roundtrip_one_byte_across_all_modes() {
         (CipherKind::ChaCha20Poly1305, false, false),
         (CipherKind::ChaCha20Poly1305, true, false),
         (CipherKind::ChaCha20Poly1305, false, true),
+        (CipherKind::ChaCha20Poly1305, true, true),
         (CipherKind::None, false, false),
         (CipherKind::None, true, false),
     ];
-    for (cipher, padding, auth_len) in modes {
-        // 让客户端加密和客户端解密共用同一组 key/iv 来做回环。
+    let (client, server) = (Side::Client, Side::Server);
+    let all = modes.into_iter().flat_map(|m| [(m, client, server), (m, server, client)]);
+    for ((cipher, padding, auth_len), from, to) in all {
         let session = Session {
             req_key: [3; 16],
             req_iv: [4; 16],
-            resp_key: [3; 16],
-            resp_iv: [4; 16],
+            resp_key: [5; 16],
+            resp_iv: [6; 16],
             resp_v: 7,
             cipher,
+            masked: padding || from == client,
             padding,
             auth_len,
         };
-        let mut enc = ChunkEncoder::new(&session).unwrap();
+        let mut enc = ChunkEncoder::new(&session, from).unwrap();
         let mut wire = Vec::new();
         let msgs: &[&[u8]] = &[b"a", b"hello world", &[0x5a; 4096]];
         for m in msgs {
@@ -123,7 +126,7 @@ fn chunk_roundtrip_one_byte_across_all_modes() {
         enc.encode(&mut wire, &[]).unwrap(); // EOF 块
 
         // 每次只喂 1 字节增量解码。
-        let mut dec = ChunkDecoder::new(&session).unwrap();
+        let mut dec = ChunkDecoder::new(&session, to).unwrap();
         let (mut buf, mut out, mut eof) = (Vec::new(), Vec::new(), false);
         for &b in &wire {
             buf.push(b);
@@ -147,7 +150,7 @@ fn chunk_roundtrip_one_byte_across_all_modes() {
             let mut bad = wire.clone();
             let pos = if auth_len { 18 } else { 2 };
             bad[pos] ^= 0xff;
-            let mut d2 = ChunkDecoder::new(&session).unwrap();
+            let mut d2 = ChunkDecoder::new(&session, to).unwrap();
             let mut at = 0;
             let mut errored = false;
             while at < bad.len() {
@@ -280,7 +283,8 @@ async fn vmess_stream_none_zero_one_byte() {
         let mut client = VmessStream::new(
             Box::new(Trickle { inner: client_io, step: 1 }),
             head,
-            session.clone(),
+            &session,
+            Side::Client,
         )
         .unwrap();
         let srv_session = session.clone();
@@ -314,8 +318,7 @@ async fn vmess_stream_none_zero_one_byte() {
 
 /// 结束块（空块）到了没有。
 fn said_all(session: &Session, body: &[u8]) -> bool {
-    let s_in = Session { resp_key: session.req_key, resp_iv: session.req_iv, ..session.clone() };
-    let (mut dec, mut at) = (ChunkDecoder::new(&s_in).unwrap(), 0);
+    let (mut dec, mut at) = (ChunkDecoder::new(session, Side::Server).unwrap(), 0);
     loop {
         match dec.decode(&body[at..]).unwrap() {
             DecodedChunk::Data { consumed, .. } => at += consumed,
@@ -329,8 +332,7 @@ fn decode_server_side(session: &Session, body: &[u8]) -> Vec<u8> {
     if session.cipher == CipherKind::Zero {
         return body.to_vec();
     }
-    let s_in = Session { resp_key: session.req_key, resp_iv: session.req_iv, ..session.clone() };
-    let mut dec = ChunkDecoder::new(&s_in).unwrap();
+    let mut dec = ChunkDecoder::new(session, Side::Server).unwrap();
     let (mut at, mut out) = (0, Vec::new());
     while at < body.len() {
         match dec.decode(&body[at..]).unwrap() {
@@ -351,8 +353,7 @@ fn encode_server_reply(session: &Session, payload: &[u8]) -> Vec<u8> {
         reply.extend_from_slice(payload);
         return reply;
     }
-    let s_out = Session { req_key: session.resp_key, req_iv: session.resp_iv, ..session.clone() };
-    let mut enc = ChunkEncoder::new(&s_out).unwrap();
+    let mut enc = ChunkEncoder::new(session, Side::Server).unwrap();
     enc.encode(&mut reply, payload).unwrap();
     enc.encode(&mut reply, &[]).unwrap();
     reply
@@ -366,7 +367,7 @@ async fn vmess_stream_half_cut_and_absurd_len() {
     let (head, session) =
         seal_request(&key, &dest, Command::Tcp, CipherKind::Aes128Gcm, false, false).unwrap();
     let (c, mut s) = tokio::io::duplex(1024);
-    let mut client = VmessStream::new(Box::new(c), head, session.clone()).unwrap();
+    let mut client = VmessStream::new(Box::new(c), head, &session, Side::Client).unwrap();
     let good_resp = seal_resp_header(&session, session.resp_v, 0);
     s.write_all(&good_resp[..10]).await.unwrap();
     drop(s);

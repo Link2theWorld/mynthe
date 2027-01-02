@@ -1,6 +1,7 @@
 //! 服务端集成测试公共脚手架：动态生成测试证书、模拟 `run` 转发和测速目标。
 
 mod cover;
+pub mod exercise;
 mod hy2;
 mod limits;
 mod naive;
@@ -198,6 +199,15 @@ pub fn build_door(
     connections: usize,
     settings: &str,
 ) -> Result<Arc<dyn Door>, crate::ServeError> {
+    crate::build(door_parts(kind, users, connections, settings))
+}
+
+pub fn door_parts(
+    kind: &str,
+    users: Vec<(&str, &str)>,
+    connections: usize,
+    settings: &str,
+) -> ServeParts {
     let spec = ServeSpec {
         name: "test".into(),
         kind: kind.into(),
@@ -210,7 +220,7 @@ pub fn build_door(
         allow_private: true,
         settings: toml::from_str(settings).unwrap(),
     };
-    crate::build(ServeParts { spec, dial: Arc::new(LoopbackDial) })
+    ServeParts { spec, dial: Arc::new(LoopbackDial) }
 }
 
 /// 模拟 `run` 消费 `Inbox`：把 `Arrival::Stream` 接到本地目标，把 `Arrival::Datagrams` 接到本地 UDP。

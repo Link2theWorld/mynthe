@@ -19,7 +19,8 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::super::{Auth, Clock, MAX_SALTS, SALT_TTL, SaltTable, SsDoor, build_with, udp};
-use super::rig::{ProbeOutcome, encode_req, make_parts, run_probe};
+use super::rig::{encode_req, make_parts};
+use crate::tests::exercise::{ProbeOutcome, run_probe};
 use crate::{Arrival, Door, Needs, ServeError};
 
 const K16_SRV: &str = "AAAAAAAAAAAAAAAAAAAAAA==";
@@ -81,7 +82,7 @@ fn settings_and_keys_validation_is_strict() {
 
 #[tokio::test(start_paused = true)]
 async fn salt_table_remembers_60s_and_never_evicts_unexpired() {
-    let table = SaltTable::new(2);
+    let table = SaltTable::new(2, SALT_TTL);
     let t0 = Instant::now();
     assert!(table.check_and_insert(&[1; 16], t0));
     assert!(table.check_and_insert(&[2; 16], t0));
@@ -103,7 +104,7 @@ async fn spawn_aes128_door(
         auth: Arc::new(Auth::parse(Method::Blake3Aes128Gcm, Some(K16_SRV), &user).unwrap()),
         guests: Arc::new(crate::Guests::new(&user, 64)),
         gate: crate::gate::Gate::new(),
-        salts: Arc::new(SaltTable::new(MAX_SALTS)),
+        salts: Arc::new(SaltTable::new(MAX_SALTS, SALT_TTL)),
         used: Arc::default(),
         clock,
         udp_limits: udp::Limits::default(),
@@ -418,7 +419,7 @@ async fn idle_ss_connections_hold_zero_pool_buffers_inner() {
         auth: Arc::new(Auth::parse(Method::Blake3Aes128Gcm, Some(K16_SRV), &user).unwrap()),
         guests: Arc::new(crate::Guests::new(&user, 32)),
         gate: crate::gate::Gate::new(),
-        salts: Arc::new(SaltTable::new(MAX_SALTS)),
+        salts: Arc::new(SaltTable::new(MAX_SALTS, SALT_TTL)),
         used: Arc::default(),
         clock: Clock::system(),
         udp_limits: udp::Limits::default(),

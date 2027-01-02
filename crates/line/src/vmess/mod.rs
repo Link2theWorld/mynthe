@@ -4,10 +4,10 @@
 //! 禁止在没有 `secure` 时使用 `none`/`zero`、建 TCP 流和按目标复用的 UDP 通道。
 //! 不管：底层加密和传输（在 `carry`）、旧版 MD5 请求头（已淘汰）。
 
-mod chunk;
-mod crypto;
-mod header;
-mod stream;
+pub mod chunk;
+pub mod crypto;
+pub mod header;
+pub mod stream;
 #[cfg(test)]
 mod tests;
 mod udp;
@@ -20,7 +20,7 @@ use model::{Dest, Secret};
 use serde::Deserialize;
 
 use self::crypto::{cmd_key, has_aes_hw};
-use self::header::{CipherKind, Command, seal_request};
+use self::header::{CipherKind, Command, Side, seal_request};
 use self::stream::VmessStream;
 use self::udp::VmessUdp;
 use crate::carry::Carry;
@@ -107,7 +107,8 @@ impl Line for LineWrap {
                 self.0.padding,
                 self.0.auth_len,
             )?;
-            let stream: Box<dyn Duplex> = Box::new(VmessStream::new(io, head, session)?);
+            let stream: Box<dyn Duplex> =
+                Box::new(VmessStream::new(io, head, &session, Side::Client)?);
             Ok(stream)
         })
     }
