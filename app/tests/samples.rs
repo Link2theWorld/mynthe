@@ -26,6 +26,10 @@ fn every_sample_plan_is_good_and_starts() {
         ("0.0.0.0:443\"", format!("127.0.0.1:{one}\"")),
         ("0.0.0.0:8443\"", format!("127.0.0.1:{two}\"")),
         ("0.0.0.0:8388\"", format!("127.0.0.1:{}\"", free())),
+        ("0.0.0.0:8444\"", format!("127.0.0.1:{}\"", free())),
+        ("0.0.0.0:8445\"", format!("127.0.0.1:{}\"", free())),
+        ("0.0.0.0:8446\"", format!("127.0.0.1:{}\"", free())),
+        ("0.0.0.0:51820\"", format!("127.0.0.1:{}\"", free())),
         ("192.168.1.1:9090", "127.0.0.1:0".into()),
         ("port = 51820", format!("port = {}", free())),
         ("127.0.0.1:7890", "127.0.0.1:0".into()),
@@ -48,27 +52,39 @@ fn every_sample_plan_is_good_and_starts() {
             text = text.replace(old, new);
         }
         let plan = folder.join(&name);
-        fs::write(&plan, text).unwrap();
-        let mut core = Command::new(CORE)
-            .arg("run")
-            .arg(&plan)
-            .arg("--trust")
-            .arg(certs.join("root.pem"))
-            .env("LC_ALL", "C")
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut said = String::new();
-        for line in BufReader::new(core.stderr.take().unwrap()).lines() {
-            said += &line.unwrap();
-            if said.contains("Started") {
-                break;
-            }
+        // 2Simple 只收受信任的机构签发的证书，测试用的那张它不收。单独试，看它是不是只嫌证书。
+        if let Some((rest, strict)) = text.clone().split_once("# ⑧") {
+            let said = start(&plan, &format!("format = 2\n# {strict}"));
+            assert!(said.contains("签发的证书") && !said.contains("Started"), "2simple：{said}");
+            text.truncate(rest.len());
         }
-        let _ = core.kill();
-        let _ = core.wait();
+        let said = start(&plan, &text);
         assert!(said.contains("Started"), "{name}：{said}");
     }
     assert_eq!(seen, 4);
     fs::remove_dir_all(folder).unwrap();
+}
+
+/// 开起来，看它说什么：开好了，或者为什么开不了。
+fn start(plan: &Path, text: &str) -> String {
+    fs::write(plan, text).unwrap();
+    let mut core = Command::new(CORE)
+        .arg("run")
+        .arg(plan)
+        .arg("--trust")
+        .arg(root().join("e2e/certs/root.pem"))
+        .env("LC_ALL", "C")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = String::new();
+    for line in BufReader::new(core.stderr.take().unwrap()).lines() {
+        said += &line.unwrap();
+        if said.contains("Started") {
+            break;
+        }
+    }
+    let _ = core.kill();
+    let _ = core.wait();
+    said
 }

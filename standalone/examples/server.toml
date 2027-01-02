@@ -1,4 +1,4 @@
-# 当服务器用：开四个口子给自己的手机、电脑连。用不着的整段删掉。
+# 当服务器用：八种口子，挑用得着的留下，别的整段删掉。
 # 钥匙用 `mynthe keys` 生成，把下面的换掉；别直接用例子里的。
 format = 2
 
@@ -45,7 +45,7 @@ cert = "/etc/mynthe/cert.pem"
 key = "/etc/mynthe/cert.key"
 cover = "http://www.example.com"                 # 没登录的人看到的网站，也可以不写
 
-# ④ Shadowsocks：两台服务器之间转发用，最省处理器。
+# ④ Shadowsocks：什么都不用准备，最省处理器。给几个人用旧加密方式时，一人一行就行。
 [[serve]]
 name = "ss"
 kind = "ss"
@@ -54,3 +54,47 @@ users = [{ name = "中转", password = "aUOPWfmj5esvtXWW02E4YQ==" }]
 [serve.settings]
 # 客户端只会旧加密方式的，写 aes-128-gcm、aes-256-gcm 或 chacha20-ietf-poly1305，密码随便取。
 method = "2022-blake3-aes-128-gcm"
+
+# ⑤ WireGuard：给手机、电脑上现成的 WireGuard 连。走 UDP，认不得的一声不吭。
+[[serve]]
+name = "wireguard"
+kind = "wireguard"
+address = "0.0.0.0:51820"
+users = [{ name = "手机", password = "E3tYFWJLcIDrUQjDchMO9vhRb2qU4dBRjplh0PxXykI=" }]   # 填手机的公钥
+[serve.settings]
+private_key = "pqmTxA5+7A2oMX0sJ6YNCCSp9UR2JJplihARkDRpgpA="   # 服务器的私钥；对应的公钥写到手机上
+
+# ⑥ Trojan：只会用它的客户端才开。要正式证书。
+[[serve]]
+name = "trojan"
+kind = "trojan"
+address = "0.0.0.0:8444"
+users = [{ name = "手机", password = "l6uDkY2to77cCbjJtcJaKFPz" }]
+[serve.settings.secure.tls]
+name = "vpn.example.com"
+cert = "/etc/mynthe/cert.pem"
+key = "/etc/mynthe/cert.key"
+cover = "http://www.example.com"                 # 没登录的人看到的网站，也可以不写
+
+# ⑦ VMess：只会用它的客户端才开。客户端的 alterId 写 0，两边的时间别差两分钟以上。
+[[serve]]
+name = "vmess"
+kind = "vmess"
+address = "0.0.0.0:8445"
+users = [{ name = "手机", password = "c5c0ffdc-d0b5-411a-8eea-83e3df36e4ee" }]
+[serve.settings.secure.tls]
+name = "vpn.example.com"
+cert = "/etc/mynthe/cert.pem"
+key = "/etc/mynthe/cert.key"
+
+# ⑧ 2Simple：要正式证书，密码至少 16 个字符。
+[[serve]]
+name = "2simple"
+kind = "2simple"
+address = "0.0.0.0:8446"
+users = [{ name = "手机", password = "l6uDkY2to77cCbjJtcJaKFPz" }]
+[serve.settings]
+name = "vpn.example.com"
+cert = "/etc/mynthe/cert.pem"
+key = "/etc/mynthe/cert.key"
+cover = "http://www.example.com"                 # 没登录的人看到的网站，也可以不写

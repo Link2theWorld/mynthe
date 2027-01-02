@@ -46,23 +46,50 @@ After you change the plan, run `systemctl restart mynthe`. It takes about a seco
 
 ## As a server
 
-Start from `examples/server.toml`. It has four entries. Delete the ones you do not need.
+Start from `examples/server.toml`. It has eight entries. Delete the ones you do not need.
 
 | Protocol | When to use it | What you need |
 |---|---|---|
 | VLESS with REALITY | Everyday use | A website with TLS 1.3 to stand in front. No domain or certificate |
 | Hysteria 2 | Lines that lose packets | A domain, a certificate, and an open UDP port |
 | NaiveProxy | Standard HTTP/2 | A domain and a certificate |
-| Shadowsocks 2022 | Between two servers | Nothing |
+| Shadowsocks | Between two servers, or for clients that only speak it | Nothing |
+| WireGuard | Phones and computers with the ordinary WireGuard app | A key pair on each side, and an open UDP port |
+| Trojan, VMess | Clients that only speak these | A domain and a certificate |
+| 2Simple | 2Simple clients | A domain and a certificate from a trusted authority |
 
-- Anyone who has not signed in sees the website you wrote in `cover`.
+- On entries that use a certificate or REALITY, anyone who has not signed in sees the website you wrote in `cover`, or an ordinary "not found" page if you left it out. Shadowsocks and WireGuard stay silent to strangers.
 - VLESS or NaiveProxy can share a port number with Hysteria 2, because one uses TCP and the other UDP.
+- For the Shadowsocks ciphers that start with `2022-`, use a key from `mynthe keys` as the password. To share one entry between people, add `key`, another key of the same kind; each client then writes `key:own-password`. The three older ciphers need no `key`: one password per person is enough.
+- VMess clients set `alterId` to 0, and the clocks on both sides must agree within two minutes. Without TLS around it, clients choose the `auto` cipher.
+- Trojan and VMess also work without a certificate of your own: replace `[serve.settings.secure.tls]` with a `[serve.settings.secure.reality]` section like the one for VLESS.
 - Renewed certificates are picked up within a minute, without a restart. If the new one cannot be read, the old one stays in use.
 - Give each person their own line in `users`. Delete the line to remove them. Each person can have 1,024 connections at a time; change that with `connections`.
 - Visitors cannot reach the server itself or its local network. Write `allow_private = true` to allow it.
 - `[send] all = "direct"` lets visitors go out from this machine. To split traffic, leave it out and write `[[rule]]` instead. Rules can match the person (`entry_user`) and the entry they used (`entry`).
 
-Open the ports in your firewall, UDP for Hysteria 2.
+Open the ports in your firewall: UDP for Hysteria 2 and WireGuard, both TCP and UDP for Shadowsocks.
+
+### Connect with WireGuard
+
+The server and the phone each need a key pair. Run `mynthe keys` once for each. The server's plan holds its own private key and the phone's public key. The phone uses this:
+
+```ini
+[Interface]
+PrivateKey = the phone's private key
+Address = 10.7.0.2/32, fd07::2/128
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = the server's public key
+Endpoint = vpn.example.com:51820
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+```
+
+- `Address` can be anything, and several devices may use the same one. Write a public server for `DNS`.
+- Give each device its own key pair and its own line in `users`.
+- If you agreed on a preshared key as well, add `shared_keys = { "phone" = "that key" }` to `[serve.settings]`.
 
 ## As a router
 
@@ -77,11 +104,14 @@ Phones and TVs at home need no software. **If Mynthe stops or crashes, they lose
    install -m 644 mynthe-router.service /etc/systemd/system/
    ```
 
+   When you upgrade, replace both `mynthe.service` and `router.sh`, so that home devices can `ping`.
    In `mynthe-router.service`, replace `LAN=lan0` with the network card your home devices use. Separate several with spaces.
 
 4. Start both services: `systemctl enable --now mynthe-router mynthe`
 
-The rules live in a table of their own and change nothing else in your firewall. `router.sh show` prints the counters and `router.sh off` removes everything. Programs on the router itself, such as system updates, do not go through Mynthe. `ping` from home devices does not work, because Mynthe does not carry it.
+The rules live in a table of their own and change nothing else in your firewall. `router.sh show` prints the counters and `router.sh off` removes everything. Programs on the router itself, such as system updates, do not go through Mynthe.
+
+Home devices can `ping` outside addresses. Where the rules say direct, the address is really pinged. Over a line, the answer takes as long as one round trip on that line. Refused addresses do not answer.
 
 ## Mesh
 
@@ -201,6 +231,6 @@ On Windows, three environment variables set how the virtual network card appears
 - **It does not start.** Run `mynthe check`. If a port cannot be opened, another program is using it, or the port is below 1024 and Mynthe has no permission for it. The included service file grants that permission.
 - **It connects, but nothing opens.** The plan does not say where connections may go. On a server, write `[send] all = "direct"`.
 - **A program goes around the virtual network card.** It picks a network card itself. Add a firewall rule that lets only Mynthe out. On a Mac, the same rule also stops name lookups sent straight to the router.
-- **Only Hysteria 2 fails.** The firewall is probably blocking UDP.
+- **Only Hysteria 2 or WireGuard fails.** The firewall is probably blocking UDP.
 - **REALITY fails.** The clocks on both sides must agree within a minute, and `names`, `ids` and the public key must match the client.
 - **Mesh devices stopped connecting directly after a clock change.** If a clock was set back, they use the meeting point until it catches up.

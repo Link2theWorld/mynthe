@@ -80,10 +80,10 @@ sni = "vpn.example.com"
 | Shadowsocks 2022 | ✓ | ✓ |
 | HTTP、SOCKS5 | ✓ | 本机和局域网 |
 | Shadowsocks（旧加密方式） | ✓ | ✓ |
-| VMess | ✓ | |
-| Trojan | ✓ | |
-| WireGuard | ✓ | |
-| [2Simple](https://github.com/Link2theWorld/2simple) | ✓ | |
+| VMess | ✓ | ✓ |
+| Trojan | ✓ | ✓ |
+| WireGuard | ✓ | ✓ |
+| [2Simple](https://github.com/Link2theWorld/2simple) | ✓ | ✓ |
 
 可以开虚拟网卡接管整台电脑，Linux 上还能做透明代理。线路可以一条套一条。规则能按域名、地址、国家、程序、端口和规则集来写。yacd、zashboard 这些 Clash 面板直接就能连。
 

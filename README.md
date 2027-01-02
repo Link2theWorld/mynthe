@@ -80,10 +80,10 @@ sni = "vpn.example.com"
 | Shadowsocks 2022 | ✓ | ✓ |
 | HTTP, SOCKS5 | ✓ | Your computer and local network |
 | Shadowsocks (older ciphers) | ✓ | ✓ |
-| VMess | ✓ | |
-| Trojan | ✓ | |
-| WireGuard | ✓ | |
-| [2Simple](https://github.com/Link2theWorld/2simple) | ✓ | |
+| VMess | ✓ | ✓ |
+| Trojan | ✓ | ✓ |
+| WireGuard | ✓ | ✓ |
+| [2Simple](https://github.com/Link2theWorld/2simple) | ✓ | ✓ |
 
 A virtual network card can take over the whole computer, and Linux also has transparent proxy. Lines can be chained. Rules match domains, addresses, countries, programs, ports and rule sets. Clash dashboards such as yacd and zashboard connect as they are.
 

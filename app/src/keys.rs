@@ -28,25 +28,25 @@ pub fn keys() -> Result<(), HelloError> {
     // 每一项前面的说明，英文和普通话各一份。
     let word = crate::say(
         "New every time and stored nowhere: copy what you need.
-VLESS user id
-HY2 and Naive password
+VLESS and VMess user id
+Password for HY2, Naive, Trojan and 2Simple
 Shadowsocks key, 2022-blake3-aes-128-gcm
 Shadowsocks key, the other 2022 methods
 REALITY private key (server)
 REALITY public key (client)
 REALITY short id
-Mesh private key (keep it on this device)
-Mesh public key (give it to the other devices)",
+Mesh and WireGuard private key (keep it on this device)
+Mesh and WireGuard public key (give it to the other side)",
         "每次都不一样，要哪个抄哪个，没有存在别处。
-VLESS 的用户编号
-HY2、Naive 的密码
+VLESS、VMess 的用户编号
+HY2、Naive、Trojan、2Simple 的密码
 Shadowsocks 的密钥，2022-blake3-aes-128-gcm
 Shadowsocks 的密钥，另外两种 2022 的
 REALITY 的私钥（服务器）
 REALITY 的公钥（客户端）
 REALITY 的短编号
-组网的私钥（自己留着）
-组网的公钥（给别的设备）",
+组网、WireGuard 的私钥（自己留着）
+组网、WireGuard 的公钥（给对方）",
     );
     let values = [
         String::new(),

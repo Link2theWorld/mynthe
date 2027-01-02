@@ -40,23 +40,50 @@ systemctl enable --now mynthe
 
 ## 一、当服务器
 
-照 `examples/server.toml`。四种口子各有用处，用不着的整段删掉：
+照 `examples/server.toml`。八种口子各有用处，用不着的整段删掉：
 
 | 协议 | 什么时候用 | 要准备什么 |
 |---|---|---|
 | VLESS + REALITY | 平时上网，最稳 | 找一个支持 TLS 1.3 的网站当握手目标，不用自己的域名和证书 |
 | HY2 | 线路丢包多 | 域名和正式证书；UDP 端口要放行 |
 | Naive | 网络只让走网页那种连接的时候 | 域名和正式证书 |
-| Shadowsocks 2022 | 两台服务器之间转发 | 什么都不用 |
+| Shadowsocks | 两台服务器之间转发，或者客户端只会这一种 | 什么都不用 |
+| WireGuard | 手机、电脑用现成的 WireGuard 连 | 两边各一对钥匙；UDP 端口要放行 |
+| Trojan、VMess | 客户端只会这两种 | 域名和正式证书 |
+| 2Simple | 用 2Simple 的客户端 | 域名和正式证书，不能用自己签的 |
 
-- VLESS、HY2、Naive 的口子，没登录的人来访问，看到的是 `cover` 写的那个网站。
+- 用证书或 REALITY 的口子，没登录的人来访问，看到的是 `cover` 写的那个网站。没写就只回一句“找不到网页”。Shadowsocks、WireGuard 对认不得的一声不吭。
 - VLESS（或 Naive）和 HY2 可以用同一个端口，一个走 TCP，一个走 UDP。
+- Shadowsocks 用 `2022-` 开头的加密方式时，密码要用 `mynthe keys` 生成的；几个人共用一个口子，再写一行 `key`，也是同样的钥匙，客户端的密码写成 `key:自己的密码`。旧的三种加密方式不用写 `key`，一人一个密码就行。
+- VMess 的客户端把 `alterId` 写成 0，两边的时间别差两分钟以上。没套 TLS 的，客户端的加密方式选 `auto`。
+- Trojan、VMess 也可以不用自己的证书，把 `[serve.settings.secure.tls]` 换成 VLESS 那样的 `[serve.settings.secure.reality]`。
 - 证书换了不用重启，一分钟内自动用新的。新的读不懂就接着用旧的。
 - `users` 里一人一份，以后不想给谁用就删掉那一行。每个人同时最多 1024 条连接，要改写 `connections`。
 - 访客默认**不能**去服务器自己和它内网的地址，要放开写 `allow_private = true`。
 - `[send] all = "direct"` 是让访客从这台机器直接出去。想分流，就不写它，改写 `[[rule]]`；规则里可以写是谁来的（`entry_user`）、从哪个口子来的（`entry`）。
 
-防火墙记得放行对应的端口，HY2 是 UDP。
+防火墙记得放行对应的端口。HY2、WireGuard 是 UDP，Shadowsocks 两样都要。
+
+### 用 WireGuard 连
+
+服务器和手机各自要一对钥匙，各跑一次 `mynthe keys` 就有。服务器上写自己的私钥和手机的公钥，手机上这样写：
+
+```ini
+[Interface]
+PrivateKey = 手机的私钥
+Address = 10.7.0.2/32, fd07::2/128
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = 服务器的公钥
+Endpoint = vpn.example.com:51820
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25
+```
+
+- `Address` 随便取，几台设备写成一样的也不要紧。`DNS` 写公共的。
+- 一台设备一对钥匙，`users` 里一台一行。
+- 另外约好了共用钥匙的，在 `[serve.settings]` 里加 `shared_keys = { "手机" = "那把钥匙" }`。
 
 ## 二、当软路由
 
@@ -71,12 +98,14 @@ systemctl enable --now mynthe
    install -m 644 mynthe-router.service /etc/systemd/system/
    ```
 
+   从旧版换上来的，`mynthe.service` 和 `router.sh` 都换成新的，家里设备才能 `ping` 外面。
    把 `mynthe-router.service` 里的 `LAN=lan0` 换成家里设备接的那张网卡，有好几张用空格隔开。
 
 4. 两个服务都开：`systemctl enable --now mynthe-router mynthe`
 
 规则只动自己的一张表，别的防火墙设置都不碰；`router.sh show` 能看到数目，`router.sh off` 全部撤掉。
-这台机器自己的程序（系统更新之类）不经过核心。家里设备 `ping` 外面不通是正常的，核心不传这种包。
+这台机器自己的程序（系统更新之类）不经过核心。
+家里设备 `ping` 外面：规则让直连的真的去 ping；走线路的，回音的快慢就是这条线路来回一趟的时间；拒绝的没有回音。
 
 ## 三、组网
 
@@ -198,6 +227,6 @@ Windows 上有三个环境变量，决定别的程序看到的虚拟网卡是什
 - **启动不了**：`mynthe check` 看哪里写错；“端口开不了”是被别的程序占着，或者小于 1024 的端口没给权限（附带的服务文件已经给了）。
 - **能连上，去哪里都不通**：计划里没有写能去哪里。当服务器的写 `[send] all = "direct"`。
 - **开了虚拟网卡，还有程序绕过去**：它自己指定了网卡。加一条防火墙规则，除了 Mynthe，别的程序都不许直接出网。Mac 上直接问路由器的域名查询也这样拦。
-- **HY2 连不上，别的都行**：多半是防火墙没放行 UDP。
+- **HY2、WireGuard 连不上，别的都行**：多半是防火墙没放行 UDP。
 - **REALITY 连不上**：两边的时间差不能超过一分钟；`names`、`ids`、公钥和客户端写的要对得上。
 - **换了机器的时间以后组网直连不上**：钟往回调过的话，要等它追上来，这期间走会合点，不影响用。
