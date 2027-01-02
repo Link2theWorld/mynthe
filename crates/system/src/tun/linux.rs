@@ -42,6 +42,8 @@ struct LinuxPackets {
     mtu: u16,
     has_v6: bool,
     offload: bool,
+    /// 问得出来有没有被关停。少数系统刚开好就说不能写，那就不拿这个判断。
+    tells: bool,
     closed: AtomicBool,
     close_notify: Notify,
     rx_slab: Mutex<BytesMut>,
@@ -80,6 +82,7 @@ impl PlatformTun {
         }
 
         let io = Arc::new(LinuxPackets {
+            tells: !is_shut(dev.as_raw_fd()),
             dev,
             mtu: checked.mtu,
             has_v6,
@@ -110,7 +113,7 @@ impl PlatformTun {
 
     pub(crate) fn renew(&self) -> Result<(), TunError> {
         // 网卡被别的程序关停或者删掉了：路由补了也没用。让收包的停下，上面会另开一张。
-        if is_shut(self.io.dev.as_raw_fd()) {
+        if self.io.tells && is_shut(self.io.dev.as_raw_fd()) {
             self.io.close();
             return Ok(());
         }

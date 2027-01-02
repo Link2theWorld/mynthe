@@ -59,6 +59,9 @@ pub struct Card {
     /// 每个报文前面有没有那四个字节。
     marked: bool,
     has_v6: bool,
+    /// 问得出来有没有被关停。少数系统刚开好就说不能写，那就不拿这个判断。
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    tells: bool,
     closed: AtomicBool,
     closing: Notify,
     slab: Mutex<BytesMut>,
@@ -71,8 +74,19 @@ impl Card {
         // SAFETY: 上面刚问过，是开着的。归我们关的只在 `Handle` 丢掉时关，那时已经不在用了；
         // 归系统的，界面答应在我们放手以前不关。
         let io = unsafe { AsyncFd::register_with_interest(handle, COMES) }?;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let tells = !is_shut(io.as_raw_fd());
         let (closed, closing, slab) = (AtomicBool::new(false), Notify::new(), Mutex::default());
-        Ok(Self { io, marked, has_v6, closed, closing, slab })
+        Ok(Self {
+            io,
+            marked,
+            has_v6,
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            tells,
+            closed,
+            closing,
+            slab,
+        })
     }
 
     /// 是不是同一个描述符。没放手之前，系统不会把这个号码给别人。
@@ -196,7 +210,7 @@ impl Packets for Card {
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
     fn check(&self) {
-        if is_shut(self.io.as_raw_fd()) {
+        if self.tells && is_shut(self.io.as_raw_fd()) {
             self.close();
         }
     }
