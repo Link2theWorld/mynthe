@@ -4,7 +4,7 @@ import html, json, math, pathlib, sys
 
 BASE = "https://link2theworld.github.io/mynthe/"
 REPO = "https://github.com/Link2theWorld/mynthe"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 here = pathlib.Path(__file__).resolve().parent
 
 EN = dict(
@@ -24,7 +24,7 @@ EN = dict(
           "No rule covers {d}, so Mynthe refuses the connection. It does not fall back to a direct one."],
     speaks="What it speaks", th=["Protocol", "Connects out", "Accepts users"], yes="Yes", no="No",
     protos=[("VLESS with REALITY", 1, 1), ("Hysteria 2", 1, 1), ("NaiveProxy", 1, 1), ("Shadowsocks 2022", 1, 1),
-            ("Shadowsocks, older ciphers", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
+            ("Shadowsocks, older ciphers", 1, 1), ("VMess", 1, 1), ("Trojan", 1, 1), ("WireGuard", 1, 1), ("2Simple", 1, 1), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
     speaks_p="Programs on the same computer reach it through HTTP, SOCKS5 or a virtual network card. On Linux it also accepts transparent proxy traffic.",
     jobs="Where it works",
     rows=[("In a desktop app", "The app starts Mynthe and controls it over a local socket. It is being built for Myntra."),
@@ -61,7 +61,7 @@ ZH = dict(
           "没有规则写到 {d}，Mynthe 拒绝这条连接，不会改成直接连。"],
     speaks="支持哪些协议", th=["协议", "连出去", "给别人连"], yes="支持", no="不支持",
     protos=[("VLESS（带 REALITY）", 1, 1), ("Hysteria 2", 1, 1), ("NaiveProxy", 1, 1), ("Shadowsocks 2022", 1, 1),
-            ("Shadowsocks 旧的加密方式", 1, 0), ("VMess", 1, 0), ("Trojan", 1, 0), ("WireGuard", 1, 0), ("2Simple", 1, 0), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
+            ("Shadowsocks 旧的加密方式", 1, 1), ("VMess", 1, 1), ("Trojan", 1, 1), ("WireGuard", 1, 1), ("2Simple", 1, 1), ("HTTP", 1, 0), ("SOCKS5", 1, 0)],
     speaks_p="本机的软件可以走 HTTP、SOCKS5 或者虚拟网卡进来。Linux 上还能当透明代理。",
     jobs="用在哪里",
     rows=[("放在电脑软件里", "软件启动 Mynthe，用本机的通道控制它。它是为 Myntra 做的。"),
