@@ -11,6 +11,7 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 - **NaiveProxy over QUIC:** write `quic = true`, or use a `naive+quic://` link.
 - **Encrypted name lookups over QUIC:** `h3://` and `quic://` servers.
+- **Shadowsocks server:** it now also takes `aes-128-gcm`, `aes-256-gcm` and `chacha20-ietf-poly1305`, over TCP and UDP, with a password for each user.
 - HTTP and SOCKS5 lines can be imported from share links.
 - **Automatic groups** test their lines at start, and one line can be fixed from the dashboard or with `picked`.
 - Subscriptions encrypted with age can be opened with a key or a passphrase.
@@ -41,6 +42,7 @@ Please update if you share the proxy port with other devices: a port opened to y
 
 - **NaiveProxy 走 QUIC：** 写 `quic = true`，或者用 `naive+quic://` 链接。
 - **走 QUIC 的加密域名查询：** `h3://` 和 `quic://` 两种服务器。
+- **Shadowsocks 服务端：** 多了 `aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305` 三种加密方式，TCP 和 UDP 都行，每个人各用各的密码。
 - HTTP、SOCKS5 线路的分享链接能导入。
 - **自动挑线路的组** 一启动就测一遍；能在面板里或者用 `picked` 固定用其中一条。
 - 用 age 加密的订阅，给钥匙或口令就能打开。

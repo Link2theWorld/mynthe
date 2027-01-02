@@ -4,7 +4,7 @@
 
 [![自动检查](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml/badge.svg)](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml) [![版本](https://img.shields.io/github/v/release/Link2theWorld/mynthe)](https://github.com/Link2theWorld/mynthe/releases) [![许可：MINTNC-1.0](https://img.shields.io/badge/License-MINTNC--1.0-10b981.svg)](./LICENSE)
 
-Mynthe 是用 Rust 写的网络代理核心。占内存少，断线恢复快，连接时的握手和 Chrome 159 一致。
+Mynthe 是用 Rust 写的网络代理核心。占内存少，断线恢复快，走 TCP 时的握手和 Chrome 159 一致。
 
 手上有 Clash 配置，转一下就能用。它可以在电脑上当客户端，在服务器上给自己的设备连，在家里当软路由，也能用 WireGuard 把几台设备连成一个网。
 
@@ -79,7 +79,7 @@ sni = "vpn.example.com"
 | NaiveProxy | ✓ | ✓ |
 | Shadowsocks 2022 | ✓ | ✓ |
 | HTTP、SOCKS5 | ✓ | 本机和局域网 |
-| Shadowsocks（旧加密方式） | ✓ | |
+| Shadowsocks（旧加密方式） | ✓ | ✓ |
 | VMess | ✓ | |
 | Trojan | ✓ | |
 | WireGuard | ✓ | |

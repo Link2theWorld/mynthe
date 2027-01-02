@@ -189,6 +189,8 @@ sni = "vpn.example.com"
 quic = true
 ```
 
+想让握手和 Chrome 一样，就不写 `quic`，它会走 TCP。
+
 Windows 上有三个环境变量，决定别的程序看到的虚拟网卡是什么样：`MYNTHE_CARD_ID` 是编号，`MYNTHE_CARD_ABOUT` 是描述，`MYNTHE_CARD_LOCK` 是锁的名字，有了锁，两个核心不会抢同一张网卡。
 
 ## 常见的问题

@@ -4,7 +4,7 @@
 
 [![Check](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml/badge.svg)](https://github.com/Link2theWorld/mynthe/actions/workflows/check.yml) [![Release](https://img.shields.io/github/v/release/Link2theWorld/mynthe)](https://github.com/Link2theWorld/mynthe/releases) [![License: MINTNC-1.0](https://img.shields.io/badge/License-MINTNC--1.0-10b981.svg)](./LICENSE)
 
-Mynthe is a network proxy core written in Rust. It needs little memory, recovers fast when a line drops, and its handshake matches Chrome 159.
+Mynthe is a network proxy core written in Rust. It needs little memory, recovers fast when a line drops, and its handshake over TCP matches Chrome 159.
 
 If you have a Clash configuration, convert it and go. Run Mynthe on your computer as a client, on a server for your own devices, at home as a router, or use WireGuard to join your devices into one network.
 
@@ -79,7 +79,7 @@ sni = "vpn.example.com"
 | NaiveProxy | ✓ | ✓ |
 | Shadowsocks 2022 | ✓ | ✓ |
 | HTTP, SOCKS5 | ✓ | Your computer and local network |
-| Shadowsocks (older ciphers) | ✓ | |
+| Shadowsocks (older ciphers) | ✓ | ✓ |
 | VMess | ✓ | |
 | Trojan | ✓ | |
 | WireGuard | ✓ | |

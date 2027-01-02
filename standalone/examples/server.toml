@@ -52,4 +52,5 @@ kind = "ss"
 address = "0.0.0.0:8388"
 users = [{ name = "中转", password = "aUOPWfmj5esvtXWW02E4YQ==" }]
 [serve.settings]
+# 客户端只会旧加密方式的，写 aes-128-gcm、aes-256-gcm 或 chacha20-ietf-poly1305，密码随便取。
 method = "2022-blake3-aes-128-gcm"

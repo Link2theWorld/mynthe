@@ -192,6 +192,8 @@ sni = "vpn.example.com"
 quic = true
 ```
 
+To keep the same handshake as Chrome, leave out `quic` and the line uses TCP.
+
 On Windows, three environment variables set how the virtual network card appears to other programs: `MYNTHE_CARD_ID` (its GUID), `MYNTHE_CARD_ABOUT` (its description) and `MYNTHE_CARD_LOCK` (the name of the lock that keeps two copies from sharing one card).
 
 ## When something is wrong
