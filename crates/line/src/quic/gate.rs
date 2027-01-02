@@ -71,7 +71,7 @@ pub struct Gate {
     paths: Mutex<Paths>,
     /// 混淆以后的包拼在这里，反复用。
     covered: Mutex<Vec<u8>>,
-    pub pulse: Pulse,
+    pub pulse: Arc<Pulse>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -98,7 +98,7 @@ impl Gate {
             hop,
             paths,
             covered: Mutex::default(),
-            pulse: Pulse::new(),
+            pulse: Arc::new(Pulse::new()),
         })
     }
 

@@ -38,7 +38,7 @@ unsafe extern "C" fn whose(
 fn the_c_side_works() {
     let (to, said) = channel::<Vec<u8>>();
     let me = (&raw const to).cast_mut().cast();
-    let calls = Calls { say: Some(say), guard: Some(guard), whose: Some(whose) };
+    let calls = Calls { say: Some(say), guard: Some(guard), whose: Some(whose), send: None };
     // SAFETY: `calls` 和 `to` 都活过下面的 `mynthe_close`；指针照头文件里说的用。
     unsafe {
         let core = mynthe_open(&raw const calls, me);

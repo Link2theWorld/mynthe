@@ -4,29 +4,31 @@
 //!     250ms 统一定时、以及实现 `stack::Packets` 接到用户态网络栈。
 //! 不管：配置读取（在 `config`）、`Line`/`Datagrams` 对外接口（在 `mod` / `udp`）。
 
-use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::future::{Future, poll_fn};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
 
 use boringtun::noise::{Tunn, TunnResult};
 use boringtun::x25519::{PublicKey, StaticSecret};
 use bytes::BytesMut;
-use model::Dest;
 use stack::{Packets, Shape, Stack};
-use three::Tunnel as _;
 use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, timeout};
 
 use super::config::{PeerConfig, WgConfig};
-use crate::burst::{Bag, Burst};
+use super::path::UdpPath;
+use crate::burst::Bag;
 use crate::pulse::Pulse;
-use crate::{BoxFuture, Dial, LineError, Through, UdpWire};
+use crate::{BoxFuture, Dial, LineError};
 
 /// 定时驱动 `Tunn::update_timers` 的周期。
 const TICK: Duration = Duration::from_millis(250);
+/// 这么久没有动静，就不用一直看着表了：对方说了话要回一声的十秒也过了。
+const CALM: Duration = Duration::from_secs(15);
 /// 首次或重连握手最多等多久。
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// 发了数据这么久没有回音，先在原来的套接字上重新握手，算是问一声：对端可能只是没话说。
@@ -47,49 +49,6 @@ const WG_DATA: u8 = 4;
 const WG_INIT: u8 = 1;
 /// 合法 WireGuard 数据包最小长度（4 字节类型+保留）。
 const WG_MIN_HDR: usize = 4;
-
-/// 去一个对端的 UDP 口子。
-enum UdpPath {
-    Own(Burst, SocketAddr),
-    /// 从另一条线路里穿过去。
-    Over(Through),
-}
-
-impl UdpPath {
-    async fn open(dial: &dyn Dial, endpoint: &Dest) -> io::Result<Self> {
-        let server = dial.locate(endpoint).await?;
-        Ok(match dial.udp_wire(&server)? {
-            UdpWire::Own(socket, to) => Self::Own(Burst::new(socket)?, to),
-            UdpWire::Over(through) => Self::Over(through),
-        })
-    }
-
-    async fn send(&self, packets: &[Vec<u8>]) {
-        match self {
-            Self::Own(burst, to) => burst.send(*to, packets).await,
-            Self::Over(through) => {
-                for packet in packets {
-                    if through.room().await.is_err() {
-                        return;
-                    }
-                    let _ = through.try_send(packet);
-                }
-            }
-        }
-    }
-
-    /// 收一批，一个一个交给 `see`。中途丢下不会丢包。
-    async fn recv(&self, bag: &mut Bag, mut see: impl FnMut(&mut [u8])) -> io::Result<()> {
-        match self {
-            Self::Own(burst, _) => {
-                burst.recv(bag).await?;
-                bag.each(|_, packet| see(packet));
-            }
-            Self::Over(through) => see(&mut BytesMut::from(through.recv().await?)),
-        }
-        Ok(())
-    }
-}
 
 /// 单个 WireGuard 对端的运行状态。
 pub struct PeerRuntime {
@@ -144,8 +103,32 @@ impl PeerRuntime {
     /// 收到了它的回音。
     fn heard(&self) {
         self.pulse.got();
+        self.pulse.wake();
         if self.lost.swap(false, Ordering::Relaxed) {
             self.back.notify_one();
+        }
+    }
+
+    /// 没有什么要定时看的。
+    fn is_calm(&self) -> bool {
+        self.pulse.waiting().is_zero()
+            && self.pulse.silence() > CALM
+            && self.waiters.load(Ordering::Acquire) == 0
+    }
+
+    /// 到时间该做的事：换钥匙、扔掉过期的、回一声。回要发的包。
+    fn look_at_clock(&self, reserved: [u8; 3]) -> Option<Vec<u8>> {
+        let mut scratch = [0; 256];
+        match lock(&self.tunn).update_timers(&mut scratch) {
+            TunnResult::WriteToNetwork(pkt) => {
+                apply_reserved(pkt, reserved);
+                Some(pkt.to_vec())
+            }
+            TunnResult::Err(_) => {
+                self.handshake_ok.store(false, Ordering::Release);
+                None
+            }
+            _ => None,
         }
     }
 
@@ -198,6 +181,7 @@ impl PeerRuntime {
     /// 重新握手。旧会话留着接着用：对端还认它时，这当中发的包一个都不会丢。
     async fn greet(&self, reserved: [u8; 3]) {
         self.lost.store(true, Ordering::Relaxed);
+        self.pulse.wake();
         let mut dst = [0; 256];
         let init = match lock(&self.tunn).format_handshake_initiation(&mut dst, true) {
             TunnResult::WriteToNetwork(pkt) => {
@@ -275,6 +259,13 @@ impl Packets for WgPackets {
                 let Some(peer_idx) = self.config.select_peer(dst) else { continue };
                 let Some(peer) = self.peers.get(peer_idx) else { continue };
                 peer.started.store(true, Ordering::Release);
+                // 睡了一阵，手里的钥匙可能早就过期了：先看表，不然这个包发了也白发。
+                if peer.pulse.is_dozing()
+                    && let Some(first) = peer.look_at_clock(self.config.reserved)
+                    && let Some(bucket) = grouped.get_mut(peer_idx)
+                {
+                    bucket.push(first);
+                }
                 let needed = pkt.len() + WG_OVERHEAD;
                 if scratch.len() < needed {
                     scratch.resize(needed, 0);
@@ -499,8 +490,18 @@ fn process_udp_packet(
 async fn timer_loop(peers: Vec<Arc<PeerRuntime>>, config: Arc<WgConfig>, dial: Arc<dyn Dial>) {
     let mut tick = interval(TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut scratch = vec![0u8; 256];
     loop {
+        if !peers.is_empty() && peers.iter().all(|p| p.is_calm()) {
+            // 写了要定时说一声的，到时候还是要起来。
+            let most = peers.iter().filter_map(|p| p.cfg.keepalive).min();
+            let most = most.map_or(Duration::MAX, |s| Duration::from_secs(s.into()));
+            let mut each: Vec<_> = peers.iter().map(|p| Box::pin(p.pulse.stirred())).collect();
+            let any = poll_fn(|cx| match each.iter_mut().any(|e| e.as_mut().poll(cx).is_ready()) {
+                true => Poll::Ready(()),
+                false => Poll::Pending,
+            });
+            let _ = timeout(most, any).await;
+        }
         tick.tick().await;
         for peer in &peers {
             let waiting = peer.pulse.waiting();
@@ -521,21 +522,7 @@ async fn timer_loop(peers: Vec<Arc<PeerRuntime>>, config: Arc<WgConfig>, dial: A
             if !peer.started.load(Ordering::Acquire) && peer.cfg.keepalive.is_none() || !active {
                 continue;
             }
-            let out = {
-                let mut tunn = lock(&peer.tunn);
-                match tunn.update_timers(&mut scratch) {
-                    TunnResult::WriteToNetwork(pkt) => {
-                        apply_reserved(pkt, config.reserved);
-                        Some(pkt.to_vec())
-                    }
-                    TunnResult::Err(_) => {
-                        peer.handshake_ok.store(false, Ordering::Release);
-                        None
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(pkt) = out {
+            if let Some(pkt) = peer.look_at_clock(config.reserved) {
                 peer.current_path().send(&[pkt]).await;
             }
         }

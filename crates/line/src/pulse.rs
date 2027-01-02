@@ -1,8 +1,10 @@
 //! 一条大家共用的底层连接有多久没动静了。HY2、Naive 靠它发现断网、换网络和电脑睡醒。
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::sync::Notify;
 
 use crate::traits::Backlog;
 
@@ -18,6 +20,9 @@ pub struct Pulse {
     written: AtomicU64,
     /// 连接关了就是空的。
     road: Mutex<Option<Road>>,
+    /// 有人在等下一次发东西。
+    dozing: AtomicBool,
+    news: Notify,
 }
 
 /// 发出去的东西，对方的系统确认到哪儿了。程序回不回话是另一回事，网是通的，几十毫秒就有确认。
@@ -55,6 +60,8 @@ impl Pulse {
             count: 0.into(),
             written: 0.into(),
             road: Mutex::default(),
+            dozing: false.into(),
+            news: Notify::new(),
         }
     }
 
@@ -90,7 +97,29 @@ impl Pulse {
     pub fn sent(&self) {
         // 正好同时收到东西时，这一次可能漏记。不要紧，没有回音的话会重发，下次就记上了。
         if self.asked.load(Ordering::Relaxed) == 0 {
-            self.asked.store(clock(), Ordering::Relaxed);
+            self.asked.store(clock(), Ordering::SeqCst);
+        }
+        self.wake();
+    }
+
+    /// 等到又发了东西，或者有人叫 `wake`。发过的都有了回音，就没有什么要定时来看的，
+    /// 一直睡到这里回来就行。
+    pub async fn stirred(&self) {
+        self.dozing.store(true, Ordering::SeqCst);
+        // 刚好这时发了东西的，那边可能没看见我们在等。
+        if self.asked.load(Ordering::SeqCst) == 0 {
+            self.news.notified().await;
+        }
+        self.dozing.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_dozing(&self) -> bool {
+        self.dozing.load(Ordering::SeqCst)
+    }
+
+    pub fn wake(&self) {
+        if self.dozing.load(Ordering::SeqCst) && self.dozing.swap(false, Ordering::SeqCst) {
+            self.news.notify_one();
         }
     }
 
@@ -120,6 +149,7 @@ impl Pulse {
     /// 网络换过了：当作很久没动静，用之前要先问一声。
     pub fn doubt(&self) {
         self.heard.store(0, Ordering::Relaxed);
+        self.wake();
     }
 
     /// 装作已经过了这么久，像电脑睡了一觉。

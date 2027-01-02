@@ -132,6 +132,12 @@ fn watch(line: Weak<Keeper>, conn: Weak<Conn>) -> BoxFuture<'static, ()> {
                 return;
             }
             if conn.fresh() {
+                let pulse = conn.pulse();
+                drop(conn);
+                // 发过的都有回音，就没什么可看的，等它再发东西。保活也算，所以总会醒。
+                if pulse.waiting().is_zero() {
+                    pulse.stirred().await;
+                }
                 continue;
             }
             // 有流在用就先连好新的再关，它们重试时马上能用；整个断网时新的也连不上，旧的就多等了一会儿。

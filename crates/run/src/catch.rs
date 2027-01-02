@@ -14,14 +14,15 @@ use stack::Ping;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
+use tokio::time::timeout;
 
 use crate::caller::Caller;
 use crate::decide::{Door, Say, Seen};
 use crate::finder::Ends;
 use crate::hub::Hub;
+use crate::lull::tidy_time;
 use crate::ping::Asked;
-use crate::udp::{Back, Session, TIDY};
+use crate::udp::{Back, Session};
 
 const DNS: u16 = 53;
 /// 同时最多回答几个域名查询。
@@ -203,8 +204,7 @@ async fn attend(
     key: Key,
     home: &Sessions,
 ) {
-    let mut tidy = interval_at(Instant::now() + TIDY, TIDY);
-    tidy.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tidy = tidy_time();
     loop {
         tokio::select! {
             packet = packets.recv() => match packet {

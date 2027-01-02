@@ -230,9 +230,9 @@ fn sockaddr_ip(ptr: *mut libc::sockaddr) -> Option<IpAddr> {
 pub(crate) fn unacked(fd: RawFd) -> Option<usize> {
     let mut left: libc::c_int = 0;
     // 安全：只往 `left` 里写一个整数；描述符不对时系统返回错误。
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let failed = unsafe { libc::ioctl(fd, libc::TIOCOUTQ, &raw mut left) };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let failed = {
         let mut size = size_of::<libc::c_int>() as libc::socklen_t;
         let out = (&raw mut left).cast();

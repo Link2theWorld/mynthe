@@ -15,6 +15,7 @@ use web::{Answer, Ask, Session, Url, WebError};
 
 use crate::decide::{Said, Seen};
 use crate::hub::{Hub, TRIES, Trouble};
+use crate::probe::lull;
 use crate::setup::Setup;
 
 /// 隔多久看一次有没有到时间的。换了计划会马上看。
@@ -295,6 +296,7 @@ fn is_due(setup: &Setup, set: &SetSpec<To>, every_s: u64) -> bool {
 pub(crate) async fn keep_updating(hub: Weak<Hub>) {
     // 取不到的：下次什么时候再试，再失败要等多久。按网址记，换了网址就马上试。
     let mut failed: HashMap<Box<str>, (Instant, Duration)> = HashMap::new();
+    let mut seen = 0;
     loop {
         let Some(strong) = hub.upgrade() else { return };
         let changed = strong.planned.clone();
@@ -320,9 +322,12 @@ pub(crate) async fn keep_updating(hub: Weak<Hub>) {
                 note(&mut failed, Some(done));
             }
         }
-        drop(strong);
+        let rest = async {
+            lull(strong, &mut seen).await;
+            sleep(TICK).await;
+        };
         tokio::select! {
-            () = sleep(TICK) => {}
+            () = rest => {}
             () = changed.notified() => {}
         }
     }

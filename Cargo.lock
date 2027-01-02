@@ -1507,6 +1507,7 @@ dependencies = [
 name = "mynthe-lib"
 version = "0.1.3"
 dependencies = [
+ "bytes",
  "control",
  "hello",
  "libc",

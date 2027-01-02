@@ -64,6 +64,22 @@ fn everything_from_the_card_gets_where_it_should() {
     assert_eq!(far.look_up_v6("a.example"), None);
 }
 
+/// 没有描述符、报文一批一批交的，结果一样。
+#[test]
+fn packets_by_hand_work_the_same() {
+    let _turn = turn();
+    let (core, servers) = (Ui::start(), Servers::start());
+    assert_eq!(core.core.feed([&[0x45][..]].into_iter()), None);
+    core.up(&servers.config());
+    let far = Far::by_hand(&core);
+    far.echo(servers.echo).unwrap();
+    let fake = far.look_up("a.example").unwrap();
+    far.echo((fake, 80).into()).unwrap();
+    assert_eq!(*servers.asked.lock().unwrap(), ["a.example:80"]);
+    core.ask("card.detach", json!({})).unwrap();
+    assert_eq!(core.core.feed([&[0x45][..]].into_iter()), None);
+}
+
 /// 保护不了的一个包都不许出去。
 #[test]
 fn what_cannot_be_guarded_never_leaves() {

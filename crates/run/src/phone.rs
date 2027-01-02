@@ -9,14 +9,18 @@
 use std::io;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+use bytes::BytesMut;
 use model::{Program, Transport};
 use socket2::Socket;
 use stack::Packets;
 use tokio::sync::{Semaphore, watch};
 use tokio::time::timeout;
+
+use crate::fed::Fed;
+use crate::lull::Lull;
 
 /// 问一次“是谁”最多等多久。问不到就是不知道。
 const WHOSE: Duration = Duration::from_secs(1);
@@ -42,6 +46,8 @@ pub trait Keeper: Send + Sync + 'static {
     fn guard(&self, socket: i32) -> Guard;
     /// 这条连接是哪个应用的，不知道就是空的。可以慢。
     fn whose(&self, how: Transport, from: SocketAddr, to: SocketAddr) -> Option<Program>;
+    /// 要送进网卡的一批报文。只有按包进出的网卡才叫，要马上回来。
+    fn send(&self, _packets: &[BytesMut]) {}
 }
 
 /// 界面说的，现在是什么网络。
@@ -55,24 +61,29 @@ pub struct Net {
 }
 
 pub struct Phone {
-    keeper: Box<dyn Keeper>,
+    keeper: Arc<dyn Keeper>,
     net: RwLock<Net>,
     card: Mutex<Option<Arc<dyn Packets>>>,
+    /// 按包进出的那张。归上面那个管，这里只是找得到它。
+    fed: RwLock<Weak<Fed>>,
     /// 网卡自己没了就变真，换上新的变回来。
     lost: watch::Sender<bool>,
     /// 有套接字是在没有 VPN 的时候开的。
     loose: AtomicBool,
+    pub(crate) lull: Arc<Lull>,
     asking: Arc<Semaphore>,
 }
 
 impl Phone {
     pub fn new(keeper: Box<dyn Keeper>) -> Self {
         Self {
-            keeper,
+            keeper: keeper.into(),
             net: RwLock::default(),
             card: Mutex::default(),
+            fed: RwLock::default(),
             lost: watch::Sender::new(false),
             loose: AtomicBool::new(false),
+            lull: Arc::default(),
             asking: Arc::new(Semaphore::new(AT_ONCE)),
         }
     }
@@ -153,6 +164,19 @@ impl Phone {
         if let Some(old) = self.slot().replace(card) {
             old.close();
         }
+    }
+
+    /// 换成按包进出的：报文从 `feed` 来，往 `Keeper::send` 去。
+    pub fn put_fed(&self, has_v6: bool) {
+        let fed = Arc::new(Fed::new(self.keeper.clone(), has_v6));
+        *self.fed.write().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&fed);
+        self.put_card(fed);
+    }
+
+    /// 界面交来一批报文。回收下了几个，空的是现在没有这种网卡。
+    pub fn feed<'a>(&self, packets: impl Iterator<Item = &'a [u8]>) -> Option<usize> {
+        let fed = self.fed.read().unwrap_or_else(PoisonError::into_inner).upgrade()?;
+        Some(fed.feed(packets))
     }
 
     pub(crate) fn card(&self) -> Option<Arc<dyn Packets>> {

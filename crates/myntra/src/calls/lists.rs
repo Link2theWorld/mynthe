@@ -313,10 +313,16 @@ pub async fn keep_fresh(host: Arc<Host>) {
     /// 多久看一遍有没有到时间的。
     const LOOK: Duration = Duration::from_secs(30);
     let mut look = tokio::time::interval(LOOK);
-    let mut state = host.watch_state();
+    // 手机睡了一觉，错过的不补。
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let (mut state, mut seen) = (host.watch_state(), 0);
     loop {
+        let rest = async {
+            host.desk.engine().lull(&mut seen).await;
+            look.tick().await;
+        };
         tokio::select! {
-            _ = look.tick() => {}
+            () = rest => {}
             changed = state.changed() => if changed.is_err() { return },
         }
         if !host.running() {

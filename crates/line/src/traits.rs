@@ -130,6 +130,11 @@ pub trait Dial: Send + Sync {
         Box::pin(async { Err(io::ErrorKind::Unsupported.into()) })
     }
 
+    /// 在手机上，每醒一次都费电：保活少发，没人用的连接早点放掉。
+    fn sparing(&self) -> bool {
+        false
+    }
+
     /// 怎么问这条连接还有多少没确认。只在连接还开着时有用。系统不支持就是空的。
     fn backlog(&self, _tcp: &TcpStream) -> Option<Backlog> {
         None

@@ -48,6 +48,10 @@ impl Dialer {
 }
 
 impl Dial for Dialer {
+    fn sparing(&self) -> bool {
+        self.exit.phone.is_some()
+    }
+
     fn tcp<'a>(&'a self, to: &'a Dest) -> BoxFuture<'a, io::Result<TcpStream>> {
         Box::pin(async move {
             let ip = self.resolve(&to.host).await?;
@@ -58,7 +62,12 @@ impl Dial for Dialer {
             };
             let stream = steps::time(Step::Connect, connecting).await?;
             steps::at(ip);
-            tune(&stream)?;
+            if self.sparing() {
+                // 定时探一探要叫醒天线，很费电。断没断，界面会说，用的时候也看得出来。
+                stream.set_nodelay(true)?;
+            } else {
+                tune(&stream)?;
+            }
             Ok(stream)
         })
     }

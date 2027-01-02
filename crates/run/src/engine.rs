@@ -91,6 +91,11 @@ impl Engine {
         Self::with(plan, hello, None, |dialer| Arc::new(dialer), line::build).await
     }
 
+    /// 手机上没有流量就一直等到有，别处马上回来。`seen` 每个定时的事自己留一份，从零开始。
+    pub async fn lull(&self, seen: &mut u64) {
+        crate::probe::lull(self.hub.clone(), seen).await;
+    }
+
     /// 取回来的名单只许写进这个文件夹，里面有链接指着别处的也不写。要在头一份计划以前说。
     pub fn keep_inside(&self, folder: PathBuf) {
         self.hub.tools.fakes.keep_inside(folder.clone());

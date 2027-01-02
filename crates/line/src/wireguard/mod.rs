@@ -5,6 +5,7 @@
 //! 不管：用户态 TCP/IP 协议栈（在 `stack`）、底层 UDP 拨号（通过 `Dial`）。
 
 pub mod config;
+mod path;
 #[cfg(test)]
 mod tests;
 mod tunnel;

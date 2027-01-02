@@ -282,6 +282,12 @@ async fn drive(
     let mut replacing: Option<BoxFuture<'static, bool>> = None;
     let finished = loop {
         let deadline = next_deadline(asked, &conn, empty_since, timing, replacing.is_some());
+        // 有流开着，可是谁都不在等：没有什么可定时看的，睡到又发了东西再说。
+        let calm = asked.is_none()
+            && replacing.is_none()
+            && !conn.is_empty()
+            && conn.pulse.waiting().is_zero()
+            && conn.pulse.stuck().is_zero();
         let pong = std::future::poll_fn(|cx| match &mut ping {
             Some(p) if asked.is_some() => p.poll_pong(cx).map(drop),
             _ => Poll::Pending,
@@ -308,7 +314,8 @@ async fn drive(
                     asked = Some(ask(&mut ping, &conn.pulse));
                 }
             }
-            () = sleep_until(deadline) => match asked {
+            () = conn.pulse.stirred(), if calm => {}
+            () = sleep_until(deadline), if !calm => match asked {
                 Some((_, count)) if conn.pulse.count() == count => break false,
                 Some(_) => asked = Some((Instant::now(), conn.pulse.count())),
                 None if conn.is_empty() => {

@@ -12,7 +12,7 @@ target_dir=${CARGO_TARGET_DIR:-$PWD/target}
 out=$PWD/.work/phone
 mkdir -p "$out"
 # 对外只有这几个名字。别的全藏起来：同一个程序里可能还有别人的加密库和内存分配器。
-names=(mynthe_open mynthe_tell mynthe_close)
+names=(mynthe_open mynthe_tell mynthe_feed mynthe_close)
 
 ios() {
   export IPHONEOS_DEPLOYMENT_TARGET=15.0
@@ -47,21 +47,32 @@ android() {
   local host tools target abi
   host=$(uname -s | tr '[:upper:]' '[:lower:]')-x86_64
   tools=$ndk/toolchains/llvm/prebuilt/$host/bin
-  for target in ${TARGETS:-aarch64-linux-android x86_64-linux-android}; do
+  { echo '{ global:'; printf '%s;\n' "${names[@]}"; echo 'local: *; };'; } >"$out/names.map"
+  for target in ${TARGETS:-aarch64-linux-android x86_64-linux-android armv7-linux-androideabi}; do
     case $target in
       aarch64-*) abi=arm64-v8a ;;
       x86_64-*) abi=x86_64 ;;
       armv7-*) abi=armeabi-v7a ;;
     esac
-    local clang=$tools/${target/armv7-/armv7a-}24-clang
+    local clang=$tools/${target/armv7-/armv7a-}24-clang aim=${target/armv7-/armv7a-}24
     local low=${target//-/_} up
     up=$(tr '[:lower:]' '[:upper:]' <<<"$low")
-    export "CC_$low=$clang" "CXX_$low=$clang++" "AR_$low=$tools/llvm-ar" "CARGO_TARGET_${up}_LINKER=$clang"
-    # 16 KB 内存页的手机也要装得上；每种架构都要是独立的，不借系统里没有的库。
-    export "CARGO_TARGET_${up}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--exclude-libs,ALL"
-    cargo rustc --release --locked --quiet -p mynthe-lib --lib --crate-type cdylib --target "$target"
+    # 加密库要配置两遍，编译器写得和 NDK 自己记的不一样，第二遍就忘了是在编安卓。
+    export "CC_$low=$tools/clang" "CXX_$low=$tools/clang++" "CFLAGS_$low=--target=$aim" "CXXFLAGS_$low=--target=$aim"
+    export "AR_$low=$tools/llvm-ar" "CARGO_TARGET_${up}_LINKER=$clang"
+    cargo rustc --release --locked --quiet -p mynthe-lib --lib --crate-type staticlib --target "$target"
     mkdir -p "$out/android/$abi"
-    cp "$target_dir/$target/release/libmynthe.so" "$out/android/$abi/"
+    local so=$out/android/$abi/libmynthe.so
+    # 自己来连：有的零件会多露出名字，交给 cargo 连藏不住。16 KB 内存页的手机也要装得上。
+    "$clang" -shared -o "$so" -Wl,-soname,libmynthe.so -Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--strip-all \
+      -Wl,--version-script="$out/names.map" $(printf -- '-Wl,-u,%s ' "${names[@]}") \
+      "$target_dir/$target/release/libmynthe.a" -lc++_static -lc++abi -ldl -lm
+    # 只许借每台手机上都有的，对外也只许有那几个名字。
+    local lent shown
+    lent=$("$tools/llvm-readelf" -d "$so" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p' | grep -vE '^lib(c|m|dl|log)\.so$' || true)
+    shown=$("$tools/llvm-nm" -D --defined-only "$so" | awk '{print $NF}' | sort | xargs)
+    [ -z "$lent" ] || { echo "$abi 还要借 $lent"; exit 1; }
+    [ "$shown" = "$(printf '%s\n' "${names[@]}" | sort | xargs)" ] || { echo "$abi 多露出了名字：$shown"; exit 1; }
   done
   cp lib/mynthe.h "$out/android/"
   echo "$out/android"

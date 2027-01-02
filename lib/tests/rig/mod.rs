@@ -6,18 +6,20 @@ use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bytes::BytesMut;
 use model::{Program, Transport};
 use mynthe::{App, Core, Guard};
-use pool::Stream;
+use pool::{BoxFuture, Stream};
 use serde_json::{Value, json};
 use stack::{Packets, Shape, Stack};
 use system::card::{Card, Handle, pair};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Runtime;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -45,6 +47,8 @@ pub struct Seen {
     pub guarded: AtomicUsize,
     pub owner: Mutex<Option<Program>>,
     pub asked: Mutex<Vec<Ends>>,
+    /// 按包进出时，核心送来的报文往这里放。
+    packets: Mutex<Option<UnboundedSender<BytesMut>>>,
 }
 
 struct Front(Arc<Seen>);
@@ -64,11 +68,37 @@ impl App for Front {
         self.0.asked.lock().unwrap().push((from, to));
         self.0.owner.lock().unwrap().clone()
     }
+    fn send(&self, packets: &[BytesMut]) {
+        let to = self.0.packets.lock().unwrap();
+        packets.iter().for_each(|p| drop(to.as_ref().unwrap().send(p.clone())));
+    }
+}
+
+/// 按包进出的那头：报文一批一批交给核心。
+struct Hand {
+    core: Weak<Core>,
+    from: tokio::sync::Mutex<UnboundedReceiver<BytesMut>>,
+}
+
+impl Packets for Hand {
+    fn recv<'a>(&'a self, into: &'a mut Vec<BytesMut>) -> BoxFuture<'a, io::Result<()>> {
+        Box::pin(async move {
+            into.push(self.from.lock().await.recv().await.ok_or(io::ErrorKind::BrokenPipe)?);
+            Ok(())
+        })
+    }
+    fn send<'a>(&'a self, from: &'a mut Vec<BytesMut>) -> BoxFuture<'a, io::Result<()>> {
+        Box::pin(async move {
+            let core = self.core.upgrade().ok_or(io::ErrorKind::BrokenPipe)?;
+            core.feed(std::mem::take(from).iter().map(|p| &p[..]));
+            Ok(())
+        })
+    }
 }
 
 /// 界面。
 pub struct Ui {
-    pub core: Core,
+    pub core: Arc<Core>,
     pub app: Arc<Seen>,
     next: AtomicU64,
     home: PathBuf,
@@ -94,8 +124,9 @@ impl Ui {
             guarded: AtomicUsize::new(0),
             owner: Mutex::default(),
             asked: Mutex::default(),
+            packets: Mutex::default(),
         });
-        let core = Core::open(Box::new(Front(app.clone())), None).unwrap();
+        let core = Arc::new(Core::open(Box::new(Front(app.clone())), None).unwrap());
         Self { core, app, next: AtomicU64::new(1), home }
     }
 
@@ -171,7 +202,7 @@ pub struct Far {
     pub near: RawFd,
     /// 它是哪一个套接字。关掉以后，核心可能马上又拿到同一个号码。
     mark: Option<u64>,
-    card: Arc<Card>,
+    card: Arc<dyn Packets>,
     stack: Stack,
     runtime: Runtime,
 }
@@ -179,11 +210,27 @@ pub struct Far {
 impl Far {
     pub fn new() -> Self {
         let (near, far) = pair().unwrap();
+        Self::over(near, || Arc::new(Card::new(Handle::take(far, true), false, true).unwrap()))
+    }
+
+    /// 没有描述符，按包进出的。
+    pub fn by_hand(ui: &Ui) -> Self {
+        let (to, from) = unbounded_channel();
+        *ui.app.packets.lock().unwrap() = Some(to);
+        let far =
+            Self::over(-1, || Arc::new(Hand { core: Arc::downgrade(&ui.core), from: from.into() }));
+        let addresses = json!(["10.117.0.1/30"]);
+        let card = json!({ "packets": true, "mtu": 1500, "addresses": addresses });
+        ui.ask("card.attach", card).unwrap();
+        far
+    }
+
+    fn over(near: RawFd, card: impl FnOnce() -> Arc<dyn Packets>) -> Self {
         let runtime =
             tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build();
         let runtime = runtime.unwrap();
         let _inside = runtime.enter();
-        let card = Arc::new(Card::new(Handle::take(far, true), false, true).unwrap());
+        let card = card();
         let own = vec![[10, 117, 0, 1].into()];
         let shape = Shape { own, mtu: 1500, accept: false, connections: 1000 };
         let stack = Stack::start(shape, card.clone()).0;

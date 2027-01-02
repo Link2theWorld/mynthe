@@ -21,17 +21,17 @@ use tokio::io::AsyncReadExt;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{OnceCell, mpsc};
 use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::{Instant, MissedTickBehavior, interval};
+use tokio::time::Instant;
 
 use crate::decide::{Said, Seen};
 use crate::flows::{Flow, How, Moved, Seat, Stopwatch};
 use crate::hub::{Hub, Trouble, within};
+use crate::lull::tidy_time;
 use crate::overhear;
 use crate::setup::Setup;
 
 /// 一个目标这么久没有来往就忘掉它。
 const IDLE: Duration = Duration::from_secs(120);
-pub(crate) const TIDY: Duration = Duration::from_secs(15);
 /// 一场里最多记多少个目标。下载软件会找几千个，满了先忘最久没用的。
 const LEGS: usize = 1024;
 /// 去向还没定下来时，每个目标最多先攒几个包，多的丢掉。
@@ -546,8 +546,7 @@ pub(crate) async fn serve(hub: &Arc<Hub>, mut ask: Associate, seen: Seen) -> Res
     let back = Arc::new(ToApp { socket, app: OnceLock::new() });
     let mut session = Session::new(hub.clone(), seen, back.clone());
     let mut control = ask.conn;
-    let mut tidy = interval(TIDY);
-    tidy.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut tidy = tidy_time();
     loop {
         tokio::select! {
             // 控制连接断开，口子就关掉（RFC 1928 第 7 节）。

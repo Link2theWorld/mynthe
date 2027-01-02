@@ -4,7 +4,7 @@
 //! 请求里写了 `"toFile":true`，回答又超过一兆的，才这样。界面读完就删，没删的下次启动时清掉。
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use serde::Deserialize;
@@ -40,7 +40,7 @@ pub(crate) async fn shrink(host: &Host, id: u64, said: Vec<u8>) -> Vec<u8> {
     }
 }
 
-fn put(home: &Path, at: &PathBuf, said: &[u8]) -> io::Result<()> {
+fn put(home: &Path, at: &Path, said: &[u8]) -> io::Result<()> {
     #[derive(Deserialize)]
     struct Said<'a> {
         #[serde(borrow)]

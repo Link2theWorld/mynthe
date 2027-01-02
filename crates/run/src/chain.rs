@@ -84,6 +84,10 @@ impl Chain {
 }
 
 impl Dial for Chain {
+    fn sparing(&self) -> bool {
+        self.road.hub().is_ok_and(|(hub, _)| hub.tools.dial.sparing())
+    }
+
     fn wire<'a>(&'a self, server: &'a Dest) -> BoxFuture<'a, io::Result<Wire>> {
         Box::pin(async move {
             let (hub, setup, way) = self.front(server, Transport::Tcp).await?;

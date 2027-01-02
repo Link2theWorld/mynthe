@@ -15,6 +15,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
+use bytes::BytesMut;
 use control::{Desk, DeskError, Tap, ours};
 use hello::{Hello, HelloError};
 use model::{Program, Transport};
@@ -53,6 +54,9 @@ pub trait App: Send + Sync + 'static {
     fn whose(&self, _how: Transport, _from: SocketAddr, _to: SocketAddr) -> Option<Program> {
         None
     }
+
+    /// 要送进网卡的一批报文。只有按包进出的才叫。
+    fn send(&self, _packets: &[BytesMut]) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -101,11 +105,16 @@ impl Keeper for Knob {
     fn whose(&self, how: Transport, from: SocketAddr, to: SocketAddr) -> Option<Program> {
         self.0.with(|app| app.whose(how, from, to)).flatten()
     }
+
+    fn send(&self, packets: &[BytesMut]) {
+        self.0.with(|app| app.send(packets));
+    }
 }
 
 /// 一个核心。丢掉就收掉。
 pub struct Core {
     door: Arc<Door>,
+    phone: Arc<Phone>,
     to: Option<mpsc::Sender<Vec<u8>>>,
     /// 收掉时先等它好好停。
     main: Option<JoinHandle<()>>,
@@ -138,7 +147,7 @@ impl Core {
             .build()?;
         let hello = Arc::new(Hello::load(trust)?);
         let phone = Arc::new(Phone::new(Box::new(Knob(door.clone()))));
-        let desk = Arc::new(runtime.block_on(Desk::on_phone(hello, tap, phone))?);
+        let desk = Arc::new(runtime.block_on(Desk::on_phone(hello, tap, phone.clone()))?);
         let (to, from) = mpsc::channel(WAITING);
         let (out, mut said) = mpsc::channel::<Vec<u8>>(SAYING);
         let voice = door.clone();
@@ -153,7 +162,7 @@ impl Core {
             desk.engine().drop_card().await;
             desk.stop().await;
         });
-        Ok(Self { door, to: Some(to), main: Some(main), runtime: Some(runtime) })
+        Ok(Self { door, phone, to: Some(to), main: Some(main), runtime: Some(runtime) })
     }
 
     /// 交一条消息，马上回来。回答从 `App::say` 来。
@@ -166,6 +175,14 @@ impl Core {
             mpsc::error::TrySendError::Full(_) => TellError::Full,
             mpsc::error::TrySendError::Closed(_) => TellError::Gone,
         })
+    }
+}
+
+impl Core {
+    /// 从网卡读来的一批报文，只有按包进出的才用。回收下了几个，装不下的丢掉；
+    /// 空的是还没有交过这种网卡。
+    pub fn feed<'a>(&self, packets: impl Iterator<Item = &'a [u8]>) -> Option<usize> {
+        self.phone.feed(packets)
     }
 }
 

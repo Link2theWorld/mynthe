@@ -1,4 +1,4 @@
-//! 给别的语言用的四个动作，样子在 `mynthe.h` 里，两边要一起改。
+//! 给别的语言用的几个动作，样子在 `mynthe.h` 里，两边要一起改。
 //!
 //! 管：把 C 的指针和长度换成安全的东西，挡住所有意外，不让它传到界面那边。
 //! 不管：真的做事（在 `lib.rs`）。
@@ -12,9 +12,18 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{null_mut, slice_from_raw_parts};
 use std::sync::Once;
 
+use bytes::BytesMut;
 use model::{Program, Transport};
 
 use crate::{App, Core, Guard, TellError};
+
+/// 一个 IP 报文。
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Packet {
+    pub data: *const u8,
+    pub len: usize,
+}
 
 /// 界面给的几个函数。除了 `say`，别的可以是空的。
 #[repr(C)]
@@ -32,6 +41,7 @@ pub struct Calls {
             room: usize,
         ) -> i32,
     >,
+    pub send: Option<unsafe extern "C" fn(me: *mut c_void, packets: *const Packet, count: usize)>,
 }
 
 /// 名字最长多少，安卓的包名最长 255。
@@ -80,6 +90,14 @@ impl App for Far {
         let name = CStr::from_bytes_until_nul(&name).ok()?.to_str().ok()?;
         Some(Program { path: name.into(), user: Some(user) })
     }
+
+    fn send(&self, packets: &[BytesMut]) {
+        let Some(send) = self.calls.send else { return };
+        let each = packets.iter().map(|p| Packet { data: p.as_ptr(), len: p.len() });
+        let packets: Vec<_> = each.collect();
+        // SAFETY: 每一个指着的内容和这一列本身，在这次调用期间一直在。
+        unsafe { send(self.me, packets.as_ptr(), packets.len()) };
+    }
 }
 
 /// 造一个核心。不成回空的。
@@ -119,6 +137,31 @@ pub unsafe extern "C" fn mynthe_tell(core: *const Core, text: *const u8, len: us
         Ok(Err(TellError::Full)) => 1,
         Ok(Err(TellError::Long)) => 2,
         Ok(Err(TellError::Gone)) | Err(_) => 3,
+    }
+}
+
+/// 交一批从网卡读来的报文，马上回来。回收下了几个，装不下的丢掉；负数是没有这种网卡。
+///
+/// # Safety
+/// `core` 要是 `mynthe_open` 给的、还没收掉的；`packets` 要有 `count` 个，每个都读得到。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mynthe_feed(
+    core: *const Core,
+    packets: *const Packet,
+    count: usize,
+) -> i32 {
+    // SAFETY: 调用的人保证有效，空的这里会挡住。
+    let Some(core) = (unsafe { core.as_ref() }) else { return -1 };
+    // SAFETY: 调用的人保证有 `count` 个，空的不去读。
+    let all =
+        if packets.is_null() { &[] } else { unsafe { &*slice_from_raw_parts(packets, count) } };
+    let all = all.iter().filter(|p| !p.data.is_null()).map(|p| {
+        // SAFETY: 调用的人保证每一个都有这么长。
+        unsafe { &*slice_from_raw_parts(p.data, p.len) }
+    });
+    match catch_unwind(AssertUnwindSafe(|| core.feed(all))) {
+        Ok(Some(taken)) => i32::try_from(taken).unwrap_or(i32::MAX),
+        _ => -1,
     }
 }
 

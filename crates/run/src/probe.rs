@@ -152,21 +152,39 @@ pub(crate) async fn keep_testing(hub: Weak<Hub>) {
     let mut tick = interval(TICK);
     // 电脑睡醒以后不补走睡着时错过的那些。
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut seen = 0;
     loop {
         tick.tick().await;
         // 刚忙过一阵，现在闲下来了：分配器手里攒着的也还给系统。
-        if pool::trim() > 0 {
+        let trimmed = pool::trim();
+        if trimmed > 0 {
             tokio::task::spawn_blocking(system::tidy);
             #[cfg(target_os = "linux")]
             crate::pour::trim();
         }
         let Some(hub) = hub.upgrade() else { return };
         hub.pings.tidy();
-        let Some(setup) = hub.now.get().filter(|_| !hub.exit.is_down()) else { continue };
+        let Some(setup) = hub.now.get().filter(|_| !hub.exit.is_down()) else {
+            lull(hub, &mut seen).await;
+            continue;
+        };
         for (id, every) in setup.groups.timed() {
             if setup.groups.in_use(id, every) {
                 hub.test(&setup, id, Which::Older(every));
             }
         }
+        drop(setup);
+        if trimmed == 0 {
+            lull(hub, &mut seen).await;
+        }
+    }
+}
+
+/// 手机上没有流量就一直等到有，别处马上回来。等的时候不拿着 `hub`，不耽误收掉。
+pub(crate) async fn lull(hub: Arc<Hub>, seen: &mut u64) {
+    let lull = hub.exit.phone.as_ref().filter(|p| p.has_card()).map(|p| p.lull.clone());
+    drop(hub);
+    if let Some(lull) = lull {
+        lull.over(seen).await;
     }
 }

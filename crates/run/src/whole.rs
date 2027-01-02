@@ -6,6 +6,7 @@
 //! 手机上网卡是界面交来的，自己开不了：没了就告诉界面，等它再交一张。
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use tokio::time::sleep;
 
 use crate::catch::Catch;
 use crate::hub::Hub;
+use crate::lull::Noticed;
 use crate::moves::WATCH_DEDUP;
 use crate::udp::Back;
 
@@ -45,6 +47,8 @@ struct State {
 struct Taken {
     card: Card,
     task: AbortHandle,
+    /// 收包的停了。不能问 `task`：停的那一刻它还不算完，问早了就以为还在收。
+    ended: Arc<AtomicBool>,
 }
 
 /// 网卡是自己开的，还是界面交来的。
@@ -67,16 +71,26 @@ impl Taken {
         };
         let (name, packets) = match &card {
             Card::Opened(tun) => (tun.name(), tun.packets()),
-            Card::Given(packets) => ("", packets.clone()),
+            Card::Given(card) => {
+                let lull = hub.exit.phone.as_ref().map(|p| p.lull.clone()).unwrap_or_default();
+                let noticed: Arc<dyn Packets> = Arc::new(Noticed { card: card.clone(), lull });
+                ("", noticed)
+            }
         };
         hub.exit.take_over(name, spec);
         let (stack, arrivals) = stack(packets, spec, hub);
         let (catch, lost) = (Catch::new(hub.clone(), KIND, "", spec.take_names), lost.clone());
+        let ended = Arc::<AtomicBool>::default();
+        let tell = Tell(lost, ended.clone());
         let task = tokio::spawn(async move {
-            let _tell = Tell(lost);
+            let _tell = tell;
             take_in(stack, arrivals, catch).await;
         });
-        Ok(Self { card, task: task.abort_handle() })
+        Ok(Self { card, task: task.abort_handle(), ended })
+    }
+
+    fn has_ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
     }
 
     /// 还是不是现在该用的那张。
@@ -85,7 +99,7 @@ impl Taken {
         match &self.card {
             Card::Opened(_) => true,
             Card::Given(ours) => {
-                given.is_some_and(|card| Arc::ptr_eq(&card, ours)) && !self.task.is_finished()
+                given.is_some_and(|card| Arc::ptr_eq(&card, ours)) && !self.has_ended()
             }
         }
     }
@@ -103,10 +117,11 @@ pub(crate) fn stack(packets: Arc<dyn Packets>, spec: &TunSpec, hub: &Hub) -> (St
 }
 
 /// 收包的停了就说一声，是出了意外才停的也一样。
-struct Tell(Arc<Notify>);
+struct Tell(Arc<Notify>, Arc<AtomicBool>);
 
 impl Drop for Tell {
     fn drop(&mut self) {
+        self.1.store(true, Ordering::Release);
         self.0.notify_one();
     }
 }
@@ -211,7 +226,7 @@ impl Whole {
         if let Some(phone) = &self.hub.exit.phone {
             let now = self.now.lock().await;
             // 换成新网卡时旧的那张也会停，那不算。
-            let ours = now.taken.as_ref().filter(|t| t.task.is_finished()).map(|t| &t.card);
+            let ours = now.taken.as_ref().filter(|t| t.has_ended()).map(|t| &t.card);
             if let (Some(Card::Given(ours)), Some(card)) = (ours, phone.card())
                 && Arc::ptr_eq(ours, &card)
             {
@@ -222,7 +237,7 @@ impl Whole {
         loop {
             {
                 let mut now = self.now.lock().await;
-                let alive = now.taken.as_ref().is_some_and(|t| !t.task.is_finished());
+                let alive = now.taken.as_ref().is_some_and(|t| !t.has_ended());
                 // 这当中换过计划的话，可能已经开好了，也可能不要了。
                 let Some(want) = now.want.clone().filter(|_| !alive) else { return };
                 now.taken = None;

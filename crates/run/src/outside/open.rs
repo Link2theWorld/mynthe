@@ -14,15 +14,15 @@ use serve::{Answer, Arrival};
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
-use tokio::time::{MissedTickBehavior, interval};
 
 use crate::caller::Caller;
 use crate::decide::{Door, Say, Seen};
 use crate::dial::tune;
 use crate::engine::{StartError, next_conn};
 use crate::hub::Hub;
+use crate::lull::tidy_time;
 use crate::ports::{Now, Ports, Ready, Spec, listen};
-use crate::udp::{self, Back, Session, TIDY};
+use crate::udp::{self, Back, Session};
 
 /// 访客要的东西最多先攒几个，满了就让他等。
 const ARRIVALS: usize = 256;
@@ -266,9 +266,7 @@ async fn talk(hub: Arc<Hub>, seen: Seen, channel: &dyn Datagrams) {
         }
     };
     let take = async {
-        let mut tidy = interval(TIDY);
-        tidy.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        tidy.tick().await;
+        let mut tidy = tidy_time();
         loop {
             tokio::select! {
                 got = channel.recv() => match got {

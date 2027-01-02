@@ -53,7 +53,7 @@ impl Packets for UnsupportedPackets {
 use std::sync::Arc;
 
 #[cfg(unix)]
-pub(crate) use gso::refuse_v6;
+pub use gso::refuse_v6;
 use model::TunSpec;
 use stack::Packets;
 

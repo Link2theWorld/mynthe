@@ -25,8 +25,9 @@ const PACE: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// 收着的网卡。
 pub struct Given {
+    /// 按包进出的没有。
     #[cfg(unix)]
-    fd: i32,
+    fd: Option<i32>,
     pub spec: TunSpec,
 }
 
@@ -98,7 +99,10 @@ async fn attach(host: &Arc<Host>, params: Option<&RawValue>) -> Answer {
     /// 先只看描述符：别的写得不对，也要先收下它，不然没人关。
     #[derive(Deserialize)]
     struct Fd {
-        fd: i32,
+        /// 没有描述符，报文一批一批交。
+        #[serde(default)]
+        packets: bool,
+        fd: Option<i32>,
         #[serde(default)]
         close: bool,
     }
@@ -112,8 +116,20 @@ async fn attach(host: &Arc<Host>, params: Option<&RawValue>) -> Answer {
     }
 
     let phone = host.desk.engine().phone().ok_or(Bad::Unsupported("card.attach".into()))?;
-    let Fd { fd, close } = read(params)?;
-    if phone.has_card() && free(&host.card).as_ref().is_some_and(|c| c.fd == fd) {
+    let Fd { packets, fd, close } = read(params)?;
+    let Some(fd) = fd.filter(|_| !packets) else {
+        let Attach { mtu, addresses, .. } = read(params)?;
+        let spec = TunSpec { address: addresses, mtu, take_names: true, ..TunSpec::default() };
+        let same = |c: &Given| c.fd.is_none() && c.spec == spec;
+        if !packets {
+            return Err(Bad::Params { path: "fd".into(), text: "没写是哪个描述符".into() });
+        } else if !phone.has_card() || !free(&host.card).as_ref().is_some_and(same) {
+            phone.put_fed(spec.address.iter().any(|a| a.ip.is_ipv6()));
+            host.attach(Given { fd: None, spec }).await?;
+        }
+        return Ok(Value::Null);
+    };
+    if phone.has_card() && free(&host.card).as_ref().is_some_and(|c| c.fd == Some(fd)) {
         // 同一张又交了一遍。没放手以前系统不会把号码给别人，所以认得准。
         return Ok(Value::Null);
     }
@@ -123,7 +139,7 @@ async fn attach(host: &Arc<Host>, params: Option<&RawValue>) -> Answer {
     let card = Card::new(handle, marked, has_v6).map_err(|e| Bad::failed(("card_failed", e)))?;
     let spec = TunSpec { address: addresses, mtu, take_names: true, ..TunSpec::default() };
     phone.put_card(Arc::new(card));
-    host.attach(Given { fd, spec }).await?;
+    host.attach(Given { fd: Some(fd), spec }).await?;
     Ok(Value::Null)
 }
 

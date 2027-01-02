@@ -19,6 +19,7 @@ workspace = true
 drill = ["myntra/drill"]
 
 [dependencies]
+bytes.workspace = true
 control.workspace = true
 hello.workspace = true
 model.workspace = true

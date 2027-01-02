@@ -381,8 +381,7 @@ fn transport_checksum(seg: &[u8], meta: IpL4Meta, l4_len: u16) -> io::Result<u16
 /// 没接 IPv6 时，来一个拒绝一个，软件马上改用 IPv4。组播和差错报文不回。
 ///
 /// TCP 回“没开”：光说“到不了”，系统当成暂时的，还会再等几秒。别的回“不许去”。
-#[allow(dead_code)]
-pub(crate) fn refuse_v6(orig: &[u8]) -> Option<BytesMut> {
+pub fn refuse_v6(orig: &[u8]) -> Option<BytesMut> {
     if orig.len() < 40 || (orig.first().copied()? >> 4) != 6 || orig.get(24).copied()? == 0xFF {
         return None;
     }
