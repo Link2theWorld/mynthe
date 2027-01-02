@@ -15,6 +15,7 @@ use boring::pkey::Id;
 use boring::sign::Verifier;
 use boring::x509::X509;
 use pool::Wire;
+use pool::steps::{Step, time};
 use zeroize::Zeroizing;
 
 use crate::compose::{self, Fresh, SESSION_ID_AT, SESSION_ID_LEN};
@@ -38,7 +39,7 @@ pub struct Reality {
 impl Reality {
     pub async fn connect(&self, io: Wire, shape: &Shape) -> Result<TlsStream, HelloError> {
         let (offer, key) = self.offer(shape)?;
-        handshake(io, offer, |proof| check(proof, &key)).await
+        time(Step::Secure, handshake(io, offer, |proof| check(proof, &key))).await
     }
 
     fn offer(&self, shape: &Shape) -> Result<(Offer, Zeroizing<[u8; 32]>), HelloError> {

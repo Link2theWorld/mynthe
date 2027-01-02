@@ -143,7 +143,7 @@ impl Resolver {
 
     /// 这个网站公布的隐藏网站名用的公钥（`ECHConfigList`）。没公布是空的。
     pub async fn sealing(&self, name: &str) -> Result<Option<Vec<u8>>, NameError> {
-        self.inner.sealing(name).await
+        pool::steps::quiet(self.inner.sealing(name)).await
     }
 
     /// 回答截下来的一个 UDP 查询报文，超过上限时截断并标 TC。读不懂的返回 `None`。
@@ -163,6 +163,11 @@ impl Resolver {
 
     pub fn real_name(&self, ip: IpAddr) -> Result<Arc<str>, NameError> {
         self.inner.real_name(ip)
+    }
+
+    /// 程序最近查这个域名的是第几次查询。没人在看查询时不记。
+    pub fn recent(&self, name: &str) -> Option<u64> {
+        self.inner.recent.find(name)
     }
 
     /// 清掉缓存。假地址的对应表不清。

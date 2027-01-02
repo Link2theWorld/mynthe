@@ -1,7 +1,9 @@
 //! 线路组：现在用哪一条。
 //!
-//! 规矩：手选的组没选、选的没了，就是拒绝。自动挑的组只在写明的成员里挑，
-//! 要测过、通了才用；都不通也是拒绝。任何情况都不会用到没写明的路。
+//! 规矩：手选的组没选、选的没了，就是拒绝。自动挑的组只在写明的成员里挑，都不通也是拒绝。
+//! 还没测出来时，可以先拿一条还没测的线路顶着，但不拿直连来顶。任何情况都不会用到没写明的路。
+//!
+//! 自动挑的组也能由人固定一条：它通着就一直用它；它不通时照常自动挑，通了再换回来。
 
 use std::collections::{HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -107,8 +109,30 @@ impl Groups {
         }
         match self.choose(group, Keys::default()) {
             Choice::Use(to) => Some(to),
-            Choice::Wait | Choice::None => None,
+            Choice::Wait => self.stand_in(group),
+            Choice::None => None,
         }
+    }
+
+    /// 还没测出来时先顶上的那个成员：已经通了的优先，再是排在前面、还没测的。
+    /// 只拿线路来顶：直连、拒绝都要测过轮到它才用。
+    fn stand_in(&self, group: &Group) -> Option<To> {
+        let states = self.states(group);
+        let fit = |wanted: fn(&State) -> bool| {
+            let outward = |to: &To, way: &Option<Way>| match way {
+                Some(way) => matches!(way, Way::Line(_)),
+                None => matches!(to, To::Group(_)),
+            };
+            states.iter().find(|(to, way, s)| wanted(s) && outward(to, way)).map(|(to, ..)| *to)
+        };
+        fit(|s| matches!(s, State::Up(_))).or_else(|| fit(|s| *s == State::Unknown))
+    }
+
+    /// 自动挑的组由人固定的那一条。不通的时候不算。
+    fn pinned(&self, group: &Group) -> Option<To> {
+        let Picked::One(to) = *lock(&group.picked) else { return None };
+        let down = self.states(group).iter().any(|(m, _, s)| *m == to && *s == State::Down);
+        (group.spec.how != How::Pick && !down).then_some(to)
     }
 
     pub fn find(&self, name: &str) -> Option<GroupId> {
@@ -120,18 +144,26 @@ impl Groups {
         self.list.iter().zip(0..).map(|(g, at)| (GroupId(at), &g.spec, *lock(&g.picked)))
     }
 
-    /// 人来选。只能选成员里有的。返回真表示真的换了选中项。
+    /// 人来选，或者给自动挑的组固定一条。只能选成员里有的。返回真表示真的换了选中项。
     pub fn pick(&self, id: GroupId, to: To) -> Result<bool, PickError> {
-        let group = self.get(id).filter(|g| g.spec.how == How::Pick).ok_or(PickError::NoGroup)?;
+        let group = self.get(id).filter(|g| g.spec.how.takes_pick()).ok_or(PickError::NoGroup)?;
         group.spec.members.contains(&to).then_some(()).ok_or(PickError::NoMember)?;
-        let mut slot = lock(&group.picked);
-        let changed = *slot != Picked::One(to);
-        *slot = Picked::One(to);
-        drop(slot);
+        Ok(self.put(group, Picked::One(to)))
+    }
+
+    /// 自动挑的组不固定了，照旧自动挑。
+    pub fn unpin(&self, id: GroupId) -> Result<bool, PickError> {
+        let pins = |g: &&Group| g.spec.how.takes_pick() && g.spec.how != How::Pick;
+        let group = self.get(id).filter(pins).ok_or(PickError::NoGroup)?;
+        Ok(self.put(group, Picked::Nothing))
+    }
+
+    fn put(&self, group: &Group, picked: Picked) -> bool {
+        let changed = std::mem::replace(&mut *lock(&group.picked), picked) != picked;
         if changed {
             self.picks.fetch_add(1, Relaxed);
         }
-        Ok(changed)
+        changed
     }
 
     /// 检查所有自动挑的组有没有换人，并更新记录。有任意一组换了人就返回真。
@@ -154,10 +186,15 @@ impl Groups {
 
     /// 有人要用：这个去处现在走哪条路。
     pub fn look(&self, to: To, keys: Keys) -> Look {
-        self.walk(to, keys, true)
+        self.walk(to, keys, true, false)
     }
 
-    fn walk(&self, mut to: To, keys: Keys, in_use: bool) -> Look {
+    /// 等测速等得太久了：还没结果的组先拿一条顶着。
+    pub fn look_now(&self, to: To, keys: Keys) -> Look {
+        self.walk(to, keys, true, true)
+    }
+
+    fn walk(&self, mut to: To, keys: Keys, in_use: bool, hurry: bool) -> Look {
         let mut auto = false;
         for _ in 0..DEPTH {
             let settled = |way| Look::Settled { way, auto };
@@ -182,7 +219,10 @@ impl Groups {
             auto = true;
             match self.choose(group, keys) {
                 Choice::Use(next) => to = next,
-                Choice::Wait => return Look::Test(id),
+                Choice::Wait => match hurry.then(|| self.stand_in(group)).flatten() {
+                    Some(next) => to = next,
+                    None => return Look::Test(id),
+                },
                 Choice::None => return Look::Down(id),
             }
         }
@@ -191,6 +231,9 @@ impl Groups {
 
     /// 自动挑的组挑哪个成员。
     fn choose(&self, group: &Group, keys: Keys) -> Choice {
+        if let Some(to) = self.pinned(group) {
+            return Choice::Use(to);
+        }
         let states = self.states(group);
         if let How::First = group.spec.how {
             for (member, _, state) in &*states {
@@ -237,7 +280,7 @@ impl Groups {
 
     /// 一个成员现在会落到哪条路上，只看不等。里面的组自己还没测出来时是空的。
     pub fn peek(&self, member: To) -> Option<Way> {
-        match self.walk(member, Keys::default(), false) {
+        match self.walk(member, Keys::default(), false, false) {
             Look::Settled { way, .. } => Some(way),
             Look::Down(_) => Some(Way::Refuse(Why::AllDown)),
             Look::Test(_) => None,
@@ -296,6 +339,12 @@ impl Groups {
 
     pub fn probe(&self, id: GroupId) -> Option<(&Probe, &Arc<str>)> {
         self.get(id).map(|g| (&g.probe, &g.url))
+    }
+
+    /// 自动挑的组。
+    pub fn automatic(&self) -> impl Iterator<Item = GroupId> {
+        let numbered = self.list.iter().zip(0..);
+        numbered.filter(|(g, _)| g.spec.how != How::Pick).map(|(_, at)| GroupId(at))
     }
 
     /// 要定时测的组：自动挑的，或者手选但写明了怎么测的。
@@ -362,6 +411,7 @@ impl Groups {
 
     /// 一条连接走着 `way`，新的规则说去 `to`：还算不算数。
     /// 自动挑的组里只要还有这条路就算数，不因为测速结果变了就断开正在用的连接。
+    /// 有人固定了一条的，和手选的一样，只认那一条。
     pub fn allows(&self, to: To, way: Way) -> bool {
         let (mut todo, mut done) = (vec![to], HashSet::new());
         while let Some(to) = todo.pop() {
@@ -372,9 +422,9 @@ impl Groups {
                 To::Group(id) => {
                     let Some(g) = self.get(id).filter(|_| done.insert(id)) else { continue };
                     let picked = *lock(&g.picked);
-                    match (g.spec.how, picked) {
-                        (How::Pick, Picked::One(next)) => todo.push(next),
-                        (How::Pick, _) => {}
+                    match (g.spec.how, picked, self.pinned(g)) {
+                        (How::Pick, Picked::One(next), _) | (_, _, Some(next)) => todo.push(next),
+                        (How::Pick, ..) => {}
                         _ => todo.extend(&g.spec.members),
                     }
                     false
@@ -428,131 +478,4 @@ fn spread(turn: &AtomicUsize, up: &[Up], by: Spread, keys: Keys) -> Option<To> {
 }
 
 #[cfg(test)]
-mod tests {
-    use model::LineId;
-
-    use super::*;
-
-    fn line(n: u8) -> To {
-        To::Line(LineId::parse(&format!("{n:032x}")).unwrap())
-    }
-
-    fn way(n: u8) -> Way {
-        let To::Line(id) = line(n) else { panic!() };
-        Way::Line(id)
-    }
-
-    fn group(how: How, members: Vec<To>) -> GroupSpec {
-        GroupSpec { name: "".into(), how, picked: Picked::Nothing, members, probe: None }
-    }
-
-    fn groups(specs: Vec<GroupSpec>) -> Groups {
-        Groups::new(specs, Arc::new(Health::new()))
-    }
-
-    fn note(groups: &Groups, n: u8, ms: Option<u64>) {
-        let url = groups.list[0].url.clone();
-        groups.health.note(way(n), &url, ms.map(Duration::from_millis));
-    }
-
-    fn look(groups: &Groups, id: u32) -> Look {
-        groups.look(To::Group(GroupId(id)), Keys::default())
-    }
-
-    fn auto(n: u8) -> Look {
-        Look::Settled { way: way(n), auto: true }
-    }
-
-    #[test]
-    fn fastest_stays_put_until_clearly_beaten() {
-        let g = groups(vec![group(How::Fastest { margin_ms: 50 }, vec![line(1), line(2)])]);
-        assert_eq!(look(&g, 0), Look::Test(GroupId(0)));
-        note(&g, 1, Some(100));
-        assert_eq!(look(&g, 0), auto(1));
-        note(&g, 2, Some(60));
-        assert_eq!(look(&g, 0), auto(1));
-        note(&g, 2, Some(40));
-        assert_eq!(look(&g, 0), auto(2));
-        note(&g, 2, None);
-        assert_eq!(look(&g, 0), auto(1));
-        note(&g, 1, None);
-        assert_eq!(look(&g, 0), Look::Down(GroupId(0)));
-    }
-
-    #[test]
-    fn first_waits_for_the_ones_before_it() {
-        let g = groups(vec![group(How::First, vec![line(1), line(2)])]);
-        // 排在前面的还没测出来，不能先用后面的。
-        note(&g, 2, Some(1));
-        assert_eq!(look(&g, 0), Look::Test(GroupId(0)));
-        note(&g, 1, None);
-        assert_eq!(look(&g, 0), auto(2));
-        note(&g, 1, Some(900));
-        assert_eq!(look(&g, 0), auto(1));
-    }
-
-    #[test]
-    fn spread_moves_only_those_whose_line_is_gone() {
-        let g = groups(vec![group(How::Spread(Spread::Site), (1..=5).map(line).collect())]);
-        (1..=5).for_each(|n| note(&g, n, Some(10)));
-        let all = |g: &Groups| -> Vec<Look> {
-            let keys = (0..500).map(|site| Keys { site, source: site });
-            keys.map(|k| g.look(To::Group(GroupId(0)), k)).collect()
-        };
-        let before = all(&g);
-        for n in 1..=5 {
-            let share = before.iter().filter(|l| **l == auto(n)).count();
-            assert!((60..140).contains(&share), "{share}");
-        }
-        note(&g, 3, None);
-        for (old, new) in before.iter().zip(all(&g)) {
-            assert!(if *old == auto(3) { new != auto(3) } else { *old == new });
-        }
-    }
-
-    #[test]
-    fn groups_inside_groups() {
-        let mut inner = group(How::Pick, vec![line(1), line(2)]);
-        inner.picked = Picked::One(line(2));
-        let fastest = || How::Fastest { margin_ms: 0 };
-        let g = groups(vec![
-            group(fastest(), vec![To::Group(GroupId(1)), To::Group(GroupId(2)), line(3)]),
-            inner,
-            group(How::First, vec![line(4), line(5)]),
-        ]);
-        // 手选的组只测选中的那条；自动的组每个成员都要测。
-        let ways: HashSet<Way> = g.targets(GroupId(0)).into_iter().map(|(w, _)| w).collect();
-        assert_eq!(ways, HashSet::from([2, 3, 4, 5].map(way)));
-        note(&g, 2, Some(30));
-        note(&g, 3, Some(20));
-        assert_eq!(look(&g, 0), auto(3));
-        note(&g, 4, Some(10));
-        assert_eq!(look(&g, 0), auto(4));
-        // 换了手选的，没测过的那条先不算通。
-        g.pick(GroupId(1), line(1)).unwrap();
-        let path = |n| g.path(To::Group(GroupId(0)), way(n)).iter().map(|g| g.0).collect();
-        let paths: [Vec<u32>; 4] = [path(5), path(3), path(1), path(2)];
-        assert_eq!(paths, [vec![0, 2], vec![0], vec![0, 1], vec![]]);
-        note(&g, 3, None);
-        note(&g, 4, None);
-        assert_eq!(look(&g, 0), Look::Test(GroupId(0)));
-        // 正在用的连接：还在组里就算数，手选的组只认选中的那条。
-        let allows = |id, n| g.allows(To::Group(GroupId(id)), way(n));
-        assert!(allows(0, 5) && allows(0, 1) && !allows(0, 2) && !allows(0, 9));
-        assert!(allows(1, 1) && !allows(1, 2));
-        assert!(!g.allows(To::Group(GroupId(0)), Way::Direct));
-    }
-
-    #[test]
-    fn nothing_picked_means_refused() {
-        let why = |picked| {
-            let mut spec = group(How::Pick, vec![To::Direct, line(1)]);
-            spec.picked = picked;
-            match look(&groups(vec![spec]), 0) {
-                Look::Settled { way: Way::Refuse(why), auto: false } => why,
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!((why(Picked::Nothing), why(Picked::Gone)), (Why::NoPick, Why::PickGone));
-    }
-}
+mod tests;

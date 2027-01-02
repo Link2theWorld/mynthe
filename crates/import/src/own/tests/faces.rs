@@ -117,18 +117,23 @@ proxy-groups:
   - name: '自动'
     type: url-test
     proxies: ['线甲', \"线\\t乙\"]
+  - name: '固定的没了'
+    type: fallback
+    proxies: ['线甲', \"线\\t乙\"]
 rules:
   - MATCH,\"主\\t选\"
 ";
     let mut g = given();
     g.picks.insert("主\t选".into(), "线\t乙".into());
-    // 自动组写了 picks 应忽略，不能导致 check 报错。
+    // 自动挑的组：用户固定过的那条还在就照旧固定，不在了就照常自动挑。
     g.picks.insert("自动".into(), "线甲".into());
+    g.picks.insert("固定的没了".into(), "以前有的".into());
 
     let own = read(yaml.as_bytes(), &g).expect("应读取成功");
     assert_eq!(own.draft.group[0].picked, Some(Aim::Line("线乙".into())));
     assert_eq!(own.draft.group[1].picked, Some(Aim::Line("线甲".into())));
-    assert_eq!(own.draft.group[2].picked, None);
+    assert_eq!(own.draft.group[2].picked, Some(Aim::Line("线甲".into())));
+    assert_eq!(own.draft.group[3].picked, None);
     let plan = own.draft.check().expect("校验应通过");
     assert!(matches!(plan.groups[0].picked, Picked::One(_)));
     assert!(matches!(plan.groups[1].picked, Picked::One(_)));

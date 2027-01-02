@@ -4,10 +4,9 @@
 
 use std::fmt::Write;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::time::SystemTime;
 
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 use tracing::field::{Field, Visit};
 use tracing::{Event, Level, Metadata, Subscriber};
 use tracing_subscriber::Layer;
@@ -28,25 +27,15 @@ pub struct Line {
 #[derive(Clone)]
 pub struct Tap {
     lines: broadcast::Sender<Line>,
-    level: Arc<AtomicU8>,
-}
-
-/// 从轻到重编号，0 是全关。
-fn rank(level: Level) -> u8 {
-    match level {
-        Level::ERROR => 1,
-        Level::WARN => 2,
-        Level::INFO => 3,
-        Level::DEBUG => 4,
-        Level::TRACE => 5,
-    }
+    /// 空的就是全关。
+    level: Arc<watch::Sender<Option<Level>>>,
 }
 
 impl Default for Tap {
     fn default() -> Self {
         Self {
             lines: broadcast::channel(WAITING).0,
-            level: Arc::new(AtomicU8::new(rank(Level::INFO))),
+            level: Arc::new(watch::channel(Some(Level::INFO)).0),
         }
     }
 }
@@ -54,19 +43,17 @@ impl Default for Tap {
 impl Tap {
     /// 空的就是全关。
     pub fn set_level(&self, level: Option<Level>) {
-        self.level.store(level.map_or(0, rank), Relaxed);
+        self.level.send_replace(level);
     }
 
     /// 现在开着哪一档日志。
     pub fn level(&self) -> Option<Level> {
-        match self.level.load(Relaxed) {
-            1 => Some(Level::ERROR),
-            2 => Some(Level::WARN),
-            3 => Some(Level::INFO),
-            4 => Some(Level::DEBUG),
-            5 => Some(Level::TRACE),
-            _ => None,
-        }
+        *self.level.borrow()
+    }
+
+    /// 换了哪一档就说一声。
+    pub fn watch_level(&self) -> watch::Receiver<Option<Level>> {
+        self.level.subscribe()
     }
 
     pub fn watch(&self) -> broadcast::Receiver<Line> {
@@ -77,7 +64,7 @@ impl Tap {
 impl<S: Subscriber> Layer<S> for Tap {
     fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
         let level = *event.metadata().level();
-        if rank(level) > self.level.load(Relaxed) || self.lines.receiver_count() == 0 {
+        if self.lines.receiver_count() == 0 || self.level().is_none_or(|most| level > most) {
             return;
         }
         let mut text = Message(String::new());

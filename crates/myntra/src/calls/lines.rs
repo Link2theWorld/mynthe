@@ -120,7 +120,8 @@ fn group(faces: &Faces, view: &GroupView) -> Value {
     {
         let status = face.map(|f| &*f.expected_status).filter(|s| !s.is_empty());
         told.insert("expectedStatus".into(), status.unwrap_or("*").into());
-        told.insert("fixed".into(), "".into());
+        let fixed = view.pinned.as_ref().map_or("", |aim| member_name(faces, view, aim));
+        told.insert("fixed".into(), fixed.into());
     }
     told
 }

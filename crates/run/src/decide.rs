@@ -11,7 +11,7 @@ use std::time::Duration;
 use model::{Dest, Host, Program, Send, To, Transport, Way, Why};
 use names::Whose;
 use route::{Entry, Facts, Next};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use crate::fence;
 use crate::finder::{Ends, Naming};
@@ -23,6 +23,8 @@ use crate::setup::Setup;
 
 /// 都不通的一组，隔这么久才再测，免得断网时每条连接都去测一遍。
 const RETEST: Duration = Duration::from_secs(5);
+/// 还没测过的一组，第一条连接最多等测速等这么久。
+const FIRST_TEST: Duration = Duration::from_secs(1);
 
 /// 一条连接的来历，和为它查到的东西。查过的留着，换计划后重新判断时不用再查。
 #[derive(Clone)]
@@ -238,7 +240,8 @@ impl Hub {
     }
 
     /// 去处落到哪条路上。第二个结果表示路上经过自动挑的组，不通时可以换一条再试。
-    /// 自动挑的组没有结果时先测再定；上次测下来都不通的，可能只是那时断网，再测一遍才下结论。
+    /// 自动挑的组没有结果时先测，等一小会儿还没结果就先拿一条顶着；
+    /// 上次测下来都不通的，可能只是那时断网，再测一遍才下结论。
     pub(crate) async fn settle(
         self: &Arc<Self>,
         setup: &Arc<Setup>,
@@ -254,13 +257,17 @@ impl Hub {
     async fn resolve(self: &Arc<Self>, setup: &Arc<Setup>, to: To, seen: &Seen) -> (Way, bool) {
         let keys = seen.keys();
         let mut news = self.tools.health.watch();
-        let mut again = false;
+        let (mut again, mut hurry) = (false, false);
+        let patience = sleep(FIRST_TEST);
+        tokio::pin!(patience);
         let down = (Way::Refuse(Why::AllDown), true);
         let work = async {
             loop {
                 // 先记住看到第几个结果，再看状态：之后来的新结果一定能叫醒我们。
                 news.borrow_and_update();
-                let group = match setup.groups.look(to, keys) {
+                let groups = &setup.groups;
+                let look = if hurry { groups.look_now(to, keys) } else { groups.look(to, keys) };
+                let group = match look {
                     Look::Settled { way: Way::Line(id), auto } if setup.line(id).is_none() => {
                         return (Way::Refuse(Why::PickGone), auto);
                     }
@@ -276,8 +283,12 @@ impl Hub {
                         id
                     }
                 };
-                if !self.testing(setup, group) || news.changed().await.is_err() {
+                if !self.testing(setup, group) {
                     return down;
+                }
+                tokio::select! {
+                    news = news.changed() => if news.is_err() { return down },
+                    () = &mut patience, if !hurry => hurry = true,
                 }
             }
         };

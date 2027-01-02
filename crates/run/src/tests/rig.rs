@@ -357,10 +357,14 @@ pub async fn ask(engine: &Engine, command: u8, dest: SocketAddr) -> (TcpStream, 
 
 /// 请求一个域名，返回成没成。
 pub async fn ask_name(engine: &Engine, name: &str) -> bool {
+    ask_at(engine, name, 443).await
+}
+
+pub async fn ask_at(engine: &Engine, name: &str, port: u16) -> bool {
     let mut conn = TcpStream::connect(gate(engine)).await.unwrap();
     let mut head = vec![5, 1, 0, 5, 1, 0, 3, u8::try_from(name.len()).unwrap()];
     head.extend(name.bytes());
-    head.extend([1, 187]);
+    head.extend(port.to_be_bytes());
     conn.write_all(&head).await.unwrap();
     let mut answer = [0; 12];
     conn.read_exact(&mut answer).await.unwrap();

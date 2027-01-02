@@ -9,9 +9,10 @@ use std::time::Duration;
 use line::{Ask, Backlog, BoxFuture, Dial, Pong};
 use model::{Dest, Host};
 use names::Whose;
+use pool::steps::{self, Step};
 use socket2::{Domain, Protocol, SockRef, Socket, TcpKeepalive, Type};
 use tokio::net::{TcpSocket, TcpStream, UdpSocket};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use crate::exit::Exit;
 use crate::setup::Now;
@@ -51,9 +52,12 @@ impl Dial for Dialer {
         Box::pin(async move {
             let ip = self.resolve(&to.host).await?;
             let connecting = self.exit.redo(|| self.connect(SocketAddr::new(ip, to.port)));
-            let stream = timeout(CONNECT, connecting)
-                .await
-                .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
+            let connecting = async {
+                let late = |_| io::Error::from(io::ErrorKind::TimedOut);
+                timeout(CONNECT, connecting).await.map_err(late)?
+            };
+            let stream = steps::time(Step::Connect, connecting).await?;
+            steps::at(ip);
             tune(&stream)?;
             Ok(stream)
         })
@@ -73,8 +77,10 @@ impl Dial for Dialer {
             if self.exit.phone.is_some() {
                 return Err(io::ErrorKind::NotFound.into());
             }
+            let asked = Instant::now();
             let found: Vec<IpAddr> =
                 tokio::net::lookup_host((&**name, 0)).await?.map(|a| a.ip()).collect();
+            steps::named(asked, None);
             // IPv6 默认不用：很多网络的 IPv6 是坏的，等它超时要很久。只有它时才用。
             let best = found.iter().find(|ip| ip.is_ipv4()).or(found.first());
             best.copied().ok_or_else(|| io::ErrorKind::NotFound.into())
@@ -102,6 +108,7 @@ impl Dial for Dialer {
         let _ = socket.set_recv_buffer_size(UDP_BUFFER);
         let _ = socket.set_send_buffer_size(UDP_BUFFER);
         socket.bind(&SocketAddr::new(any, 0).into())?;
+        steps::at(to.ip());
         UdpSocket::from_std(socket.into())
     }
 

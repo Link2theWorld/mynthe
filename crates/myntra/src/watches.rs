@@ -18,7 +18,7 @@ use tokio::time::{MissedTickBehavior, interval, sleep};
 
 use crate::calls::lines::{DOWN, delay, groups};
 use crate::feed::{Feed, Gone};
-use crate::flows::{Changes, millis, show};
+use crate::flows::{Changes, millis, sentence, show};
 use crate::host::Host;
 use crate::rpc::{Bad, read, show as value};
 
@@ -112,17 +112,16 @@ fn traffic(host: Arc<Host>, Traffic { only_proxy, interval_ms }: Traffic) -> Wat
 /// 一次收下现在有的。回的是漏了几条；来源没了就是出错。
 fn gather<T: Clone>(
     from: &mut broadcast::Receiver<T>,
-    first: Result<T, RecvError>,
+    first: Option<Result<T, RecvError>>,
     mut add: impl FnMut(T),
 ) -> Result<u64, Gone> {
-    let mut lost = match first {
-        Ok(one) => {
-            add(one);
-            0
-        }
-        Err(RecvError::Lagged(n)) => n,
-        Err(RecvError::Closed) => return Err(Gone),
-    };
+    let mut lost = 0;
+    match first {
+        Some(Ok(one)) => add(one),
+        Some(Err(RecvError::Lagged(n))) => lost = n,
+        Some(Err(RecvError::Closed)) => return Err(Gone),
+        None => {}
+    }
     for _ in 1..AT_ONCE {
         match from.try_recv() {
             Ok(one) => add(one),
@@ -162,7 +161,7 @@ fn connections(host: Arc<Host>, Connections { counters }: Connections) -> Watch 
                 }
                 // 上一次说话的时候又攒下了，不用等新的来。
                 () = ready(()), if changes.len() > 0 => {}
-                first = from.recv() => lost += gather(&mut from, first, |c| changes.add(c))?,
+                first = from.recv() => lost += gather(&mut from, Some(first), |c| changes.add(c))?,
             }
             if changes.len() > 0 {
                 lost += hear(&mut from, &mut changes, feed.ready()).await?;
@@ -198,7 +197,7 @@ async fn hear(
                 return Ok(lost);
             }
             first = from.recv(), if lost == 0 => {
-                lost += gather(from, first, |c| changes.add(c))?;
+                lost += gather(from, Some(first), |c| changes.add(c))?;
                 // 界面一直不收，不能没完没了地攒。
                 lost += u64::from(changes.len() > MOST_KEPT);
             }
@@ -293,7 +292,7 @@ fn events(host: Arc<Host>, Events { delays, state }: Events) -> Watch {
             let mut told = Vec::new();
             let mut lost = 0;
             match first {
-                Some(first) => lost = gather(&mut news, first, |one| told.push(one))?,
+                Some(first) => lost = gather(&mut news, Some(first), |one| told.push(one))?,
                 // 核心自己定时测的。
                 None => told = tests.fresh(&host),
             }
@@ -350,24 +349,62 @@ fn logs(host: Arc<Host>, Logs { level }: Logs) -> Watch {
         host.set_level(&level);
     }
     let mut lines = host.desk.logs.watch();
+    let mut level = host.desk.logs.watch_level();
     Watch::new(None, move |mut feed| async move {
+        // 每条新连接说一句，写着去了哪里。只在用户开到“信息”这一档时才有，
+        // 而且直接交给界面，不经过日志，别处（文件、命令行）都看不到。
+        let mut flows = None;
         loop {
             feed.ready().await?;
-            let first = lines.recv().await;
+            let wanted = level.borrow_and_update().is_some_and(|l| l >= tracing::Level::INFO);
+            if wanted != flows.is_some() {
+                flows = wanted.then(|| host.desk.engine().hear_flows());
+            }
+            let (mut line, mut flow) = (None, None);
+            tokio::select! {
+                one = lines.recv() => line = Some(one),
+                one = next(&mut flows) => flow = Some(one),
+                changed = level.changed() => {
+                    changed.map_err(|_| Gone)?;
+                    continue;
+                }
+            }
             sleep(GATHER).await;
             let mut told = Vec::new();
-            let lost = gather(&mut lines, first, |line: control::Line| {
+            let mut say = |level: &str, when, text: &str| {
+                told.push((when, json!({ "level": level, "time": when, "text": text })));
+            };
+            let mut lost = gather(&mut lines, line, |line: control::Line| {
                 let level = match line.level {
                     tracing::Level::WARN => "warning".into(),
                     level => level.as_str().to_ascii_lowercase(),
                 };
-                told.push(
-                    json!({ "level": level, "time": millis(line.when), "text": &*line.text }),
-                );
+                say(&level, millis(line.when), &line.text);
             })?;
+            if let Some(flows) = &mut flows {
+                let now = host.now();
+                lost += gather(flows, flow, |change| {
+                    if let Change::Opened(flow) | Change::Failed(flow) = change {
+                        say("info", millis(flow.started), &sentence(&host, now.as_deref(), &flow));
+                    }
+                })?;
+            }
+            if told.is_empty() && lost == 0 {
+                continue;
+            }
+            told.sort_by_key(|(when, _)| *when);
+            let told: Vec<_> = told.into_iter().map(|(_, one)| one).collect();
             feed.say(&told, lost).await?;
         }
     })
+}
+
+/// 没开着就一直等。
+async fn next<T: Clone>(from: &mut Option<broadcast::Receiver<T>>) -> Result<T, RecvError> {
+    match from {
+        Some(from) => from.recv().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// 查询类型的名字。
@@ -403,22 +440,20 @@ fn code(rcode: u8) -> String {
 fn names(host: Arc<Host>) -> Watch {
     let mut asked = host.desk.engine().watch_names();
     Watch::new(None, move |mut feed| async move {
-        let mut id = 0u64;
         loop {
             feed.ready().await?;
             let first = asked.recv().await;
             sleep(GATHER).await;
             let mut told = Vec::new();
-            let lost = gather(&mut asked, first, |one: Arc<Asked>| {
-                id += 1;
-                told.push(name(id, &one));
+            let lost = gather(&mut asked, Some(first), |one: Arc<Asked>| {
+                told.push(name(&one));
             })?;
             feed.say(&told, lost).await?;
         }
     })
 }
 
-fn name(id: u64, one: &Asked) -> Value {
+fn name(one: &Asked) -> Value {
     let by = match one.by {
         Who::Program => "client",
         Who::Target => "rule",
@@ -426,7 +461,7 @@ fn name(id: u64, one: &Asked) -> Value {
         Who::Direct => "direct",
     };
     let mut told = json!({
-        "id": id, "domain": one.name, "type": kind(one.kind), "initiator": by,
+        "id": one.id, "domain": one.name, "type": kind(one.kind), "initiator": by,
         "cached": one.cached, "answers": one.answers, "upstream": one.server,
         "rcode": one.code.map(code).unwrap_or_default(),
         "delay": u64::try_from(one.took.as_millis()).unwrap_or(u64::MAX), "time": millis(one.at),

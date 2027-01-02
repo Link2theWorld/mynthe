@@ -12,7 +12,8 @@ use crate::To;
 pub struct Group<T> {
     pub name: Box<str>,
     pub how: How,
-    /// 只对手选的组有用。选中的那个不在成员里时按“选中的线路没了”拒绝，不换别的。
+    /// 手选的组：选中的那个不在成员里时按“选中的线路没了”拒绝，不换别的。
+    /// `first`、`fastest`：固定用这一条，它不通或者没了才自动挑。
     #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
     pub picked: Option<T>,
     pub members: Vec<T>,
@@ -54,6 +55,13 @@ pub enum How {
     First,
     /// 分摊到所有通的线路上。
     Spread(Spread),
+}
+
+impl How {
+    /// 人能不能指定用哪一条：手选的当然能，自动挑一条的也能固定。分摊的不能，它本来就不只用一条。
+    pub fn takes_pick(self) -> bool {
+        !matches!(self, Self::Spread(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

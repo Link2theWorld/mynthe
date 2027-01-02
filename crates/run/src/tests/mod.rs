@@ -3,6 +3,7 @@
 mod auto;
 mod chain;
 mod change;
+mod detail;
 mod ending;
 mod events;
 #[cfg(feature = "server")]

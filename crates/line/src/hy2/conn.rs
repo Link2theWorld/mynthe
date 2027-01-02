@@ -7,6 +7,7 @@ use std::time::Duration;
 use hello::HelloError;
 use hello::trust::Trust;
 use model::{Dest, Secret};
+use pool::steps::{Step, time};
 use quinn::crypto::rustls::QuicClientConfig;
 use quinn::{
     ClientConfig, Connection, ConnectionError, Endpoint, EndpointConfig, MtuDiscoveryConfig,
@@ -95,7 +96,7 @@ async fn dial(setup: &Setup) -> Result<Arc<Conn>, LineError> {
         Endpoint::new_with_abstract_socket(EndpointConfig::default(), None, gate.clone(), runtime);
     let endpoint = endpoint.map_err(LineError::dial)?;
     let connecting = endpoint.connect_with(config, gate.at, &setup.sni).map_err(wrong)?;
-    let quic = connecting.await.map_err(|e| reason(&e, &refusal))?;
+    let quic = time(Step::Secure, connecting).await.map_err(|e| reason(&e, &refusal))?;
 
     let (answer, control) = login(&quic, &setup.password, setup.down).await?;
     // 写了上行带宽才照着发，但不超过服务器肯收的。

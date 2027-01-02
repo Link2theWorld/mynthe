@@ -16,7 +16,7 @@ use tokio::time::Instant;
 
 use crate::engine::{Inner, STATIC_TTL};
 use crate::fixed::FixedStep;
-use crate::watch::{PacketReply, WatchView};
+use crate::watch::PacketReply;
 use crate::wire::{
     DEFAULT_UDP_MAX, MIN_DNS_LEN, Special, base_response, classify_special, encode_response,
     ip_record, is_private_ip, normalize_name, parse_ptr_ip, ptr_record, strip_svcb_hints,
@@ -61,8 +61,7 @@ impl Inner {
         let lower = normalize_name(&ascii);
         let reply = self.answer_one(&req, q, &lower).await;
         if let Some(start) = start {
-            let view = WatchView { tx: &self.asked, servers: &self.servers };
-            view.emit_packet(&lower, q.query_type(), &reply, start);
+            self.view().emit_packet(&lower, q.query_type(), &reply, start);
         }
         encode_response(&reply.resp, udp_limit)
     }

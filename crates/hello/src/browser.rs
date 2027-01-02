@@ -12,6 +12,7 @@ use boring::ssl::{
     SslOptions, SslSignatureAlgorithm, SslVerifyError, SslVerifyMode, SslVersion,
 };
 use foreign_types::ForeignTypeRef;
+use pool::steps::{Step, time};
 use tokio::io::{AsyncRead, AsyncWrite};
 pub use tokio_boring::SslStream;
 
@@ -150,7 +151,7 @@ impl Browser {
         }
         apply_raw(&mut ssl, &self.shares, alps)?;
         let connecting = tokio_boring::SslStreamBuilder::new(ssl, io).connect();
-        connecting.await.map_err(|e| failure(&e))
+        time(Step::Secure, connecting).await.map_err(|e| failure(&e))
     }
 }
 

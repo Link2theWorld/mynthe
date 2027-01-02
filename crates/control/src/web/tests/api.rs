@@ -195,18 +195,18 @@ async fn proxies_groups_shadowing_unicode_and_synthetic_global() {
     assert_eq!(proxies["顺延"]["type"], json!("Fallback"));
     assert_eq!(proxies["分摊"]["type"], json!("LoadBalance"));
     assert_eq!(proxies[fancy]["now"], json!("DIRECT"));
-    // 非手选组不能 PUT 选路。
-    assert_eq!(
-        auth_json(
-            addr,
-            "PUT",
-            &format!("/proxies/{}", pct_encode("同名")),
-            json!({ "name": "DIRECT" })
-        )
-        .await
-        .0,
-        400
-    );
+    // 自动挑的组能固定一条，也能取消；分摊的不行。
+    let put = |name: &str| {
+        let (path, body) = (format!("/proxies/{}", pct_encode(name)), json!({ "name": "DIRECT" }));
+        async move { auth_json(addr, "PUT", &path, body).await.0 }
+    };
+    let same = format!("/proxies/{}", pct_encode("同名"));
+    assert_eq!(proxies["同名"]["fixed"], json!(""));
+    assert_eq!((put("同名").await, put("分摊").await), (204, 400));
+    let held = auth_json(addr, "GET", &same, Value::Null).await.1;
+    assert_eq!((&held["fixed"], &held["now"]), (&json!("DIRECT"), &json!("DIRECT")));
+    assert_eq!(auth_json(addr, "DELETE", &same, Value::Null).await.0, 204);
+    assert_eq!(auth_json(addr, "GET", &same, Value::Null).await.1["fixed"], json!(""));
     // 没写 GLOBAL 时自动编出只读的，成员含所有组和线路，且不能 PUT 选路。
     let global_all = proxies["GLOBAL"]["all"].as_array().unwrap();
     assert!(global_all.contains(&json!("同名")));
@@ -214,7 +214,7 @@ async fn proxies_groups_shadowing_unicode_and_synthetic_global() {
     assert!(global_all.contains(&json!("独苗")));
     assert_eq!(auth_json(addr, "PUT", "/proxies/GLOBAL", json!({ "name": "独苗" })).await.0, 400);
 
-    // 中文、斜杠、空格、表情路径编码后正常查询、改选，DELETE 回 501。
+    // 中文、斜杠、空格、表情路径编码后正常查询、改选；手选的组没有“取消固定”。
     let enc = pct_encode(fancy);
     let (code, item) = auth_json(addr, "GET", &format!("/proxies/{enc}"), Value::Null).await;
     assert_eq!((code, &item["name"]), (200, &json!(fancy)));
@@ -224,7 +224,7 @@ async fn proxies_groups_shadowing_unicode_and_synthetic_global() {
     );
     let (_, item) = auth_json(addr, "GET", &format!("/group/{enc}"), Value::Null).await;
     assert_eq!(item["now"], json!("REJECT"));
-    assert_eq!(auth_request(addr, "DELETE", &format!("/proxies/{enc}"), "").await.status, 501);
+    assert_eq!(auth_request(addr, "DELETE", &format!("/proxies/{enc}"), "").await.status, 400);
 
     let (code, all_groups) = auth_json(addr, "GET", "/group", Value::Null).await;
     assert_eq!(code, 200);

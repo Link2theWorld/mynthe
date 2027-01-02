@@ -55,7 +55,7 @@ pub(crate) fn remove_group_member(
     }
 }
 
-/// 为所有手选组填入 `picked`。
+/// 为所有手选组填入 `picked`。自动挑的组只有用户自己固定过，而且那一条还在，才填。
 pub(crate) fn assign_group_picks(
     groups: &mut [Group<Aim>],
     raw_names: &[Box<str>],
@@ -66,12 +66,14 @@ pub(crate) fn assign_group_picks(
     own_picks: Option<&BTreeMap<Box<str>, Box<str>>>,
 ) {
     for (idx, group) in groups.iter_mut().enumerate() {
-        if group.how != How::Pick {
+        let fname = raw_names.get(idx).map_or(&*group.name, Box::as_ref);
+        let by_hand = group.how == How::Pick;
+        let pinned = own_picks.is_some_and(|picks| picks.contains_key(fname));
+        if !by_hand && !(pinned && group.how.takes_pick()) {
             continue;
         }
         group.picked = match own_picks {
             Some(picks) => {
-                let fname = raw_names.get(idx).map_or(&*group.name, Box::as_ref);
                 let fmembers = face_members.get(idx).map_or(&[][..], Vec::as_slice);
                 resolve_own_pick(
                     picks,
@@ -90,6 +92,9 @@ pub(crate) fn assign_group_picks(
                 .cloned()
                 .filter(|m| *m != Aim::Direct || !first_lost.contains(&group.name)),
         };
+        if !by_hand {
+            group.picked = group.picked.take().filter(|aim| group.members.contains(aim));
+        }
     }
 }
 

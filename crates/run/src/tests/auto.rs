@@ -98,3 +98,41 @@ async fn a_site_that_answers_only_once_still_counts() {
     assert!(engine.groups()[0].members[0].history.iter().all(|s| s.delay.is_some()));
     engine.stop().await;
 }
+
+/// 一开起来就自己测，不等有人来用；没开口子的只是放着，什么都不测。
+#[tokio::test]
+async fn groups_are_tested_as_soon_as_the_core_is_in_use() {
+    switch(140, Some(1));
+    switch(141, Some(60));
+    let tested = |engine: &Engine| {
+        engine.groups()[0].members.iter().filter(|m| !m.history.is_empty()).count()
+    };
+    let text = group("{fastest={}}", 140);
+    let (engine, _) = engine(&text).await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(tested(&engine), 2);
+    engine.stop().await;
+    let idle = plan(&text.replace("组", "闲").replace("http://probe", "http://other"));
+    let idle = model::Plan { listen: Vec::new(), ..idle };
+    let (engine, _) = super::rig::engine(&text).await;
+    engine.apply(idle).await.unwrap();
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(tested(&engine), 0);
+    engine.stop().await;
+}
+
+/// 测速迟迟没有结果：先拿一条顶着用，不让程序干等。
+#[tokio::test]
+async fn nobody_waits_long_for_the_first_test() {
+    switch(150, Some(900));
+    switch(151, Some(900));
+    let text = group("{fastest={}}", 150).replace("timeout_ms=1000", "timeout_ms=9000");
+    let (engine, _) = engine(&text).await;
+    let began = Instant::now();
+    let (_conn, answer) = ask(&engine, 1, "192.0.2.1:80".parse().unwrap()).await;
+    assert_eq!(answer[1], 0);
+    let took = began.elapsed();
+    assert!(took > Duration::from_millis(900) && took < Duration::from_millis(1500), "{took:?}");
+    assert_eq!(engine.groups()[0].now, Some(Aim::Line("150".into())));
+    engine.stop().await;
+}

@@ -1,8 +1,8 @@
 //! 一份生效的计划，和里面建好的东西。换计划就是换掉这整个对象。
 
 use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use hello::Hello;
 use line::{BuildError, Dial, Line, Parts};
@@ -11,6 +11,7 @@ use model::{
     wipe,
 };
 use names::{Asked, Checks, NamesError, Resolver};
+use pool::steps;
 use route::{Book, RouteError, Rules};
 use tokio::sync::broadcast;
 
@@ -65,6 +66,33 @@ pub(crate) struct Entry {
     pub via: Option<Aim>,
     pub udp_via: Option<LineId>,
     pub no_udp: bool,
+    pub at: At,
+}
+
+/// 这条线路上次真正连的是哪个地址。共用一条底层连接的，后来的也是去那里。
+#[derive(Clone, Default)]
+pub(crate) struct At(Arc<Mutex<Option<IpAddr>>>);
+
+impl At {
+    fn lock(&self) -> MutexGuard<'_, Option<IpAddr>> {
+        // 持锁的几行不会崩溃；万一别处崩溃过，里面的数据也仍然完整。
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn now(&self) -> Option<IpAddr> {
+        *self.lock()
+    }
+}
+
+impl Entry {
+    /// 做一件会去连服务器的事，记住连的是哪个地址。
+    pub async fn reach<T>(&self, work: impl Future<Output = T>) -> T {
+        let (done, at) = steps::whither(work).await;
+        if at.is_some() {
+            *self.at.lock() = at;
+        }
+        done
+    }
 }
 
 /// 建一份计划要用的、不随计划变的东西。
@@ -104,7 +132,8 @@ impl Setup {
         let mut lines = self::lines(lines, before, tools)?;
         if let Some(MeshSpec { name, .. }) = mesh {
             let (line, kind) = (tools.gateway.clone(), home::KIND.into());
-            let entry = Entry { line, kind, name, via: None, udp_via: None, no_udp: false };
+            let at = At::default();
+            let entry = Entry { line, kind, name, via: None, udp_via: None, no_udp: false, at };
             lines.insert(home::ID, entry);
         }
         let groups = Groups::new(groups, tools.health.clone());
@@ -156,21 +185,22 @@ fn lines(
     let mut out: HashMap<LineId, Entry> = HashMap::with_capacity(specs.len());
     for (at, spec) in specs.into_iter().enumerate() {
         let LineSpec { id, name, kind, server, via, udp_via, no_udp, mut settings } = spec;
-        let line = if let Some(line) = before.and_then(|b| b.line(id)) {
+        let (line, at) = if let Some(old) = before.and_then(|b| b.lines.get(&id)) {
             wipe(&mut settings);
-            line.clone()
+            (old.line.clone(), old.at.clone())
         } else {
             let chain = via.clone().map(|via| Chain::new(id, via, tools.road.clone()));
             let dial = chain.clone().map_or(tools.dial.clone(), |c| Arc::new(c) as Arc<dyn Dial>);
             let (to, hello) = (server.clone(), tools.hello.clone());
             let parts = Parts { kind: kind.clone(), server, settings, dial, hello };
             let line = (tools.build)(parts).map_err(|e| SetupError::Line(at + 1, e))?;
-            match chain {
+            let line = match chain {
                 Some(chain) => Arc::new(TwoHop::new(line, chain, to)),
                 None => line,
-            }
+            };
+            (line, At::default())
         };
-        out.insert(id, Entry { line, kind, name, via, udp_via, no_udp });
+        out.insert(id, Entry { line, kind, name, via, udp_via, no_udp, at });
     }
     Ok(out)
 }

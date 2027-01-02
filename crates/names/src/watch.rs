@@ -3,8 +3,10 @@
 //! 管：`Who`、`Asked`、查询结果元信息、回答记录文字化，以及没人订阅时的零开销分发。
 //! 不管：缓存淘汰、单飞去重与上游网络收发（在 `engine.rs`、`answer.rs` 和 `server.rs`）。
 
+use std::collections::VecDeque;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use hickory_proto::op::{Message, ResponseCode};
@@ -44,6 +46,8 @@ impl From<Whose> for Who {
 /// 一次域名查询的结果，给界面看。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asked {
+    /// 第几次查询，从 1 数。连接详情里说的是哪一次，就是这个数。
+    pub id: u64,
     pub name: Box<str>,
     /// 查询类型的编号（如 A=1、AAAA=28、PTR=12、HTTPS=65）。
     pub kind: u16,
@@ -57,6 +61,39 @@ pub struct Asked {
     pub error: Option<&'static str>,
     pub took: Duration,
     pub at: SystemTime,
+}
+
+/// 程序最近查过的域名，各是第几次查询。有人在看才记。
+#[derive(Default)]
+pub(crate) struct Recent(Mutex<VecDeque<(Box<str>, u64)>>);
+
+/// 记住最近这么多次。
+const REMEMBERED: usize = 256;
+
+impl Recent {
+    fn lock(&self) -> MutexGuard<'_, VecDeque<(Box<str>, u64)>> {
+        // 持锁的几行不会崩溃；万一别处崩溃过，里面的数据也仍然完整。
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn add(&self, name: &str, id: u64) {
+        let mut all = self.lock();
+        if all.len() == REMEMBERED {
+            all.pop_front();
+        }
+        all.push_back((name.into(), id));
+    }
+
+    pub(crate) fn find(&self, name: &str) -> Option<u64> {
+        let name = crate::wire::normalize_name(name);
+        self.lock().iter().rev().find(|(n, _)| **n == *name).map(|(_, id)| *id)
+    }
+}
+
+/// 换了计划、换了解析器也接着数。
+pub(crate) fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// 随内部解析结果一起回传的轻量来源信息，不分配堆内存。
@@ -84,6 +121,7 @@ impl PacketReply {
 pub(crate) struct WatchView<'a> {
     pub(crate) tx: &'a broadcast::Sender<Arc<Asked>>,
     pub(crate) servers: &'a [Arc<Upstream>],
+    pub(crate) recent: &'a Recent,
 }
 
 pub(crate) fn rcode(code: ResponseCode) -> Option<u8> {
@@ -119,7 +157,7 @@ impl WatchView<'_> {
         ipv6: bool,
         by: Who,
         out: &(crate::engine::AddrResult, bool, Meta),
-        start: Instant,
+        (id, start): (u64, Instant),
     ) {
         if self.tx.receiver_count() == 0 {
             return;
@@ -151,6 +189,7 @@ impl WatchView<'_> {
             }
         };
         let _ = self.tx.send(Arc::new(Asked {
+            id,
             name: name.into(),
             kind,
             by,
@@ -176,7 +215,10 @@ impl WatchView<'_> {
             return;
         }
         let answers: Box<[Box<str>]> = reply.resp.answers.iter().map(format_record).collect();
+        let id = next_id();
+        self.recent.add(lower, id);
         let _ = self.tx.send(Arc::new(Asked {
+            id,
             name: lower.into(),
             kind: u16::from(qtype),
             by: Who::Program,

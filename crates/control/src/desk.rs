@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use hello::Hello;
-use model::{Aim, Draft, FORMAT, How, PlanError, WebSpec};
+use model::{Aim, Draft, FORMAT, PlanError, WebSpec};
 use run::{Engine, Phone, StartError};
 use tokio::sync::{Mutex as Turn, broadcast};
 
@@ -37,7 +37,8 @@ pub enum News {
     /// 新计划换上了。
     Applied,
     /// 有人选了线路。
-    Picked { group: Box<str>, member: Aim },
+    /// 空的是自动挑的组不固定了。
+    Picked { group: Box<str>, member: Option<Aim> },
 }
 
 /// 计划里给 `/configs` 展示的几项摘要。
@@ -210,7 +211,7 @@ impl Desk {
     /// 网页接口地址变了时先开新口子再切计划，开不了就整份失败、旧的原样。
     pub async fn apply(self: &Arc<Self>, mut draft: Draft) -> Result<(), DeskError> {
         let _turn = self.turn.lock().await;
-        for group in draft.group.iter_mut().filter(|g| g.how == How::Pick && g.picked.is_none()) {
+        for group in draft.group.iter_mut().filter(|g| g.how.takes_pick() && g.picked.is_none()) {
             group.picked = self.picks().get(&group.name).cloned();
         }
         // 大计划要查很久，放到一边去，不耽误正在传的数据。
@@ -283,9 +284,24 @@ impl Desk {
 
     pub async fn pick(&self, group: &str, member: &Aim) -> Result<(), run::PickError> {
         self.engine.pick(group, member).await?;
+        self.remember(group, Some(member.clone()));
+        Ok(())
+    }
+
+    /// 自动挑的组不固定了。
+    pub async fn unpin(&self, group: &str) -> Result<(), run::PickError> {
+        self.engine.unpin(group).await?;
+        self.remember(group, None);
+        Ok(())
+    }
+
+    fn remember(&self, group: &str, member: Option<Aim>) {
         let all = {
             let mut picks = self.picks();
-            picks.insert(group.into(), member.clone());
+            match &member {
+                Some(member) => picks.insert(group.into(), member.clone()),
+                None => picks.remove(group),
+            };
             serde_json::to_vec(&*picks)
         };
         if let (Some(path), Ok(data)) = (&self.memory, all)
@@ -293,8 +309,7 @@ impl Desk {
         {
             tracing::warn!("选的线路记不下来，下次启动要重新选：{e}");
         }
-        let _ = self.news.send(News::Picked { group: group.into(), member: member.clone() });
-        Ok(())
+        let _ = self.news.send(News::Picked { group: group.into(), member });
     }
 
     pub async fn stop(&self) {

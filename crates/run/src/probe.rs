@@ -93,6 +93,13 @@ impl Hub {
         }
     }
 
+    /// 刚开始用，或者换了计划：自动挑的组里没测过的都先测一遍，不等有人来用。
+    pub(crate) fn test_fresh(self: &Arc<Self>, setup: &Arc<Setup>) {
+        if !self.exit.is_down() {
+            setup.groups.automatic().for_each(|id| self.test(setup, id, Which::Unknown));
+        }
+    }
+
     /// 这一组里有没有正在测的。
     pub(crate) fn testing(&self, setup: &Setup, id: GroupId) -> bool {
         let busy = |(way, asker)| {

@@ -22,7 +22,7 @@ use crate::cache::{Cache, DEFAULT_CAP, Hit, PolicyKey, STALE_TTL, Value};
 use crate::fake::{FakeSet, Kept};
 use crate::fixed::{FixedStep, FixedTable};
 use crate::server::{Upstream, parse_servers, resolve_ids, validate_bootstrap};
-use crate::watch::{Asked, Meta, WAITING, WatchView, Who, rcode};
+use crate::watch::{Asked, Meta, Recent, WAITING, WatchView, Who, next_id, rcode};
 use crate::wire::{
     LookupRes, MIN_TTL, RaceOut, Special, clamp_pos_ttl, classify_qtype_reply, classify_special,
     combine_neg, fqdn, merge_ips, min_secs, normalize_name,
@@ -46,6 +46,7 @@ pub(crate) struct Inner {
     pub(crate) fixed: FixedTable,
     pub(crate) servers: Vec<Arc<Upstream>>,
     pub(crate) asked: broadcast::Sender<Arc<Asked>>,
+    pub(crate) recent: Recent,
     ask: Vec<usize>,
     for_lines: Vec<usize>,
     for_direct: Vec<usize>,
@@ -111,6 +112,7 @@ impl Inner {
             fixed: FixedTable::build(&spec.fixed),
             servers,
             asked,
+            recent: Recent::default(),
             ask,
             for_lines,
             for_direct,
@@ -129,6 +131,10 @@ impl Inner {
 
     pub(crate) fn watching(&self) -> bool {
         self.asked.receiver_count() > 0
+    }
+
+    pub(crate) fn view(&self) -> WatchView<'_> {
+        WatchView { tx: &self.asked, servers: &self.servers, recent: &self.recent }
     }
 
     pub(crate) fn is_fake(&self, ip: IpAddr) -> bool {
@@ -183,12 +189,14 @@ impl Inner {
         whose: Whose,
         report: Option<Who>,
     ) -> (AddrResult, bool, Meta) {
-        let start = (report.is_some() && self.watching()).then(Instant::now);
+        let (id, start) = (next_id(), Instant::now());
         let lower = normalize_name(raw_name);
         let out = self.find_normalized(&lower, whose).await;
-        if let (Some(by), Some(start)) = (report, start) {
-            let view = WatchView { tx: &self.asked, servers: &self.servers };
-            view.emit_find(&lower, self.ipv6, by, &out, start);
+        if let Some(by) = report {
+            pool::steps::named(start, Some(id));
+            if self.watching() {
+                self.view().emit_find(&lower, self.ipv6, by, &out, (id, start));
+            }
         }
         out
     }

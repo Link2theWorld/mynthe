@@ -38,6 +38,9 @@ pub(crate) struct ProxyItem {
     pub all: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub now: Option<String>,
+    /// 自动挑的组固定在哪一条，没固定就是空的。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -180,6 +183,7 @@ pub(crate) fn proxies(engine: &Engine) -> BTreeMap<String, ProxyItem> {
             history: history_points(&direct_hist),
             all: None,
             now: None,
+            fixed: None,
         },
     );
     map.insert(
@@ -192,6 +196,7 @@ pub(crate) fn proxies(engine: &Engine) -> BTreeMap<String, ProxyItem> {
             history: Vec::new(),
             all: None,
             now: None,
+            fixed: None,
         },
     );
     for line in &lines {
@@ -227,6 +232,7 @@ fn line_item(line: &LineView) -> ProxyItem {
         history: history_points(&line.history),
         all: None,
         now: None,
+        fixed: None,
     }
 }
 
@@ -240,6 +246,8 @@ fn group_item(engine: &Engine, group: &GroupView) -> ProxyItem {
         history: history_points(&hist),
         all: Some(group.members.iter().map(|m| aim_name(&m.name).to_owned()).collect()),
         now: Some(group.now.as_ref().map_or_else(String::new, |a| aim_name(a).to_owned())),
+        fixed: (group.how != How::Pick)
+            .then(|| group.pinned.as_ref().map_or_else(String::new, |a| aim_name(a).to_owned())),
     }
 }
 
@@ -268,6 +276,7 @@ fn synthetic_global(engine: &Engine, groups: &[GroupView], lines: &[LineView]) -
         history: Vec::new(),
         all: Some(all),
         now: Some(now),
+        fixed: None,
     }
 }
 

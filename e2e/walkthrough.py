@@ -187,6 +187,9 @@ async def connections(f, w, feed):
         check("哪个程序", one["process"] == "curl" and one["processPath"].endswith("/curl"), one)
         t = one["timing"]
         check("时间", abs(t["accepted"] / 1000 - time.time()) < 30 and 0 <= t["routed"] <= t["dialStart"] <= t["dialEnd"], t)
+        check("连上用了多久", t["dialStart"] <= t["connectStart"] <= t["connected"] <= t["dialEnd"], t)
+        check("没加密就不说握手，没查域名就不编编号", not {"tlsStart", "tlsEnd", "dnsStart"} & set(t) and "dnsId" not in one, one)
+        check("实际连的服务器", one["remoteDestination"] == "127.0.0.1", one)
         check("怎么结束的", end["reason"] in ("local", "remote", "finished") and count["upload"] > 50 and count["download"] > 100, (end, count))
     for what, name, kind in [("http://reject.example/", "规则拒绝", "rejected"), ("http://empty.example/", "空组拒绝", "rejected")]:
         check(f"{name}：不通", await curl(w.at, what) in ("502", "403", "503", "000"))
@@ -241,6 +244,45 @@ async def names(f):
     site.close()
 
 
+async def details(f, w):
+    """连接详情对得上域名查询；“信息”级别的日志每条连接说一句，调低了就不说。"""
+    at, here = port(), w.site.http
+    conf = lambda level: f"mixed-port: {at}\nmode: rule\nlog-level: {level}\ndns: {{enable: true, listen: '', nameserver: ['udp://127.0.0.1:{w.dead}'], default-nameserver: ['127.0.0.1']}}\nhosts: {{'here.example': 127.0.0.1}}\nrules:\n  - DST-PORT,{here},DIRECT\n  - MATCH,REJECT\n"
+    await f.apply(conf("info"))
+    _, feed = await f.watch("connection.watch")
+    _, asked = await f.watch("dns.watch")
+    _, logs = await f.watch("log.watch", {"level": "info", "ignoreLogLevel": False})
+    check("直连通了", await curl(at, f"http://here.example:{here}/small") == "200")
+    await curl(at, "http://no.example/")
+    got = await drain(feed)
+    one = connection(got, lambda c: c["destinationPort"] == here)[0]
+    looked = [a["id"] for a in await drain(asked) if a["domain"] == "here.example"]
+    check("对得上是哪次域名查询", one and one.get("dnsId") in looked, (one, looked))
+    t = one["timing"]
+    check("查域名用了多久", t["dnsStart"] <= t["dnsEnd"] <= t["connectStart"] <= t["connected"], t)
+    told = [x["text"] for x in await drain(logs) if x["level"] == "info"]
+    check("每条连接说一句", f"TCP here.example:{here}，规则 DstPort {here}，走 DIRECT" in told, told)
+    check("没连上的写明原因", any(x.startswith("TCP no.example:80，规则 Match，走 REJECT，没连上：") for x in told), told)
+    await f.ask("config.patch", {"logLevel": "warning"})
+    await drain(logs)
+    await curl(at, f"http://here.example:{here}/small")
+    check("调低了就不说", await drain(logs) == [])
+
+
+async def holding(f):
+    """自动挑的组：一开起来就有结果；能固定一条，也能取消。"""
+    async def auto():
+        return next(g for g in (await f.ask("proxy.groups"))["groups"] if g["name"] == "自动")
+    one = await auto()
+    check("自动的组不用等人来用就挑好了", (one["now"], one["fixed"]) == ("好线", ""), one)
+    got = await f.ask("proxy.select", {"group": "自动", "proxy": "好线"})
+    check("固定一条", got["changed"] is True and (await auto())["fixed"] == "好线", got)
+    check("记住固定的那条", (await f.ask("config.general"))["selections"].get("自动") == "好线")
+    got = await f.ask("proxy.select", {"group": "自动", "proxy": ""})
+    check("不固定了", got["changed"] is True and (await auto())["fixed"] == "", got)
+    check("再取消一次也没事", (await f.ask("proxy.select", {"group": "自动", "proxy": ""}))["changed"] is False)
+
+
 async def picking(f, w, events, lines, ways):
     epoch = (await drain(ways, 0.5))[-1:] or [{"epoch": 0, "version": 0}]
     await drain(events)
@@ -254,6 +296,8 @@ async def picking(f, w, events, lines, ways):
     told = await drain(ways)
     check("出口变了要说", told and told[-1]["version"] > epoch[-1]["version"] and told[-1]["running"] is True, (epoch, told))
     check("换了就不通了", await curl(w.at, w.small) != "200")
+    if not OLD:
+        await holding(f)
     check("再选同一条", (await f.ask("proxy.select", {"group": "选择", "proxy": "坏线"}))["changed"] is False)
     e = await refused(f.ask("proxy.select", {"group": "选择", "proxy": "没有"}), "not_found", "选没有的线路")
     check("写明是线路", e.get("data", {}).get("entity") == "proxy", e)
@@ -311,20 +355,31 @@ async def faults(f, w, states):
     busy.bind(("127.0.0.1", 0))
     busy.listen()
     taken = busy.getsockname()[1]
-    await f.apply(w.config(at=taken), {"选择": "好线"})
-    got = await drain(states, until=lambda d: d and d[-1].get("faults"))
-    fault = (got[-1].get("faults") or [{}])[0] if got else {}
-    check("端口被占要说", (fault.get("service"), fault.get("reason"), fault.get("address")) == ("mixed", "address_in_use", f"127.0.0.1:{taken}") and got[-1]["state"] == "running", got)
-    busy.close()
+    async def blame(conf):
+        """换上开不全的配置，回它说的毛病。正在用的时候整份不换，旧的接着用。"""
+        if OLD:
+            await f.apply(conf, {"选择": "好线"})
+            got = await drain(states, until=lambda d: d and d[-1].get("faults"))
+            return (got[-1].get("faults") or [{}])[0] if got else {}
+        e = await refused(f.apply(conf, {"选择": "好线"}), "rejected", "开不全就不换")
+        check("旧的接着用", await curl(w.at, w.small) == "200" and not await drain(states))
+        return e["data"]["issues"][0].get("fault") or {}
+    fault = await blame(w.config(at=taken))
+    check("端口被占要说", (fault.get("service"), fault.get("reason"), fault.get("address")) == ("mixed", "address_in_use", f"127.0.0.1:{taken}"), fault)
     # 管理员真能把网卡开起来，那样就接管了这台机器的联网，不许试。
     if os.geteuid():
-        await f.apply(w.config("tun: {enable: true, stack: gvisor, auto-route: true, device: utun77}\n"), {"选择": "好线"})
-        got = await drain(states, until=lambda d: d and any(x["service"] == "tun" for x in d[-1].get("faults", [])))
-        fault = (got[-1].get("faults") or [{}])[0] if got else {}
-        check("网卡开不了要说", (fault.get("service"), fault.get("reason")) == ("tun", "permission_denied"), got)
-        await f.apply(w.config(), {"选择": "好线"})
-        got = await drain(states, until=lambda d: d and not d[-1].get("faults"))
-        check("好了就没有毛病了", got and got[-1] == {"state": "running"}, got)
+        fault = await blame(w.config("tun: {enable: true, stack: gvisor, auto-route: true, device: utun77}\n"))
+        check("网卡开不了要说", (fault.get("service"), fault.get("reason")) == ("tun", "permission_denied"), fault)
+    # 一开始就开不全的：能开的照开，毛病写在状态里。
+    await f.ask("engine.stop")
+    await f.apply(w.config(at=taken), {"选择": "好线"})
+    await f.ask("engine.start")
+    got = await drain(states, until=lambda d: d and d[-1].get("faults"))
+    check("启动时端口被占，写在状态里", got and got[-1]["state"] == "running" and got[-1]["faults"][0]["reason"] == "address_in_use", got)
+    busy.close()
+    await f.apply(w.config(), {"选择": "好线"})
+    got = await drain(states, until=lambda d: d and not d[-1].get("faults"))
+    check("好了就没有毛病了", got and got[-1] == {"state": "running"}, got)
     check("又能用了", await curl(w.at, w.small) == "200")
     (f.work / "config.yaml").write_text("proxies: [")
     bad = {"source": {"whole": {"path": str(f.work / "config.yaml"), "selection": {}}}}
@@ -332,9 +387,9 @@ async def faults(f, w, states):
     if not OLD:
         check("坏配置不影响原来的", await curl(w.at, w.small) == "200" and (await f.ask("config.general"))["mixedPort"] == w.at)
         (f.work / "config.yaml").write_text(w.config(rules="  - 没有这种规则,x,DIRECT\n"))
-        issues = (await f.ask("config.validate", {"profile": {"path": str(f.work / "config.yaml")}}))["issues"]
-        check("认不出的规则要算问题", len(issues) == 1 and issues[0]["message"], issues)
-        await refused(f.ask("config.apply", bad), "rejected", "有认不出的规则就不收")
+        said = await f.ask("config.validate", {"profile": {"path": str(f.work / "config.yaml")}})
+        odd = [x for x in said["warnings"] if x["subject"]["kind"] == "rule"]
+        check("认不出的规则要说出来，别的照用", said["issues"] == [] and len(odd) == 1, said)
     await f.apply(w.config(), {"选择": "好线"})
     await drain(states)
 
@@ -351,6 +406,17 @@ async def books(f, w):
     check("账记得对", e and (e["host"], e["direct"]) == ("127.0.0.1", False) and e["up"] > 50 and e["down"] > 100 and e["slot"] % 900_000 == 0, one)
     await f.ask("usage.ack", {"id": one["id"]})
     check("确认了就没有了", await f.ask("usage.take") == {"id": 0, "entries": []})
+    r, out = await asyncio.open_connection("127.0.0.1", w.at)
+    out.write(f"CONNECT 127.0.0.1:{w.site.http} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    await r.readuntil(b"\r\n\r\n")
+    for n, part in enumerate((b"GET /small HTTP/1.1\r\n", b"Host: 127.0.0.1\r\n")):
+        out.write(part)
+        await asyncio.sleep(0.4)
+        one = await f.ask("usage.take")
+        e = next((e for e in one["entries"] if e["node"] == "好线"), {})
+        check(f"还开着的连接也记账，第 {n + 1} 次", e and (e["up"], e["down"]) == (len(part), 0), one)
+        await f.ask("usage.ack", {"id": one["id"]})
+    out.close()
     total, feed = await f.watch("traffic.watch", {"onlyProxy": True, "intervalMs": 200})
     await curl(w.at, w.big)
     got = await drain(feed, until=lambda d: d and d[-1]["totalDown"] - total["totalDown"] > 40 << 20 and max(x["down"] for x in d))
@@ -475,6 +541,8 @@ async def main():
         await connections(f, w, feed)
         await crowd(f, w)
         await names(f)
+        if not OLD:
+            await details(f, w)
         await f.apply(w.config(), {"选择": "好线"})
         await picking(f, w, events, lines, ways)
         await testing(f, w, events)

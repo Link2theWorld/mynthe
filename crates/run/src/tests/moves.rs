@@ -12,7 +12,7 @@ use line::{BoxFuture, BuildError, Datagrams, Line, LineError, Parts, Stream};
 use model::{Aim, Dest, Plan};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::sync::Mutex;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::events::{mem_connect, mem_udp_session};
 use super::rig::*;
@@ -419,24 +419,25 @@ async fn ways_tracks_apply_pick_auto_switch_and_network_changes() {
                [[line]]\nname=\"乙\"\nkind=\"switch\"\nserver=\"a.example\"\nport=301\n";
     let (engine, _) = engine(cfg).await;
     let mut ways = engine.ways();
-    assert_eq!(*ways.borrow_and_update(), Ways { epoch: 1, version: 1 });
+    // 一开起来就测自动组。等两条都测完，后面的数才稳。
+    let tested = |g: &crate::GroupView| g.members.iter().all(|m| !m.history.is_empty());
+    while !engine.groups().iter().filter(|g| &*g.name == "自动").all(tested) {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let start = *ways.borrow_and_update();
+    assert_eq!(start.epoch, 1);
 
     // 1. 手选改成员：只加 version。
+    let after = |n| Ways { epoch: 1, version: start.version + n };
     engine.pick("选", &Aim::Line("二".into())).await.unwrap();
-    assert_eq!(*ways.borrow_and_update(), Ways { epoch: 1, version: 2 });
+    assert_eq!(*ways.borrow_and_update(), after(1));
     // 选同一条：不变。
     engine.pick("选", &Aim::Line("二".into())).await.unwrap();
-    assert_eq!(*ways.borrow_and_update(), Ways { epoch: 1, version: 2 });
+    assert_eq!(*ways.borrow_and_update(), after(1));
 
-    // 2. 自动组测出结果并换人：只加 version，不加 epoch。
+    // 2. 自动组换人：只加 version，不加 epoch。
     engine.pick("选", &Aim::Group("自动".into())).await.unwrap();
-    assert_eq!(*ways.borrow_and_update(), Ways { epoch: 1, version: 3 });
-    engine.test_group("自动").unwrap();
-    timeout(Duration::from_secs(3), ways.changed()).await.unwrap().unwrap();
-    let v_after_first = *ways.borrow_and_update();
-    assert_eq!(v_after_first.epoch, 1);
-    assert!(v_after_first.version >= 4);
-
+    assert_eq!(*ways.borrow_and_update(), after(2));
     // 把 300 拉断、301 变快，重测让自动组从甲换到乙。
     switch(300, None);
     switch(301, Some(1));
@@ -444,7 +445,7 @@ async fn ways_tracks_apply_pick_auto_switch_and_network_changes() {
     timeout(Duration::from_secs(3), ways.changed()).await.unwrap().unwrap();
     let v_switched = *ways.borrow_and_update();
     assert_eq!(v_switched.epoch, 1);
-    assert!(v_switched.version > v_after_first.version);
+    assert!(v_switched.version > after(2).version);
 
     // 3. 换计划：epoch 和 version 一起加一。
     engine.apply(plan(cfg)).await.unwrap();

@@ -145,6 +145,9 @@ impl Engine {
         let before = self.hub.now.get();
         let (listens, tun) = (plan.listen.clone(), plan.tun.clone());
         let (take, serve, mesh) = (plan.take.clone(), plan.serve.clone(), plan.mesh.clone());
+        // 一个口子都没开的，是关着，只把计划放在这里：什么都不测。
+        let doors = [listens.is_empty(), take.is_empty(), serve.is_empty()];
+        let in_use = doors.contains(&false) || tun.is_some() || mesh.is_some();
         let next = Arc::new(self.build(plan, before.clone()).await?);
         let fresh = self.open_gates(&listens).await?;
         let take = self.takers.prepare(&take).await?;
@@ -172,6 +175,9 @@ impl Engine {
         self.hub.tools.health.keep(lines);
         self.hub.sweep(&next).await;
         self.hub.planned.notify_one();
+        if in_use {
+            self.hub.test_fresh(&next);
+        }
         if let Some(before) = before {
             self.hub.bump_epoch();
             before.retire(Some(&next));

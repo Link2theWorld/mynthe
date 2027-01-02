@@ -16,6 +16,7 @@ use line::{BoxFuture, Datagrams, LineError};
 use model::{Dest, Send as Sending, To, Way, Why};
 use names::Whose;
 use pool::Buf;
+use pool::steps;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{OnceCell, mpsc};
@@ -305,6 +306,10 @@ impl Opening {
     }
 
     async fn join(&mut self, setup: &Arc<Setup>) -> Result<(Seat, Joined), FailedJoin> {
+        steps::watch(self.watch.steps(), self.find_way(setup)).await
+    }
+
+    async fn find_way(&mut self, setup: &Arc<Setup>) -> Result<(Seat, Joined), FailedJoin> {
         let said = match self.hub.consult(setup, &mut self.seen).await {
             Ok(said) => said,
             Err(why) => {
@@ -326,18 +331,19 @@ impl Opening {
             Way::Direct => self.join_direct(setup, said).await.map_err(wrap),
             way @ Way::Line(id) => {
                 self.watch.mark_dial_start();
-                let line =
-                    setup.line(id).ok_or_else(|| wrap(Trouble::Refused(Why::PickGone)))?.clone();
+                let entry = setup.lines.get(&id);
+                let entry = entry.ok_or_else(|| wrap(Trouble::Refused(Why::PickGone)))?;
                 let to = self
                     .hub
                     .as_taken(setup, way, &mut self.seen, Whose::Target)
                     .await
                     .map_err(wrap)?;
-                let open = async { Ok(within(line.datagrams()).await?) };
+                let open = async { Ok(entry.reach(within(entry.line.datagrams())).await?) };
                 let channel =
                     self.channels.get((way, false), &self.back, open).await.map_err(wrap)?;
                 self.watch.mark_dial_end();
-                let seat = self.hub.seat(&self.seen, said, way, self.watch.finish(), None);
+                let timing = self.watch.finish();
+                let seat = self.hub.seat(&self.seen, said, way, timing, entry.at.now());
                 let flow = seat.flow().clone();
                 Ok((seat, Joined { flow, channel, to, asked: self.dest.clone() }))
             }

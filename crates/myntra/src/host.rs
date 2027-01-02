@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use control::{Desk, DeskError, News};
-use model::Draft;
+use model::{Draft, How};
 use run::StartError;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -74,6 +74,17 @@ pub struct Loaded {
     /// 还缺哪些地区数据。
     pub wanted: Vec<Wanted>,
     log: Option<Box<str>>,
+}
+
+impl Loaded {
+    /// 记下这一组选了谁，空的是不记了。回原来记的。
+    fn note_pick(&self, group: &str, member: Option<&str>) -> Option<Box<str>> {
+        let mut picks = free(&self.picks);
+        match member {
+            Some(member) => picks.insert(group.into(), member.into()),
+            None => picks.remove(group),
+        }
+    }
 }
 
 pub struct Host {
@@ -394,28 +405,36 @@ impl Host {
         Err(Bad::rejected("开不了的口子太多"))
     }
 
-    /// 选一条。回“换没换”和编号。
+    /// 选一条，或者把自动挑的组固定在一条上；`member` 是空的就是不固定了。回“换没换”和编号。
     pub async fn pick(&self, group: &str, member: &str) -> Result<(bool, u64), Bad> {
         let _turn = self.turn.lock().await;
         let now = self.now().ok_or_else(|| Bad::missing("group", group))?;
         let to = now.faces.aim(group).ok_or_else(|| Bad::missing("group", group))?;
         let model::Aim::Group(inner) = to else { return Err(Bad::missing("group", group)) };
-        let aim = now.faces.aim(member).ok_or_else(|| Bad::missing("proxy", member))?;
+        let aim = match member {
+            "" => None,
+            member => Some(now.faces.aim(member).ok_or_else(|| Bad::missing("proxy", member))?),
+        };
         let before = self.desk.engine().groups().into_iter().find(|g| g.name == *inner);
-        if before.is_some_and(|g| g.now.as_ref() == Some(aim)) {
+        let before = before.and_then(|g| if g.how == How::Pick { g.now } else { g.pinned });
+        if before.as_ref() == aim && aim.is_some() {
             return Ok((false, self.seq()));
         }
         // 先记下：`follow` 听到时就知道是这里选的，不会再说一遍。
-        let old = free(&now.picks).insert(group.into(), member.into());
-        if let Err(e) = self.desk.pick(inner, aim).await {
-            match old {
-                Some(old) => free(&now.picks).insert(group.into(), old),
-                None => free(&now.picks).remove(group),
-            };
+        let old = now.note_pick(group, Some(member).filter(|m| !m.is_empty()));
+        let done = match aim {
+            Some(aim) => self.desk.pick(inner, aim).await,
+            None => self.desk.unpin(inner).await,
+        };
+        if let Err(e) = done {
+            now.note_pick(group, old.as_deref());
             return Err(match e {
-                run::PickError::NoGroup => Bad::rejected("这个组是自动挑的，不能手动选"),
+                run::PickError::NoGroup => Bad::rejected("这个组不能这样选"),
                 run::PickError::NoMember => Bad::missing("proxy", member),
             });
+        }
+        if before.as_ref() == aim {
+            return Ok((false, self.seq())); // 本来就没固定
         }
         let change = json!({ "type": "selected", "group": group, "proxy": member });
         Ok((true, self.changed(change)))
@@ -432,9 +451,9 @@ impl Host {
             };
             let Some(now) = self.now() else { continue };
             let Some(group) = now.faces.group(&group).map(|g| g.name.clone()) else { continue };
-            let member: Box<str> = now.faces.name(&member).into();
-            let old = free(&now.picks).insert(group.clone(), member.clone());
-            if old.as_ref() != Some(&member) {
+            let member = member.as_ref().map(|aim| now.faces.name(aim));
+            if now.note_pick(&group, member).as_deref() != member {
+                let member = member.unwrap_or_default();
                 self.changed(json!({ "type": "selected", "group": group, "proxy": member }));
             }
         }

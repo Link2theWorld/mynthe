@@ -28,8 +28,10 @@ use crate::update::{FetchError, Question, Told};
 pub struct GroupView {
     pub name: Box<str>,
     pub how: How,
-    /// 现在会用哪个成员。没选、都不通、还没测过时是空的。
+    /// 现在会用哪个成员。没选、都不通时是空的。自动挑的组还没测出来时，是先顶着的那一条。
     pub now: Option<Aim>,
+    /// 自动挑的组由人固定在哪一条。
+    pub pinned: Option<Aim>,
     pub members: Vec<MemberView>,
 }
 
@@ -83,7 +85,7 @@ pub enum UpdateError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PickError {
-    #[error("没有这个线路组，或者它不是手选的")]
+    #[error("没有这个线路组，或者它不能指定用哪一条")]
     NoGroup,
     #[error("这个组里没有这一条")]
     NoMember,
@@ -138,6 +140,10 @@ impl Engine {
                 _ if spec.how == How::Pick => None,
                 _ => setup.groups.current(id),
             };
+            let pinned = match picked {
+                Picked::One(to) if spec.how != How::Pick => Some(setup.aim(to)),
+                _ => None,
+            };
             let history = |to: To| {
                 let url = setup.groups.probe(id).map(|(_, url)| url);
                 let way = setup.groups.peek(to);
@@ -151,6 +157,7 @@ impl Engine {
                 name: spec.name.clone(),
                 how: spec.how,
                 now: now.map(|to| setup.aim(to)),
+                pinned,
                 members: spec.members.iter().map(member).collect(),
             }
         });
@@ -208,12 +215,26 @@ impl Engine {
         Ok(())
     }
 
-    /// 选一条。走着这一组别的线路的连接会断开，程序重连就走新的。
+    /// 选一条，或者把自动挑的组固定在一条上。走着这一组别的线路的连接会断开，程序重连就走新的。
     pub async fn pick(&self, group: &str, member: &Aim) -> Result<(), PickError> {
+        self.put(group, Some(member)).await
+    }
+
+    /// 自动挑的组不固定了，照旧自动挑。
+    pub async fn unpin(&self, group: &str) -> Result<(), PickError> {
+        self.put(group, None).await
+    }
+
+    async fn put(&self, group: &str, member: Option<&Aim>) -> Result<(), PickError> {
         let setup = self.setup().ok_or(PickError::NoGroup)?;
         let id = setup.groups.find(group).ok_or(PickError::NoGroup)?;
-        let to = setup.find(member).ok_or(PickError::NoMember)?;
-        let changed = setup.groups.pick(id, to)?;
+        let changed = match member {
+            Some(member) => {
+                let to = setup.find(member).ok_or(PickError::NoMember)?;
+                setup.groups.pick(id, to)?
+            }
+            None => setup.groups.unpin(id)?,
+        };
         if changed {
             let _ = setup.groups.sync_auto();
             self.hub.bump_version();
@@ -276,6 +297,11 @@ impl Engine {
     /// 连接来了、走了、没连上都说一声。收得太慢会漏，漏了会报 `Lagged`。
     pub fn watch_flows(&self) -> broadcast::Receiver<Change> {
         self.show_programs();
+        self.hub.flows.changes.subscribe()
+    }
+
+    /// 和 `watch_flows` 一样，只是不为它去查是哪个程序：有别处在查就带上，没有就没有。
+    pub fn hear_flows(&self) -> broadcast::Receiver<Change> {
         self.hub.flows.changes.subscribe()
     }
 

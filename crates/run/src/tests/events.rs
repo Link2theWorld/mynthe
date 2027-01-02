@@ -276,13 +276,7 @@ fn idle_flow_memory_overhead_within_limits() {
     let before = std::mem::size_of::<OriginalFlow>();
     let after = std::mem::size_of::<Flow>();
     let added = after.saturating_sub(before);
-    assert!(
-        added <= 64,
-        "空闲 Flow 多占了 {added} 字节（before={before}, after={after}），超过 64 字节上限"
-    );
-    // Timing 在 Flow 内紧缩占 8 + 6*3 = 26 字节，远小于 48 字节上限。
-    let timing_bytes = std::mem::size_of::<u64>() + 3 * std::mem::size_of::<[u8; 6]>();
-    assert!(timing_bytes <= 48, "Timing 占 {timing_bytes} 字节");
+    assert!(added <= 320, "每条连接的详情占 {added} 字节，超过 320 字节上限");
 }
 
 #[tokio::test(start_paused = true)]

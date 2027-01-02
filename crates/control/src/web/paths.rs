@@ -14,7 +14,7 @@ use http::{HeaderMap, Method, Request, Response, StatusCode};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::body::Incoming;
 use hyper::upgrade::OnUpgrade;
-use model::{Aim, Host, How, Probe, Send};
+use model::{Aim, Host, Probe, Send};
 use run::UpdateError;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -174,9 +174,13 @@ async fn dispatch_rest(
             })
         }
         (Method::PUT, ["proxies", raw]) => put_proxy(desk, raw, req).await,
-        (Method::DELETE, ["proxies", _]) => {
-            error_response(StatusCode::NOT_IMPLEMENTED, "不支持取消固定线路")
-        }
+        (Method::DELETE, ["proxies", raw]) => match decode_name(raw) {
+            Ok(name) => match desk.unpin(&name).await {
+                Ok(()) => empty_response(StatusCode::NO_CONTENT),
+                Err(e) => error_response(StatusCode::BAD_REQUEST, &e.to_string()),
+            },
+            Err(resp) => resp,
+        },
         (Method::GET, ["proxies", raw, "delay"]) => proxy_delay(desk, raw, query.as_deref()).await,
         (Method::GET, ["group"]) => {
             json_response(StatusCode::OK, &json!({ "proxies": shape::groups(desk.engine()) }))
@@ -349,8 +353,8 @@ async fn put_proxy(desk: &Desk, raw: &str, req: Request<Incoming>) -> Response<R
         };
         return error_response(code, "该项不支持手动选路或不存在");
     };
-    if group.how != How::Pick {
-        return error_response(StatusCode::BAD_REQUEST, "只能给手选的线路组选线路");
+    if !group.how.takes_pick() {
+        return error_response(StatusCode::BAD_REQUEST, "分摊的线路组不能指定用哪一条");
     }
     let Some(target) = resolve_member(&group.members, &pick.name) else {
         return error_response(StatusCode::BAD_REQUEST, "这个组里没有这一条");

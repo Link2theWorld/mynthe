@@ -87,6 +87,17 @@ pub fn show(host: &Host, now: Option<&Loaded>, flow: &Flow) -> Value {
             times.insert(name.into(), micros(took).into());
         }
     }
+    let steps = [
+        ("dnsStart", "dnsEnd", timing.names),
+        ("connectStart", "connected", timing.connect),
+        ("tlsStart", "tlsEnd", timing.secure),
+    ];
+    for (start, end, took) in steps {
+        if let Some(took) = took {
+            times.insert(start.into(), micros(took.from).into());
+            times.insert(end.into(), micros(took.to).into());
+        }
+    }
     let mut told = json!({
         "id": flow.id,
         "start": millis(flow.started),
@@ -114,6 +125,9 @@ pub fn show(host: &Host, now: Option<&Loaded>, flow: &Flow) -> Value {
         if let Some(rule) = rule {
             told.insert("ruleIndex".into(), rule.at.into());
         }
+        if let Some(asked) = timing.asked {
+            told.insert("dnsId".into(), asked.into());
+        }
         if let Some(why) = flow.failure() {
             let mut failure = json!({ "kind": why.kind, "message": why.text });
             if let (Some(code), Some(failure)) = (why.code, failure.as_object_mut()) {
@@ -121,6 +135,39 @@ pub fn show(host: &Host, now: Option<&Loaded>, flow: &Flow) -> Value {
             }
             told.insert("failure".into(), failure);
         }
+    }
+    told
+}
+
+/// 一条连接说成一句话：去哪里、对上哪条规则、走哪条线路，没连上的再加上原因。
+pub fn sentence(host: &Host, now: Option<&Loaded>, flow: &Flow) -> String {
+    let seen = flow.seen();
+    let (name, ip) = whither(flow);
+    let place = match (name.is_empty(), ip.contains(':')) {
+        (false, _) => name.clone(),
+        (true, true) => format!("[{ip}]"),
+        (true, false) => ip,
+    };
+    let how = match seen.transport {
+        Transport::Tcp => "TCP",
+        Transport::Udp => "UDP",
+    };
+    let mut told = format!("{how} {place}:{}", seen.port);
+    let given = seen.host.ip();
+    let clue = Clue {
+        name: &name,
+        addresses: seen.addresses.as_deref().unwrap_or(given.as_slice()),
+        program: flow.program().map(|p| p.name()).unwrap_or_default(),
+    };
+    if let Some(rule) = flow.rule.and_then(|at| now?.faces.rules.hit(at, &clue)) {
+        let text = [rule.kind, rule.payload].into_iter().filter(|t| !t.is_empty());
+        told += &format!("，规则 {}", text.collect::<Vec<_>>().join(" "));
+    }
+    let chain = host.desk.engine().chain(flow);
+    let chain = chain.iter().map(|aim| now.map_or("", |n| n.faces.name(aim)));
+    told += &format!("，走 {}", chain.collect::<Vec<_>>().join(" / "));
+    if let Some(why) = flow.failure() {
+        told += &format!("，没连上：{}", why.text);
     }
     told
 }

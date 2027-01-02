@@ -12,14 +12,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
 use model::{Program, To, Way};
+use pool::steps::{Span, Steps};
 use tokio::sync::{Notify, broadcast};
 use tokio::time::Instant;
 
 use crate::decide::Seen;
 
-/// 48 位纳秒间隔的空哨兵与最大值（约 78 小时，足够覆盖任何分流与拨号耗时）。
-const NONE_NS: [u8; 6] = [0xff; 6];
-const MAX_NS: u64 = (1u64 << 48) - 2;
 /// `end_how` 的写入中哨兵：防并发写入结束时间时出现撕裂。
 const END_WRITING: u8 = 255;
 
@@ -69,6 +67,20 @@ pub struct Timing {
     pub dial_start: Option<Duration>,
     /// 线路通了，可以传数据。
     pub dial_end: Option<Duration>,
+    /// 查域名、连上、加密握手各从什么时候到什么时候。没做这一步的是空的：
+    /// 去处本来就是地址，或者用的是早就开着的连接。
+    pub names: Option<Took>,
+    pub connect: Option<Took>,
+    pub secure: Option<Took>,
+    /// 对应第几次域名查询。
+    pub asked: Option<u64>,
+}
+
+/// 一步的开头和结尾，都从程序连到我们的那一刻算起。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Took {
+    pub from: Duration,
+    pub to: Duration,
 }
 
 /// 没连上的原因。`text` 不带域名和地址。
@@ -126,13 +138,13 @@ pub struct End {
 }
 
 /// 在接入、分流、拨号阶段按 `tokio::time::Instant` 计时的秒表，用完再压进 `Flow`。
-#[derive(Clone, Copy)]
 pub(crate) struct Stopwatch {
     accepted: SystemTime,
     start: Instant,
     routed: Option<Duration>,
     dial_start: Option<Duration>,
     dial_end: Option<Duration>,
+    steps: Arc<Steps>,
 }
 
 impl Stopwatch {
@@ -143,7 +155,13 @@ impl Stopwatch {
             routed: None,
             dial_start: None,
             dial_end: None,
+            steps: Arc::default(),
         }
+    }
+
+    /// 查域名、连上、握手时把时间记在这里。
+    pub fn steps(&self) -> Arc<Steps> {
+        self.steps.clone()
     }
 
     pub fn mark_routed(&mut self) {
@@ -158,12 +176,21 @@ impl Stopwatch {
         self.dial_end.get_or_insert_with(|| self.start.elapsed());
     }
 
-    pub fn finish(self) -> Timing {
+    pub fn finish(&self) -> Timing {
+        let marks = self.steps.read();
+        let took = |span: Option<Span>| {
+            let since = |at: Instant| at.saturating_duration_since(self.start);
+            span.map(|s| Took { from: since(s.from), to: since(s.to) })
+        };
         Timing {
             accepted: self.accepted,
             routed: self.routed,
             dial_start: self.dial_start,
             dial_end: self.dial_end,
+            names: took(marks.names),
+            connect: took(marks.connect),
+            secure: took(marks.secure),
+            asked: marks.asked,
         }
     }
 }
@@ -177,22 +204,6 @@ fn decode_time(ns: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_nanos(ns)
 }
 
-fn encode_opt(d: Option<Duration>) -> [u8; 6] {
-    let Some(d) = d else { return NONE_NS };
-    let ns = u64::try_from(d.as_nanos()).unwrap_or(MAX_NS).min(MAX_NS);
-    let [b0, b1, b2, b3, b4, b5, ..] = ns.to_le_bytes();
-    [b0, b1, b2, b3, b4, b5]
-}
-
-fn decode_opt(bytes: [u8; 6]) -> Option<Duration> {
-    if bytes == NONE_NS {
-        return None;
-    }
-    let [b0, b1, b2, b3, b4, b5] = bytes;
-    let ns = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, 0, 0]);
-    Some(Duration::from_nanos(ns))
-}
-
 /// 一条正在用、已结束或未连上的连接。
 pub struct Flow {
     pub id: u64,
@@ -204,22 +215,20 @@ pub struct Flow {
     pub to: To,
     pub way: Way,
     pub meter: Meter,
+    /// 已经记到账上的有多少。
+    billed: Meter,
     /// 分流用不着、后来才查到的程序。
     program: OnceLock<Option<Program>>,
     /// 来了和走了，各告诉过界面没有。
     told: [AtomicBool; 2],
     stop: Notify,
-    /// 紧缩存下的各阶段时间（共 26 字节，远小于 48 字节上限）。
-    accepted_ns: u64,
-    routed_ns: [u8; 6],
-    dial_start_ns: [u8; 6],
-    dial_end_ns: [u8; 6],
+    timing: Timing,
     /// 没连上的原因；正常连接为 `None`，不分配堆内存。
     failure: Option<Box<Failure>>,
     /// 结束时刻与方式：正常连接运行中无锁、零堆分配。
     end_at_ns: AtomicU64,
     end_how: AtomicU8,
-    /// 直连真正连上的地址，走线路时为空。
+    /// 真正连上的地址：直连的目标，或者线路的服务器。
     remote: Option<IpAddr>,
 }
 
@@ -242,13 +251,21 @@ impl Flow {
         self.seen.program.as_ref().or(self.program.get())?.as_ref()
     }
 
+    /// 上次记账以后又走了多少，记下来。几处同时来记，合起来也不多不少。
+    pub fn bill(&self) -> Moved {
+        let now = self.meter.read();
+        let up = self.billed.up.fetch_max(now.up, Relaxed);
+        let down = self.billed.down.fetch_max(now.down, Relaxed);
+        Moved { up: now.up.saturating_sub(up), down: now.down.saturating_sub(down) }
+    }
+
+    /// 是哪个程序的，已经有了结论（也可能是查不到）。
+    pub fn settled(&self) -> bool {
+        self.seen.program.is_some() || self.program.get().is_some()
+    }
+
     pub fn timing(&self) -> Timing {
-        Timing {
-            accepted: decode_time(self.accepted_ns),
-            routed: decode_opt(self.routed_ns),
-            dial_start: decode_opt(self.dial_start_ns),
-            dial_end: decode_opt(self.dial_end_ns),
-        }
+        self.timing
     }
 
     pub fn failure(&self) -> Option<&Failure> {
@@ -260,7 +277,7 @@ impl Flow {
         Some(End { at: decode_time(self.end_at_ns.load(Relaxed)), how })
     }
 
-    /// 直连时真正连上的地址，走线路时是空的。
+    /// 真正连上的地址：直连的目标，或者线路的服务器。没连上、不知道时是空的。
     pub fn remote(&self) -> Option<IpAddr> {
         self.remote
     }
@@ -376,10 +393,8 @@ impl Flows {
             program: OnceLock::new(),
             told: Default::default(),
             stop: Notify::new(),
-            accepted_ns: encode_time(timing.accepted),
-            routed_ns: encode_opt(timing.routed),
-            dial_start_ns: encode_opt(timing.dial_start),
-            dial_end_ns: encode_opt(timing.dial_end),
+            timing,
+            billed: Meter::default(),
             failure: None,
             end_at_ns: AtomicU64::new(0),
             end_how: AtomicU8::new(0),
@@ -409,10 +424,8 @@ impl Flows {
             program: cell,
             told: Default::default(),
             stop: Notify::new(),
-            accepted_ns: encode_time(note.timing.accepted),
-            routed_ns: encode_opt(note.timing.routed),
-            dial_start_ns: encode_opt(note.timing.dial_start),
-            dial_end_ns: encode_opt(note.timing.dial_end),
+            timing: note.timing,
+            billed: Meter::default(),
             failure: Some(Box::new(note.failure)),
             end_at_ns: AtomicU64::new(0),
             end_how: AtomicU8::new(0),

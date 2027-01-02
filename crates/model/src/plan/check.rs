@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
 use super::doors::shut_unguarded;
-use super::group::{GroupSpec, How, Picked};
+use super::group::{GroupSpec, Picked};
 use super::line::{LineDraft, LineSpec, also, line_id};
 use super::{
     Aim, Draft, FORMAT, Group, Listen, NameServer, Names, Plan, PlanError, Rule, Send, ServeSpec,
@@ -234,8 +234,8 @@ fn read_lines(drafts: Vec<LineDraft>, book: &mut Book) -> Result<Vec<LineSpec>, 
 fn read_group(book: &Book, group: Group<Aim>) -> Result<GroupSpec, &'static str> {
     let members: Option<Vec<To>> = group.members.iter().map(|m| book.find(m)).collect();
     let members = members.ok_or(NO_TARGET)?;
-    if group.picked.is_some() && group.how != How::Pick {
-        return Err("自动挑的组不能写选中哪个");
+    if group.picked.is_some() && !group.how.takes_pick() {
+        return Err("分摊的组不能写选中哪个");
     }
     let picked = match group.picked {
         None => Picked::Nothing,

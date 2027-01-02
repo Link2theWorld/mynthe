@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use intake::{Associate, BadAsk, No};
 use line::{LineError, Stream};
-use model::{Dest, To, Transport, Way, Why};
+use model::{Dest, Host, To, Transport, Way, Why};
 use names::Whose;
+use pool::steps::{self, Step};
 use tokio::net::TcpStream;
 use tokio::sync::{Notify, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
@@ -210,6 +211,15 @@ impl Hub {
         seen: &mut Seen,
         watch: &mut Stopwatch,
     ) -> Result<Reached<Stream>, FailedReach> {
+        steps::watch(watch.steps(), self.find_way(setup, seen, watch)).await
+    }
+
+    async fn find_way(
+        self: &Arc<Self>,
+        setup: &Arc<Setup>,
+        seen: &mut Seen,
+        watch: &mut Stopwatch,
+    ) -> Result<Reached<Stream>, FailedReach> {
         let said = match self.consult(setup, seen).await {
             Ok(said) => said,
             Err(why) => {
@@ -268,9 +278,10 @@ impl Hub {
         seen: &Seen,
         said: Said,
         way: Way,
-        timing: Timing,
+        mut timing: Timing,
         remote: Option<IpAddr>,
     ) -> Seat {
+        timing.asked = timing.asked.or_else(|| self.asked_before(seen));
         let seat = self.flows.add(seen.clone(), said.rule, said.to, way, timing, remote);
         let naming = seen.naming.clone().filter(|_| seen.program.is_none());
         match naming.map(|n| (n.now(), n)) {
@@ -288,6 +299,12 @@ impl Hub {
         seat
     }
 
+    /// 程序来之前刚查过这个域名的那一次查询。
+    fn asked_before(&self, seen: &Seen) -> Option<u64> {
+        let Host::Name(name) = seen.name() else { return None };
+        self.now.get()?.resolver.as_ref()?.recent(name)
+    }
+
     /// 有界面在看的话，现在就去查是哪个程序。
     pub(crate) fn name(&self, how: Transport, ends: Ends) -> Option<Naming> {
         self.shown.load(Relaxed).then(|| finder::ask(&self.naming, how, ends)).flatten()
@@ -300,12 +317,13 @@ impl Hub {
         rule: Option<u32>,
         to: To,
         way: Way,
-        timing: Timing,
+        mut timing: Timing,
         error: &Trouble,
     ) {
         if !self.flows.has_watchers() {
             return;
         }
+        timing.asked = timing.asked.or_else(|| self.asked_before(&seen));
         let naming = seen.naming.clone().filter(|_| seen.program.is_none());
         let failure = Failure {
             kind: failure_kind(error),
@@ -329,9 +347,10 @@ impl Hub {
     ) -> Result<(Stream, Option<IpAddr>), Trouble> {
         match way {
             Way::Refuse(why) => Err(Trouble::Refused(why)),
-            Way::Line(_) => {
+            Way::Line(id) => {
                 let to = self.as_taken(setup, way, seen, Whose::Target).await?;
-                Ok((self.raw(setup, way, &to).await?, None))
+                let stream = self.raw(setup, way, &to).await?;
+                Ok((stream, setup.lines.get(&id).and_then(|e| e.at.now())))
             }
             Way::Direct => {
                 // 分流时查过地址的接着用，不再查一遍。
@@ -346,7 +365,8 @@ impl Hub {
                         return Err(Trouble::Refused(Why::Private));
                     }
                 }
-                let (stream, ip) = self.direct(&found, seen.port, seen.say).await?;
+                let connecting = self.direct(&found, seen.port, seen.say);
+                let (stream, ip) = steps::time(Step::Connect, connecting).await?;
                 Ok((Box::new(stream), Some(ip)))
             }
         }
@@ -380,11 +400,11 @@ impl Hub {
         match way {
             Way::Refuse(why) => Err(Trouble::Refused(why)),
             Way::Line(id) => {
-                let line = setup.line(id).ok_or(Trouble::Refused(Why::PickGone))?;
+                let entry = setup.lines.get(&id).ok_or(Trouble::Refused(Why::PickGone))?;
                 // 核心自己要去的地方，和线路的服务器用同一批解析服务器：问别的可能绕回自己。
                 let mut seen = Seen::ours(Transport::Tcp, to);
                 let to = self.as_taken(setup, way, &mut seen, Whose::Line).await?;
-                Ok(self.exit.redo(|| within(line.open(&to))).await?)
+                Ok(entry.reach(self.exit.redo(|| within(entry.line.open(&to)))).await?)
             }
             Way::Direct => {
                 let found = self.addresses(setup, &to.host, Whose::Direct).await;
