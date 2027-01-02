@@ -66,6 +66,8 @@ pub struct Door {
     pub name: Box<str>,
     pub kind: Box<str>,
     pub port: u16,
+    /// 是计划里的哪个本机口子。别的地方进来的是空的。
+    pub at: Option<SocketAddr>,
 }
 
 /// 规则说去哪里，和是第几条规则说的。
@@ -111,7 +113,7 @@ impl Seen {
     }
 
     fn facts(&self) -> Facts<'_> {
-        let Door { name, kind, port } = &*self.door;
+        let Door { name, kind, port, .. } = &*self.door;
         Facts {
             transport: self.transport,
             host: self.name(),
@@ -173,8 +175,12 @@ impl Hub {
         if seen.host.ip().is_some_and(|ip| self.exit.is_hollow(ip)) {
             return Err(Why::Loop);
         }
+        // 每次都照现在的计划找：计划换了，这条连接手里的可能是旧的。
+        if let Some(to) = seen.door.at.and_then(|at| setup.ways.get(&at)) {
+            return Ok((*to).into());
+        }
         if let Send::All(to) = setup.send() {
-            return Ok(Said { to, rule: None, not_direct: false });
+            return Ok(to.into());
         }
         let mut from = 0;
         loop {

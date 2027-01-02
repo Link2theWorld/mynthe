@@ -65,6 +65,7 @@ async fn basic_endpoints_and_configs_patch_and_put() {
             address: "127.0.0.1:0".parse().unwrap(),
             open: false,
             users: Vec::new(),
+            to: None,
         }],
         group: vec![Group {
             name: "主组".into(),
@@ -358,6 +359,7 @@ async fn put_proxy_closes_active_connections_and_connections_api_works() {
             address: "127.0.0.1:0".parse().unwrap(),
             open: false,
             users: Vec::new(),
+            to: None,
         }],
         group: vec![Group {
             name: "选路组".into(),

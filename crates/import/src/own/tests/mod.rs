@@ -2,6 +2,7 @@
 
 mod doors;
 mod faces;
+mod gates;
 mod safety_perf;
 
 use std::collections::BTreeMap;

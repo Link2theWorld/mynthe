@@ -91,9 +91,11 @@ fn sample_15_dns_respect_rules_and_drops() {
     assert_eq!(ask_srv.via, Aim::Group("出口组".into()));
     // fallback 全部是 quic / h3，清空后 doubt 为 None 且记清空说明。
     assert!(names.doubt.is_none());
-    assert!(names.for_direct.is_empty());
+    // 路由器发下来的那几台，就是系统正在用的。
+    let direct = names.server.iter().find(|s| s.name == names.for_direct[0]).unwrap();
+    assert_eq!(&*direct.address, "system");
     assert!(has_note(&imp.notes, Level::Ignored, "prefer-h3"));
-    assert!(has_note(&imp.notes, Level::Dropped, "quic/dhcp/h3"));
+    assert!(has_note(&imp.notes, Level::Dropped, "quic/h3"));
     assert!(has_note(&imp.notes, Level::Dropped, "已经没有可用服务器"));
     assert!(has_note(&imp.notes, Level::Dropped, "default-nameserver"));
 }

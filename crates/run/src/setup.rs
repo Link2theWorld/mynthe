@@ -1,6 +1,7 @@
 //! 一份生效的计划，和里面建好的东西。换计划就是换掉这整个对象。
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use hello::Hello;
@@ -37,6 +38,8 @@ pub enum SetupError {
 
 pub(crate) struct Setup {
     send: RwLock<Send<To>>,
+    /// 哪些本机口子写明了全都送到哪里。
+    pub ways: HashMap<SocketAddr, To>,
     pub limits: Limits,
     pub rules: Rules,
     pub book: Book,
@@ -81,7 +84,8 @@ pub(crate) struct Tools {
 impl Setup {
     /// 全部建好、查过才返回。`before` 里没变的线路直接拿来用，正开着的连接不受影响。
     pub fn new(plan: Plan, before: Option<&Self>, tools: &Tools) -> Result<Self, SetupError> {
-        let Plan { send, limits, geo, names, rules, sets, groups, lines, mesh, peek, .. } = plan;
+        let Plan { send, limits, geo, names, rules, sets, groups, lines, mesh, peek, ways, .. } =
+            plan;
         let book = Book::open(&geo, &sets, before.map(|b| &b.book))?;
         let rules = Rules::build(rules, &book)?;
         let inside = mesh.as_ref().map(|m| Inside::new(m, &names));
@@ -107,7 +111,7 @@ impl Setup {
         }
         let groups = Groups::new(groups, tools.health.clone());
         let send = RwLock::new(send);
-        Ok(Self { send, limits, rules, book, groups, sets, lines, inside, peek, resolver })
+        Ok(Self { send, ways, limits, rules, book, groups, sets, lines, inside, peek, resolver })
     }
 
     pub fn send(&self) -> Send<To> {

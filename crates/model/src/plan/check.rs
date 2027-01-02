@@ -93,6 +93,12 @@ impl Draft {
             }
         };
         check_listen(&self.listen, &self.take, &self.serve)?;
+        let mut ways = HashMap::new();
+        for (at, listen) in self.listen.iter().enumerate() {
+            let Some(aim) = &listen.to else { continue };
+            let why = PlanError::At { what: "个本机口子", at: at + 1, why: NO_TARGET };
+            ways.insert(listen.address, book.find(aim).ok_or(why)?);
+        }
         let door = |what, why| PlanError::At { what, at: 1, why };
         self.tun.as_ref().map_or(Ok(()), check_tun).map_err(|why| door("张虚拟网卡", why))?;
         // 让系统去查的话，系统问的话会被我们自己截下来，绕成一圈。
@@ -112,6 +118,7 @@ impl Draft {
             geo,
             names,
             listen,
+            ways,
             take,
             serve,
             mesh,

@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 
 use model::{Aim, Rule, SetKind, When};
 
@@ -25,6 +26,23 @@ pub(crate) struct ParsedRules {
     pub rules: Vec<Rule<Aim>>,
     pub faces: Vec<RuleFace>,
     pub match_target: Option<Aim>,
+}
+
+/// 说的是哪一条规则，写进提醒里。
+#[derive(Clone, Copy)]
+enum Spot<'a> {
+    Line(usize),
+    /// 只管一个口子的子规则里的。
+    Door(&'a str),
+}
+
+impl fmt::Display for Spot<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Line(at) => write!(f, "第 {at} 条规则"),
+            Self::Door(name) => write!(f, "入口 {name} 的子规则里有一条"),
+        }
+    }
 }
 
 struct OuterRule {
@@ -49,18 +67,20 @@ pub(crate) fn parse_rules(
     set_kinds: &HashMap<Box<str>, SetKind>,
     notes: &mut Vec<Note>,
 ) -> ParsedRules {
-    parse_rules_inner(root, book, groups, set_kinds, false, notes)
+    parse_rules_inner(root, book, groups, set_kinds, None, notes)
 }
 
 /// 整份配置模式：同时产出与 `rules` 一一对应的 `RuleFace`。
+/// `own_rules` 里的口子只看自己那一组子规则，都没对上就拒绝，所以排在总规则前面。
 pub(crate) fn parse_rules_with_faces(
     root: &Val,
     book: &LineBook,
     groups: &GroupBook,
     set_kinds: &HashMap<Box<str>, SetKind>,
+    own_rules: &[(Box<str>, Box<str>)],
     notes: &mut Vec<Note>,
 ) -> ParsedRules {
-    parse_rules_inner(root, book, groups, set_kinds, true, notes)
+    parse_rules_inner(root, book, groups, set_kinds, Some(own_rules), notes)
 }
 
 fn parse_rules_inner(
@@ -68,7 +88,7 @@ fn parse_rules_inner(
     book: &LineBook,
     groups: &GroupBook,
     set_kinds: &HashMap<Box<str>, SetKind>,
-    collect_faces: bool,
+    own: Option<&[(Box<str>, Box<str>)]>,
     notes: &mut Vec<Note>,
 ) -> ParsedRules {
     let mut sub_rules = HashMap::new();
@@ -82,19 +102,22 @@ fn parse_rules_inner(
     let mut state = RuleState {
         ctx: RuleCtx { book, groups, set_kinds, sub_rules },
         out: Vec::new(),
-        faces: collect_faces.then(RuleFaceList::default),
+        faces: own.is_some().then(RuleFaceList::default),
         match_target: None,
         notes,
     };
 
+    for (door, rules) in own.unwrap_or_default() {
+        state.parse_door(door, rules);
+    }
     if let Some(seq) = root.get_any(&["rules", "Rule"]).and_then(Val::as_seq) {
         for (idx, item) in seq.iter().enumerate() {
-            let line_no = idx + 1;
+            let at = Spot::Line(idx + 1);
             let Some(text) = item.as_non_empty() else {
-                state.notes.push(rule_drop_note(line_no, false, "不是有效文字"));
+                state.notes.push(rule_drop_note(at, false, "不是有效文字"));
                 continue;
             };
-            state.parse_entry(text.trim(), line_no, None, 0);
+            state.parse_entry(text.trim(), at, None, 0);
         }
     }
     let faces = state.faces.map(RuleFaceList::finish).unwrap_or_default();
@@ -102,9 +125,37 @@ fn parse_rules_inner(
 }
 
 impl RuleState<'_> {
-    fn parse_entry(&mut self, raw: &str, line_no: usize, outer: Option<&OuterRule>, depth: usize) {
+    /// 一个口子自己的那一组规则。
+    fn parse_door(&mut self, door: &str, rules: &str) {
+        let at = Spot::Door(door);
+        let mine = || When::Entry(vec![door.into()]);
+        let outer =
+            OuterRule { when: mine(), look_up: false, text: format!("(IN-NAME,{door})").into() };
+        match self.ctx.sub_rules.get(rules).copied() {
+            Some(seq) => {
+                for text in seq.iter().filter_map(Val::as_non_empty) {
+                    self.parse_entry(text.trim(), at, Some(&outer), 1);
+                }
+            }
+            None => self.notes.push(Note {
+                place: Place::Other,
+                name: door.into(),
+                level: Level::Changed,
+                why: "入口指定的子规则不存在，从这里进来的都会拒绝".into(),
+            }),
+        }
+        // 都没对上的不能接着看总规则。
+        push_merged_rule(
+            &mut self.out,
+            self.faces.as_mut(),
+            Rule { when: mine(), to: Aim::Refuse, look_up: false },
+            ("SUB-RULE", &format!("{},MATCH", outer.text), "REJECT"),
+        );
+    }
+
+    fn parse_entry(&mut self, raw: &str, at: Spot<'_>, outer: Option<&OuterRule>, depth: usize) {
         if depth > MAX_LOGIC_DEPTH {
-            self.notes.push(rule_drop_note(line_no, true, "子规则嵌套过深"));
+            self.notes.push(rule_drop_note(at, true, "子规则嵌套过深"));
             return;
         }
         let whole = split_pattern(raw);
@@ -114,31 +165,31 @@ impl RuleState<'_> {
         };
         let slice = parts.as_slice();
         let Some(kind_raw) = slice.first() else {
-            self.notes.push(rule_drop_note(line_no, false, "规则为空"));
+            self.notes.push(rule_drop_note(at, false, "规则为空"));
             return;
         };
         let kind = ascii_upper_cow(kind_raw.trim());
 
         if kind == "MATCH" || kind == "FINAL" {
-            self.parse_match(&kind, slice, line_no, outer);
+            self.parse_match(&kind, slice, at, outer);
             return;
         }
         if kind == "SUB-RULE" {
-            self.parse_sub_rule(slice, line_no, outer, depth);
+            self.parse_sub_rule(slice, at, outer, depth);
             return;
         }
 
         if slice.len() < 3 {
-            self.notes.push(rule_drop_note(line_no, true, "规则字段不全"));
+            self.notes.push(rule_drop_note(at, true, "规则字段不全"));
             return;
         }
         let (Some(payload), Some(target_raw)) = (slice.get(1), slice.get(2)) else { return };
         let flags = slice.get(3..).unwrap_or(&[]);
 
         let (when, look_up) = parse_condition(&kind, payload, flags, depth, &self.ctx);
-        let Some(to) = self.target(target_raw, line_no) else { return };
+        let Some(to) = self.target(target_raw, at) else { return };
         if is_unsure(&when) {
-            self.notes.push(unsure_note(line_no, &to));
+            self.notes.push(unsure_note(at, &to));
         }
         let (final_when, final_lookup) = match outer {
             Some(o) => both(&o.when, o.look_up, (when, look_up), &self.ctx),
@@ -158,13 +209,13 @@ impl RuleState<'_> {
 
     /// 规则的去处。指着的线路或线路组用不了时改成拒绝：整条丢掉的话，
     /// 本来要走线路的流量可能被后面的直连规则接过去。写着 `PASS` 的才真的跳过。
-    fn target(&mut self, raw: &str, line_no: usize) -> Option<Aim> {
+    fn target(&mut self, raw: &str, at: Spot<'_>) -> Option<Aim> {
         if let Some(to) = resolve_target_aim(raw, self.ctx.book, self.ctx.groups) {
             return Some(to);
         }
         if matches!(raw.trim(), "PASS" | "COMPATIBLE") {
             // 配置自己说的，照做就是，不算丢了一条。
-            let why = format!("第 {line_no} 条规则写着跳过（PASS），接着看后面的").into();
+            let why = format!("{at}写着跳过（PASS），接着看后面的").into();
             self.notes.push(Note {
                 place: Place::Rule,
                 name: "".into(),
@@ -177,23 +228,17 @@ impl RuleState<'_> {
             place: Place::Rule,
             name: "".into(),
             level: Level::Changed,
-            why: format!("第 {line_no} 条规则指向的线路或线路组用不了，改成了拒绝").into(),
+            why: format!("{at}指向的线路或线路组用不了，改成了拒绝").into(),
         });
         Some(Aim::Refuse)
     }
 
-    fn parse_match(
-        &mut self,
-        kind: &str,
-        parts: &[&str],
-        line_no: usize,
-        outer: Option<&OuterRule>,
-    ) {
+    fn parse_match(&mut self, kind: &str, parts: &[&str], at: Spot<'_>, outer: Option<&OuterRule>) {
         let Some(target_raw) = parts.get(1) else {
-            self.notes.push(rule_drop_note(line_no, true, "缺少去处"));
+            self.notes.push(rule_drop_note(at, true, "缺少去处"));
             return;
         };
-        let Some(to) = self.target(target_raw, line_no) else { return };
+        let Some(to) = self.target(target_raw, at) else { return };
         if outer.is_none() && self.match_target.is_none() {
             self.match_target = Some(to.clone());
         }
@@ -216,22 +261,22 @@ impl RuleState<'_> {
     fn parse_sub_rule(
         &mut self,
         parts: &[&str],
-        line_no: usize,
+        at: Spot<'_>,
         outer: Option<&OuterRule>,
         depth: usize,
     ) {
         if depth >= MAX_LOGIC_DEPTH {
-            self.notes.push(rule_drop_note(line_no, true, "子规则嵌套过深"));
+            self.notes.push(rule_drop_note(at, true, "子规则嵌套过深"));
             return;
         }
         if parts.len() < 3 {
-            self.notes.push(rule_drop_note(line_no, true, "SUB-RULE 写法不完整"));
+            self.notes.push(rule_drop_note(at, true, "SUB-RULE 写法不完整"));
             return;
         }
         let (Some(cond_raw), Some(sub_name)) = (parts.get(1), parts.get(2)) else { return };
         let (cond_when, cond_lookup) = parse_bracket_condition(cond_raw, depth + 1, &self.ctx);
         let Some(&sub_seq) = self.ctx.sub_rules.get(sub_name.trim()) else {
-            self.notes.push(rule_drop_note(line_no, true, "SUB-RULE 指向的子规则集不存在"));
+            self.notes.push(rule_drop_note(at, true, "SUB-RULE 指向的子规则集不存在"));
             return;
         };
         let (when, look_up, text) = match outer {
@@ -244,26 +289,26 @@ impl RuleState<'_> {
         let combined = OuterRule { when, look_up, text };
         for inner_item in sub_seq {
             if let Some(inner_text) = inner_item.as_non_empty() {
-                self.parse_entry(inner_text.trim(), line_no, Some(&combined), depth + 1);
+                self.parse_entry(inner_text.trim(), at, Some(&combined), depth + 1);
             }
         }
     }
 }
 
-fn unsure_note(line_no: usize, to: &Aim) -> Note {
+fn unsure_note(at: Spot<'_>, to: &Aim) -> Note {
     let then = match to {
         Aim::Direct | Aim::Refuse => "当作没有这一条",
         _ => "它可能管到的连接，后面的规则要是说直连，会改成拒绝",
     };
-    let why = format!("第 {line_no} 条规则的类型或内容认不出来：{then}").into();
+    let why = format!("{at}的类型或内容认不出来：{then}").into();
     Note { place: Place::Rule, name: "".into(), level: Level::Changed, why }
 }
 
-fn rule_drop_note(line_no: usize, may_leak: bool, reason: &str) -> Note {
+fn rule_drop_note(at: Spot<'_>, may_leak: bool, reason: &str) -> Note {
     let why = if may_leak {
-        format!("第 {line_no} 条规则{reason}，已跳过；本来要走线路的流量可能会按后面的规则走")
+        format!("{at}{reason}，已跳过；本来要走线路的流量可能会按后面的规则走")
     } else {
-        format!("第 {line_no} 条规则{reason}，已跳过")
+        format!("{at}{reason}，已跳过")
     };
     Note { place: Place::Rule, name: "".into(), level: Level::Dropped, why: why.into() }
 }

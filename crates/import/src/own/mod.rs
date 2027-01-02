@@ -30,7 +30,7 @@ use crate::group::parse_proxy_groups_own;
 use crate::line::parse_proxy_yaml_opts;
 use crate::own::doors::{parse_listens, parse_sniffer};
 use crate::own::raw::{build_line_faces, val_as_object};
-use crate::own::source::{load_own_proxy_providers, resolve_sources};
+use crate::own::source::{PendingSource, load_own_proxy_providers, resolve_sources};
 use crate::own::tun::parse_tun;
 use crate::own::web::{note_unsupported_own, parse_web};
 use crate::rule::parse_rules_with_faces;
@@ -184,7 +184,7 @@ pub struct Doors {
 /// 面板的网页文件不带过去，那个文件夹在别的地方。
 pub fn doors(text: &[u8]) -> Result<Doors, ImportError> {
     let (root, mut notes) = (root(text)?, Vec::new());
-    let listen = parse_listens(&root, &mut notes);
+    let listen = parse_listens(&root, None, &mut notes).listen;
     let web = parse_web(&root, Path::new(""), &mut notes);
     let asked_web = root.get("external-controller").and_then(Val::as_non_empty).is_some();
     Ok(Doors { listen, web: web.map(|w| WebSpec { folder: None, ..w }), asked_web, notes })
@@ -205,24 +205,33 @@ fn is_own_clash_document(val: &Val) -> bool {
     entries.iter().any(|(k, _)| OWN_EXTRA_KEYS.contains(&&**k))
 }
 
+/// 保留原始定义与未清洗原名；没有一条线路也不报错。
+fn read_lines(
+    root: &Val,
+    given: &Given,
+    notes: &mut Vec<Note>,
+) -> (LineBook, HashSet<Box<str>>, Vec<PendingSource>) {
+    let mut book = LineBook::with_raw();
+    if let Some(seq) = root.get_any(&["proxies", "Proxy"]).and_then(Val::as_seq) {
+        for item in seq {
+            if let Some((raw_name, line)) = parse_proxy_yaml_opts(item, true, notes) {
+                book.add_with_raw(&raw_name, line, None, val_as_object(item));
+            }
+        }
+    }
+    let (known, pending) = load_own_proxy_providers(root, given, &mut book, notes);
+    book.sift(given.fits.as_ref(), notes);
+    book.link_naive_udp(notes);
+    (book, known, pending)
+}
+
 fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
     let mut notes = Vec::new();
     note_global_client_fp(root, &mut notes);
     note_unsupported_own(root, &mut notes);
 
-    // 1. 读线路和线路名单（保留原始定义与未清洗原名；没有一条线路也不报错）。
-    let mut book = LineBook::with_raw();
-    if let Some(seq) = root.get_any(&["proxies", "Proxy"]).and_then(Val::as_seq) {
-        for item in seq {
-            if let Some((raw_name, line)) = parse_proxy_yaml_opts(item, true, &mut notes) {
-                book.add_with_raw(&raw_name, line, None, val_as_object(item));
-            }
-        }
-    }
-    let (known_providers, pending_sources) =
-        load_own_proxy_providers(root, given, &mut book, &mut notes);
-    book.sift(given.fits.as_ref(), &mut notes);
-    book.link_naive_udp(&mut notes);
+    // 1. 读线路和线路名单。
+    let (mut book, known_providers, pending_sources) = read_lines(root, given, &mut notes);
 
     // 2. 读线路组，并按 `given.picks`（原名）填好手选结果。
     let (group_book, group_faces) =
@@ -230,10 +239,18 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
     book.settle_vias(&group_book, &mut notes);
     let sources = resolve_sources(pending_sources, &book, &group_book, &mut notes);
 
-    // 3. 读规则集和规则（同时记录与 `draft.rule` 一一对应的 `RuleFace`）。
+    // 3. 读本机口子，再读规则集和规则（同时记录与 `draft.rule` 一一对应的 `RuleFace`）。
+    //    口子可以只看自己的那一组规则，所以要先读。
+    let doors = parse_listens(root, Some((&book, &group_book)), &mut notes);
     let parsed_sets = parse_rule_providers_in(root, &given.folder, &book, &group_book, &mut notes);
-    let parsed_rules =
-        parse_rules_with_faces(root, &book, &group_book, &parsed_sets.kinds, &mut notes);
+    let parsed_rules = parse_rules_with_faces(
+        root,
+        &book,
+        &group_book,
+        &parsed_sets.kinds,
+        &doors.own_rules,
+        &mut notes,
+    );
 
     // 4. 分流模式。
     let send = parse_mode(root, &group_book, &mut notes);
@@ -257,8 +274,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
         &mut notes,
     );
 
-    // 6. 整份配置专属：本机口子、虚拟网卡、嗅探、网页控制接口。
-    let listen = parse_listens(root, &mut notes);
+    // 6. 整份配置专属：虚拟网卡、嗅探、网页控制接口。
     let top_v6 = root.get("ipv6").and_then(Val::as_bool) == Some(true);
     let tun = parse_tun(root, top_v6, names.fake.as_ref(), &mut notes);
     let peek = parse_sniffer(root, &mut notes);
@@ -271,7 +287,7 @@ fn parse_own_clash(root: &Val, given: &Given) -> Result<Own, ImportError> {
         limits: Default::default(),
         geo: Default::default(),
         names,
-        listen,
+        listen: doors.listen,
         take: Vec::new(),
         serve: Vec::new(),
         mesh: None,

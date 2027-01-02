@@ -218,3 +218,25 @@ async fn names_are_overheard_when_asked_to() {
     assert_eq!(dial.0.load(Ordering::SeqCst), 0);
     on.stop().await;
 }
+
+/// 口子自己写了去处的，不看规则，也不看总去向。
+#[tokio::test]
+async fn a_gate_with_its_own_way_ignores_everything_else() {
+    let gate = |to: &str| format!("[[listen]]\naddress=\"127.0.0.1:0\"\nto={to}\n");
+    let (target, _) = target().await;
+    for (to, all, good, went_direct) in [
+        ("{line=\"通\"}", "\"refuse\"", true, 0),
+        ("\"refuse\"", "\"direct\"", false, 0),
+        ("{line=\"断\"}", "\"direct\"", false, 0),
+        ("\"direct\"", "{line=\"断\"}", true, 1),
+    ] {
+        let always = format!("[[rule]]\nwhen=\"always\"\nto={all}\n");
+        for rest in [format!("[send]\nall={all}\n"), always] {
+            let (engine, dial) = engine(&format!("{}{rest}", gate(to))).await;
+            let (_conn, answer) = ask(&engine, 1, target).await;
+            assert_eq!(answer[1] == 0, good, "{to} {rest}");
+            assert_eq!(dial.0.load(Ordering::SeqCst), went_direct, "{to} {rest}");
+            engine.stop().await;
+        }
+    }
+}

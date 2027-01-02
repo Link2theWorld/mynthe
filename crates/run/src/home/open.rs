@@ -144,7 +144,8 @@ impl Guard {
 
     fn allow(&self, how: Transport, from: SocketAddr, to: SocketAddr) -> Option<Seen> {
         let (who, dest) = admit(&self.spec, |ip| self.hub.exit.is_own(ip), from.ip(), to)?;
-        let door = Door { name: self.spec.name.clone(), kind: KIND.into(), port: to.port() };
+        let door =
+            Door { name: self.spec.name.clone(), kind: KIND.into(), port: to.port(), at: None };
         Some(Seen {
             transport: how,
             host: dest.ip().into(),

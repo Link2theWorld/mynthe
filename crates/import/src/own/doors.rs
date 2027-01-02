@@ -7,14 +7,30 @@
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-use model::{Listen, PeekSpec, Ports, Secret, User};
+use model::{Aim, Listen, PeekSpec, Ports, Secret, User};
 
+use crate::book::LineBook;
+use crate::group::{GroupBook, resolve_target_aim};
 use crate::text::safe_tag;
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
 
+/// 读好的本机口子。
+#[derive(Default)]
+pub(crate) struct Listens {
+    pub listen: Vec<Listen>,
+    /// 哪些口子只看自己的那一组规则：口子的名字对子规则（`sub-rules`）的名字。
+    pub own_rules: Vec<(Box<str>, Box<str>)>,
+    seen: HashSet<SocketAddr>,
+}
+
 /// 读顶层代理端口与 `listeners`，生成 `draft.listen`。
-pub(crate) fn parse_listens(root: &Val, notes: &mut Vec<Note>) -> Vec<Listen> {
+/// `books` 是口子自己指定的去处（`proxy`）要到哪里找，没有的话就不收这样的口子。
+pub(crate) fn parse_listens(
+    root: &Val,
+    books: Option<(&LineBook, &GroupBook)>,
+    notes: &mut Vec<Note>,
+) -> Listens {
     if has_non_empty_content(root.get("skip-auth-prefixes")) {
         notes.push(other_note(
             "skip-auth-prefixes",
@@ -26,8 +42,7 @@ pub(crate) fn parse_listens(root: &Val, notes: &mut Vec<Note>) -> Vec<Listen> {
     let (users, auth_blocked) = parse_top_auth(root.get("authentication"), notes);
     let (bind_ip, open) = parse_bind(root, notes);
 
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
+    let mut out = Listens::default();
     for (key, door_name) in
         [("mixed-port", "DEFAULT-MIXED"), ("port", "DEFAULT-HTTP"), ("socks-port", "DEFAULT-SOCKS")]
     {
@@ -43,14 +58,15 @@ pub(crate) fn parse_listens(root: &Val, notes: &mut Vec<Note>) -> Vec<Listen> {
             continue;
         }
         let addr = SocketAddr::new(bind_ip, port);
-        if !seen.insert(addr) {
+        if !out.seen.insert(addr) {
             notes.push(other_note(key, Level::Dropped, "和前面的本机口子地址重复，已跳过"));
             continue;
         }
-        out.push(Listen { name: door_name.into(), address: addr, open, users: users.clone() });
+        let (name, users) = (door_name.into(), users.clone());
+        out.listen.push(Listen { name, address: addr, open, users, to: None });
     }
 
-    parse_listeners(root, &mut seen, &mut out, notes);
+    parse_listeners(root, books, &mut out, notes);
     out
 }
 
@@ -153,8 +169,8 @@ fn parse_colon_users(items: &[String], owner: &str, notes: &mut Vec<Note>) -> Ve
 
 fn parse_listeners(
     root: &Val,
-    seen: &mut HashSet<SocketAddr>,
-    out: &mut Vec<Listen>,
+    books: Option<(&LineBook, &GroupBook)>,
+    out: &mut Listens,
     notes: &mut Vec<Note>,
 ) {
     let Some(val) = root.get("listeners") else { return };
@@ -166,14 +182,14 @@ fn parse_listeners(
         return;
     };
     for item in seq {
-        parse_one_listener(item, seen, out, notes);
+        parse_one_listener(item, books, out, notes);
     }
 }
 
 fn parse_one_listener(
     item: &Val,
-    seen: &mut HashSet<SocketAddr>,
-    out: &mut Vec<Listen>,
+    books: Option<(&LineBook, &GroupBook)>,
+    out: &mut Listens,
     notes: &mut Vec<Note>,
 ) {
     if item.as_map().is_none() {
@@ -207,21 +223,61 @@ fn parse_one_listener(
     let Some(users) = parse_listener_users(item, owner, notes) else {
         return;
     };
-    if item.get("proxy").and_then(Val::as_non_empty).is_some()
-        || item.get("rule").and_then(Val::as_non_empty).is_some()
-    {
-        notes.push(other_note(
-            owner,
-            Level::Changed,
-            "暂不支持为单个入口单独指定出口或子规则，将按总规则分流",
-        ));
-    }
+    let Ok(to) = own_way(item, owner, books, out, notes) else { return };
     let addr = SocketAddr::new(ip, port);
-    if !seen.insert(addr) {
+    if !out.seen.insert(addr) {
         notes.push(other_note(owner, Level::Dropped, "和前面的本机口子地址重复，已跳过"));
         return;
     }
-    out.push(Listen { name: name.into(), address: addr, open, users });
+    if to.is_none()
+        && let Some(rules) = item.get("rule").and_then(Val::as_non_empty)
+    {
+        out.own_rules.push((name.as_str().into(), rules.trim().into()));
+    }
+    out.listen.push(Listen { name: name.into(), address: addr, open, users, to });
+}
+
+/// 口子自己写的去处（`proxy`）。没写是空的；这个口子不能要时是 `Err`。
+fn own_way(
+    item: &Val,
+    owner: &str,
+    books: Option<(&LineBook, &GroupBook)>,
+    out: &Listens,
+    notes: &mut Vec<Note>,
+) -> Result<Option<Aim>, ()> {
+    let name = item.get("name").and_then(Val::as_str).unwrap_or_default();
+    let name = name.trim();
+    if out.own_rules.iter().any(|(n, _)| **n == *name) {
+        let why = "和前面指定了子规则的入口同名，分不清是从哪个进来的，已跳过";
+        notes.push(other_note(owner, Level::Dropped, why));
+        return Err(());
+    }
+    let (proxy, rules) = (
+        item.get("proxy").and_then(Val::as_non_empty),
+        item.get("rule").and_then(Val::as_non_empty),
+    );
+    if proxy.is_none() && rules.is_none() {
+        return Ok(None);
+    }
+    let Some((lines, groups)) = books else {
+        let why = "入口单独指定了出口或子规则，这样转换带不过去，已跳过";
+        notes.push(other_note(owner, Level::Dropped, why));
+        return Err(());
+    };
+    if let Some(proxy) = proxy {
+        return Ok(Some(resolve_target_aim(&proxy, lines, groups).unwrap_or_else(|| {
+            let why = "入口指定的线路或线路组用不了，从这里进来的都会拒绝";
+            notes.push(other_note(owner, Level::Changed, why));
+            Aim::Refuse
+        })));
+    }
+    // 子规则靠口子的名字认是谁，名字不能空着，也不能和别的一样。
+    if name.is_empty() || out.listen.iter().any(|l| *l.name == *name) {
+        let why = "入口指定了子规则，就得有一个不重复的名字，已跳过";
+        notes.push(other_note(owner, Level::Dropped, why));
+        return Err(());
+    }
+    Ok(None)
 }
 
 fn parse_listener_ip(val: Option<&Val>) -> Option<(IpAddr, bool)> {

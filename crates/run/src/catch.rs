@@ -61,7 +61,7 @@ fn is_reachable(ip: IpAddr) -> bool {
 
 impl Catch {
     pub fn new(hub: Arc<Hub>, kind: &str, name: &str, take_names: bool) -> Self {
-        let door = Arc::new(Door { name: name.into(), kind: kind.into(), port: 0 });
+        let door = Arc::new(Door { name: name.into(), kind: kind.into(), port: 0, at: None });
         let questions = Arc::new(Semaphore::new(QUESTIONS));
         let (sessions, busy) = (Arc::default(), JoinSet::new());
         Self { hub, door, take_names, sessions, questions, busy }

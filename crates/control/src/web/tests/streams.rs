@@ -46,6 +46,7 @@ async fn websocket_connections_and_traffic_live_updates() {
             address: "127.0.0.1:0".parse().unwrap(),
             open: false,
             users: Vec::new(),
+            to: None,
         }],
         group: vec![Group {
             name: "代理".into(),

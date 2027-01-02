@@ -16,6 +16,9 @@ use crate::text::{is_ip_literal, split_host_port};
 use crate::yaml::Val;
 use crate::{Level, Note, Place};
 
+/// 保留给文档用的地址。去那里的路写明了拒绝，永远不会真的去问。
+const NOWHERE: &str = "tcp://192.0.2.1:53";
+
 /// 读 Clash 的 `dns` 和顶层 `hosts`，生成 `Names<Aim>`。
 pub(crate) fn parse_dns_and_hosts(
     root: &Val,
@@ -60,6 +63,11 @@ pub(crate) fn parse_dns_and_hosts(
         notes,
     );
     names.ask = reg.parse_list(dns.get("nameserver"), "nameserver", &default_via, false, notes);
+    // 写了，可是一台能用的都没有：拒绝。空着的话会换成系统自带的去查。
+    let wrote = dns.get("nameserver").and_then(Val::as_str_list);
+    if names.ask.is_empty() && wrote.is_some_and(|all| all.iter().any(|s| !s.trim().is_empty())) {
+        names.ask.push(reg.intern(NOWHERE.into(), Aim::Refuse));
+    }
     names.for_lines = reg.parse_list(
         dns.get("proxy-server-nameserver"),
         "proxy-server-nameserver",
@@ -197,23 +205,21 @@ fn parse_dns_server(
             } else if let Some(aim) = resolve_target_aim(p, book, groups) {
                 explicit_via = Some(aim);
             } else {
-                notes.push(dns_note(
-                    section,
-                    Level::Dropped,
-                    "解析服务器指定的线路或线路组不存在，已跳过",
-                ));
-                return None;
+                // 跳过它的话，一台都不剩时会换成系统自带的去查，用户的网络就看得到查了什么。
+                let why = "解析服务器指定的线路或线路组用不了，问它的查询都会拒绝";
+                notes.push(dns_note(section, Level::Changed, why));
+                explicit_via = Some(Aim::Refuse);
             }
         }
     }
     let via = explicit_via.unwrap_or_else(|| default_via.clone());
 
     let lower = addr_part.to_ascii_lowercase();
-    if lower == "system" || lower == "system://" {
+    // 路由器发下来的那几台，就是系统正在用的。
+    if matches!(&*lower, "system" | "system://") || lower.starts_with("dhcp://") {
         return Some(("system".into(), via));
     }
     if lower.starts_with("quic://")
-        || lower.starts_with("dhcp://")
         || lower.starts_with("h3://")
         || lower.starts_with("rcode://")
         || lower.contains("h3=true")
@@ -221,7 +227,7 @@ fn parse_dns_server(
         notes.push(dns_note(
             section,
             Level::Dropped,
-            "暂不支持 quic/dhcp/h3/rcode 类型的解析服务器，已跳过",
+            "暂不支持 quic/h3/rcode 类型的解析服务器，已跳过",
         ));
         return None;
     }

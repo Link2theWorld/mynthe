@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Net, Ports, Secret};
+use crate::{Aim, Net, Ports, Secret};
 
 /// 本机代理端口，SOCKS5 和 HTTP 共用。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +21,9 @@ pub struct Listen {
     /// 写了就要求登录。
     #[serde(default)]
     pub users: Vec<User>,
+    /// 从这里进来的全都送到一处，不看规则，也不看总去向。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Aim>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

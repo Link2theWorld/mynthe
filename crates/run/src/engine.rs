@@ -347,7 +347,8 @@ async fn handle(
     tune(&conn).map_err(intake::BadAsk::Gone)?;
     let at = conn.local_addr().ok();
     let (ask, who) = intake::greet(conn, &listen.users).await?;
-    let door = Door { name: listen.name.clone(), kind: who.kind.into(), port };
+    let (name, kind) = (listen.name.clone(), who.kind.into());
+    let door = Door { name, kind, port, at: Some(listen.address) };
     let (transport, dest) = match &ask {
         Ask::Connect(ask) => (Transport::Tcp, ask.dest.clone()),
         Ask::Datagrams(_) => (Transport::Udp, from.into()),

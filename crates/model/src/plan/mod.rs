@@ -18,6 +18,8 @@ mod serve;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -105,6 +107,8 @@ pub struct Plan {
     pub geo: Geo,
     pub names: Names<To>,
     pub listen: Vec<Listen>,
+    /// 哪些本机口子写明了全都送到哪里，照 `Listen::address` 找。
+    pub ways: HashMap<SocketAddr, To>,
     pub take: Vec<TakeSpec>,
     pub serve: Vec<ServeSpec>,
     pub mesh: Option<MeshSpec>,

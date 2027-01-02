@@ -81,7 +81,13 @@ fn add_doors(text: &[u8], draft: &mut Draft, notes: &mut Vec<Note>, said: &mut V
     let chosen = !listen.is_empty();
     if !chosen {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
-        listen.push(Listen { name: "local".into(), address, open: false, users: Vec::new() });
+        listen.push(Listen {
+            name: "local".into(),
+            address,
+            open: false,
+            users: Vec::new(),
+            to: None,
+        });
     }
     for door in &listen {
         let what = if chosen {

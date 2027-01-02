@@ -241,3 +241,34 @@ fn plain_proxies_are_read() {
     assert_eq!(http.settings, toml::from_str(want).unwrap());
     assert!(socks.settings.is_empty());
 }
+
+/// 解析服务器写明的线路用不了时拒绝。换成系统自带的去查，用户的网络就看得到查了什么。
+#[test]
+fn a_resolver_that_cannot_be_asked_is_not_replaced_by_the_system() {
+    let names = |list: &str| read(&format!("dns: {{enable: true, nameserver: [{list}]}}\n")).names;
+    for list in ["'https://192.0.2.9/dns-query#不支持'", "'192.0.2.9#没有'", "'quic://192.0.2.9'"]
+    {
+        let names = names(list);
+        let asked: Vec<_> = names.server.iter().map(|s| (&*s.name, &s.via)).collect();
+        assert_eq!(asked, [(&*names.ask[0], &Aim::Refuse)], "{list}");
+    }
+    // 别的还在的照用；路由器发下来的就是系统正在用的。
+    let two = names("'192.0.2.9#没有', 192.0.2.10, 'quic://192.0.2.9'");
+    let via: Vec<_> = two.server.iter().map(|s| s.via.clone()).collect();
+    assert_eq!((via, two.ask.len()), (vec![Aim::Refuse, Aim::Direct], 2));
+    assert_eq!(&*names("'dhcp://en0'").server[0].address, "system");
+    // 什么都没写的，才由系统去查。
+    assert!(names("").server.is_empty());
+}
+
+/// 只写了网址、没写类型的规则集也一样：没写线路就照规则走，写错了就不下载。
+#[test]
+fn a_set_without_a_type_is_not_fetched_directly_either() {
+    let set = |name: &str, rest: &str| {
+        format!("  {name}: {{behavior: domain, url: 'https://a.example/{name}'{rest}}}\n")
+    };
+    let text = ["rule-providers:\n".to_owned(), set("甲", ""), set("乙", ", proxy: 没有")];
+    let draft = read(&text.concat());
+    let via: Vec<_> = draft.set.iter().map(|s| s.update.as_ref().unwrap().via.clone()).collect();
+    assert_eq!(via, [None, Some(Aim::Refuse)]);
+}

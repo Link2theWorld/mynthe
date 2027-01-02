@@ -159,7 +159,8 @@ pub(crate) struct Visitors {
 
 impl Visitors {
     pub fn new(hub: Arc<Hub>, spec: &ServeSpec, at: SocketAddr) -> Self {
-        let door = Door { name: spec.name.clone(), kind: spec.kind.clone(), port: at.port() };
+        let door =
+            Door { name: spec.name.clone(), kind: spec.kind.clone(), port: at.port(), at: None };
         let say = if spec.allow_private { Say::Rules } else { Say::Fenced };
         Self { hub, door: Arc::new(door), say }
     }
