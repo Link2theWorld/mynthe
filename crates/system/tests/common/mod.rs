@@ -34,6 +34,11 @@ where
 }
 
 pub fn bring_up_interface(name: &str) {
+    switch_interface(name, true);
+}
+
+/// 打开，或者关停。关停的还在，只是不再收发。
+pub fn switch_interface(name: &str, on: bool) {
     // SAFETY: 标准 AF_INET ioctl 控制套接字。
     let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
     assert!(fd >= 0);
@@ -44,10 +49,12 @@ pub fn bring_up_interface(name: &str) {
     for (dst, &b) in req.ifr_name.iter_mut().zip(name.as_bytes()) {
         *dst = b as libc::c_char;
     }
-    // SAFETY: 传入有效 `ifreq` 查询并置位 `IFF_UP | IFF_RUNNING`。
+    // SAFETY: 传入有效 `ifreq` 查询并改 `IFF_UP | IFF_RUNNING`。
     unsafe {
         assert_eq!(libc::ioctl(fd.as_raw_fd(), libc::SIOCGIFFLAGS as _, &mut req), 0);
-        req.ifr_ifru.ifru_flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
+        let flags = (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
+        let now = req.ifr_ifru.ifru_flags;
+        req.ifr_ifru.ifru_flags = if on { now | flags } else { now & !flags };
         assert_eq!(libc::ioctl(fd.as_raw_fd(), libc::SIOCSIFFLAGS as _, &req), 0);
     }
 }
@@ -132,6 +139,17 @@ impl TestNl {
         let mut linkinfo = Vec::new();
         push_rta(&mut linkinfo, libc::IFLA_INFO_KIND, b"dummy");
         push_rta(&mut buf, libc::IFLA_LINKINFO | 0x8000, &linkinfo);
+        finish_nl(&mut buf);
+        self.send_ack(&buf, seq);
+    }
+
+    pub fn delete_link(&mut self, if_idx: u32) {
+        let seq = self.next_seq();
+        let mut buf = Vec::new();
+        push_nl(&mut buf, libc::RTM_DELLINK, (libc::NLM_F_REQUEST | libc::NLM_F_ACK) as u16, seq);
+        buf.extend_from_slice(&[0; 4]);
+        buf.extend_from_slice(&if_idx.to_ne_bytes());
+        buf.extend_from_slice(&[0; 8]);
         finish_nl(&mut buf);
         self.send_ack(&buf, seq);
     }

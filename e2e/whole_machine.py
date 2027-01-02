@@ -161,6 +161,12 @@ async def main():
     async def polite():
         state["核心"].stop()
 
+    async def lose_card():
+        # 别的程序把虚拟网卡关停、删掉，核心要自己再开一张。
+        run(f"ip link set {CARD} down")
+        await asyncio.sleep(2)
+        run(f"ip link del {CARD}")
+
     async def asleep():
         state["核心"].process.send_signal(signal.SIGSTOP)
         await asyncio.sleep(3)
@@ -177,7 +183,7 @@ async def main():
         state["核心"] = Core()
         # 名字、本来就会直连、出什么事、几秒之内要恢复。
         steps = [("平时", False, nothing, 1), ("换一根网线", False, switch, 4), ("网线拔了两秒再插上", False, blink, 5),
-            ("核心卡住三秒", False, asleep, 5), ("核心被强行结束", not guarded, crash, None), ("核心重新启动", not guarded, again, 4),
+            ("虚拟网卡被关停又被删掉", not guarded, lose_card, 5), ("核心卡住三秒", False, asleep, 5), ("核心被强行结束", not guarded, crash, None), ("核心重新启动", not guarded, again, 4),
             ("核心正常退出", not guarded, polite, None)]
         for name, allowed, change, within in steps:
             bad += await part(name, leaks, allowed, change, seconds, programs, within)

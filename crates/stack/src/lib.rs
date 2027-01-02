@@ -51,6 +51,9 @@ pub trait Packets: Send + Sync {
 
     /// 不再收发，正在等的 `recv` 马上出错回来。丢掉就行的不用写。
     fn close(&self) {}
+
+    /// 看一眼还在不在，不在了正在等的 `recv` 马上出错回来。自己就会知道的不用写。
+    fn check(&self) {}
 }
 
 #[derive(Debug, Clone)]

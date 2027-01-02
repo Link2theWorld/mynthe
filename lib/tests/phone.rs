@@ -33,9 +33,11 @@ fn a_hundred_cores_leave_nothing_behind() {
         assert_eq!(quiet.said.load(SeqCst), said, "收掉以后还在说话");
     };
     round();
-    let before = (descriptors(), threads());
+    let (fds, before) = (descriptors(), threads());
     (0..100).for_each(|_| round());
-    assert_eq!((descriptors(), threads()), before);
+    assert_eq!(descriptors(), fds);
+    // 刚收掉的线程，系统要过一会儿才消掉，会差一两个。每遍漏一个的话，会多出一百个。
+    assert!(threads() < before + 10, "{before} 变成 {}", threads());
 }
 
 /// 从网卡进来的：直连的、走线路的、问域名的，都对；每个往外的套接字都先保护过。

@@ -177,6 +177,13 @@ impl Phone {
         let _ = timeout(LET_GO, gone).await;
     }
 
+    /// 看一眼网卡还在不在。安卓把它关停时什么都不说，界面来说网络变了、来问流量时顺便看。
+    pub fn check_card(&self) {
+        if let Some(card) = self.card() {
+            card.check();
+        }
+    }
+
     /// 系统那边把网卡关了。
     pub(crate) fn card_lost(&self) {
         self.lost.send_replace(true);

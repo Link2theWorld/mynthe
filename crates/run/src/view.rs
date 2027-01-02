@@ -325,6 +325,7 @@ impl Engine {
     pub fn network_told(&self, net: Net) {
         let Some(phone) = &self.hub.exit.phone else { return self.network_changed() };
         let down = net.down;
+        phone.check_card();
         if !phone.set_net(net) {
             return self.clear_names();
         }

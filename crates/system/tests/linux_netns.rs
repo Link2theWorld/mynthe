@@ -11,12 +11,19 @@ mod common;
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream as StdTcp, UdpSocket as StdUdp};
+use std::os::fd::RawFd;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use common::{TestNl, if_index, route_source_ip, run_in_netns, setup_dummy_outlet};
+use common::{
+    TestNl, bring_up_interface, if_index, route_source_ip, run_in_netns, setup_dummy_outlet,
+    switch_interface,
+};
 use model::{Net, Own, Routes, TunSpec};
+use stack::Packets;
+use system::card::{Card, Handle};
 use system::tproxy;
 use system::tun::Tun;
 use tokio::runtime::Runtime;
@@ -237,6 +244,93 @@ fn renew_restores_deleted_routes() {
             route_source_ip("8.8.8.8:53".parse().unwrap()).unwrap(),
             IpAddr::V4(Ipv4Addr::new(198, 18, 0, 1))
         );
+    });
+}
+
+/// 一张开好的真网卡，只有描述符，和安卓上界面交过来的一样。
+fn given(name: &str) -> RawFd {
+    // SAFETY: 路径是以零结尾的文字，`req` 全是数字；开起来的描述符交给调用的人。
+    unsafe {
+        let fd = libc::open(c"/dev/net/tun".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+        assert!(fd >= 0, "{}", io::Error::last_os_error());
+        let mut req: libc::ifreq = std::mem::zeroed();
+        for (to, &from) in req.ifr_name.iter_mut().zip(name.as_bytes()) {
+            *to = from as libc::c_char;
+        }
+        req.ifr_ifru.ifru_flags = (libc::IFF_TUN | libc::IFF_NO_PI) as libc::c_short;
+        assert_eq!(libc::ioctl(fd, libc::TUNSETIFF as _, &req), 0);
+        bring_up_interface(name);
+        fd
+    }
+}
+
+/// 开始收，收到头才回来。
+fn until_it_ends(packets: Arc<dyn Packets>) -> tokio::task::JoinHandle<io::Error> {
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = packets.recv(&mut Vec::new()).await {
+                return e;
+            }
+        }
+    })
+}
+
+/// 系统把交过来的网卡删掉，或者关停（安卓上用户关掉 VPN、别的 VPN 抢走就是这样），都要知道。
+#[test]
+#[ignore = "要管理员身份，在虚拟机里跑，见 scripts/test_linux_system.sh"]
+fn a_given_card_that_goes_away_is_noticed() {
+    run_in_netns(|rt| {
+        rt.block_on(async {
+            for how in ["删掉", "关停，有东西要发", "关停，界面来问"] {
+                let card = Card::new(Handle::take(given("given0"), true), false, true).unwrap();
+                let card = Arc::new(card);
+                let end = until_it_ends(card.clone());
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                card.check();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                assert!(!end.is_finished(), "{how}：好好的就说没了");
+                if how == "删掉" {
+                    TestNl::open().delete_link(if_index("given0"));
+                } else {
+                    switch_interface("given0", false);
+                }
+                match how {
+                    "关停，有东西要发" => {
+                        let mut packet = BytesMut::zeroed(20);
+                        packet[0] = 0x45;
+                        assert!(card.send(&mut vec![packet]).await.is_err());
+                    }
+                    "关停，界面来问" => card.check(),
+                    _ => {}
+                }
+                let end = tokio::time::timeout(Duration::from_secs(1), end).await;
+                println!("{how}：{}", end.unwrap_or_else(|_| panic!("{how}：没发现")).unwrap());
+            }
+        });
+    });
+}
+
+/// 自己开的也一样：网卡没了，网络变化来的时候就停下，好让上面另开一张。
+#[test]
+#[ignore = "要管理员身份，在虚拟机里跑，见 scripts/test_linux_system.sh"]
+fn our_own_card_that_goes_away_is_noticed() {
+    run_in_netns(|rt| {
+        rt.block_on(async {
+            for delete in [true, false] {
+                let tun = Tun::open(&spec("nc_gone", Routes::All)).unwrap();
+                let end = until_it_ends(tun.packets());
+                tun.renew().unwrap();
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                assert!(!end.is_finished(), "好好的就说没了");
+                if delete {
+                    TestNl::open().delete_link(if_index("nc_gone"));
+                } else {
+                    switch_interface("nc_gone", false);
+                }
+                tun.renew().unwrap();
+                tokio::time::timeout(Duration::from_secs(1), end).await.expect("没发现").unwrap();
+            }
+        });
     });
 }
 

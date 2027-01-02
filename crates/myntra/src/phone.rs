@@ -62,6 +62,9 @@ pub async fn call(host: &Arc<Host>, method: &str, params: Option<&RawValue>) -> 
             Ok(Value::Null)
         }
         "traffic.now" => {
+            if let Some(phone) = host.desk.engine().phone() {
+                phone.check_card();
+            }
             let (fast, all) = host.pace();
             Ok(json!({
                 "up": fast.up, "down": fast.down, "totalUp": all.up, "totalDown": all.down,

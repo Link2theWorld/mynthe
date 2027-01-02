@@ -7,6 +7,7 @@
 use std::ffi::CString;
 use std::io;
 use std::net::IpAddr;
+use std::os::fd::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,6 +17,7 @@ use stack::Packets;
 use tokio::sync::Notify;
 use tun_rs::{AsyncDevice, DeviceBuilder, GROTable, VIRTIO_NET_HDR_LEN};
 
+use crate::card::is_shut;
 use crate::tun::TunError;
 use crate::tun::gso::{self, refuse_v6};
 use crate::tun::linux_route::{LinuxRouteState, NetlinkSocket};
@@ -107,6 +109,11 @@ impl PlatformTun {
     }
 
     pub(crate) fn renew(&self) -> Result<(), TunError> {
+        // 网卡被别的程序关停或者删掉了：路由补了也没用。让收包的停下，上面会另开一张。
+        if is_shut(self.io.dev.as_raw_fd()) {
+            self.io.close();
+            return Ok(());
+        }
         let mut guard = lock_unpoison(&self.state);
         if self.plan.is_empty() {
             return Ok(());

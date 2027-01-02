@@ -17,6 +17,8 @@ use tokio::sync::Notify;
 
 use crate::tun::refuse_v6;
 
+/// 等有东西来，也等它出错：网卡被删掉时系统只说“出错”，不说“能读了”。
+const COMES: Interest = Interest::READABLE.add(Interest::ERROR);
 /// 一次最多收几个。
 const AT_ONCE: usize = 64;
 /// iPhone 上每个报文前面的字数，写着是 IPv4 还是 IPv6。
@@ -68,7 +70,7 @@ impl Card {
         never_wait(handle.as_raw_fd())?;
         // SAFETY: 上面刚问过，是开着的。归我们关的只在 `Handle` 丢掉时关，那时已经不在用了；
         // 归系统的，界面答应在我们放手以前不关。
-        let io = unsafe { AsyncFd::register_with_interest(handle, Interest::READABLE) }?;
+        let io = unsafe { AsyncFd::register_with_interest(handle, COMES) }?;
         let (closed, closing, slab) = (AtomicBool::new(false), Notify::new(), Mutex::default());
         Ok(Self { io, marked, has_v6, closed, closing, slab })
     }
@@ -92,7 +94,14 @@ impl Card {
         // SAFETY: `from` 里每一段都指着这次调用期间一直在的内存，系统只读不写。
         match unsafe { libc::writev(self.io.as_raw_fd(), from.as_ptr(), count) } {
             0.. => Ok(()),
-            _ => Err(io::Error::last_os_error()),
+            _ => {
+                let e = io::Error::last_os_error();
+                // 收的那边可能什么都等不到，要叫醒它。
+                if is_gone(&e) {
+                    self.close();
+                }
+                Err(e)
+            }
         }
     }
 
@@ -144,12 +153,18 @@ impl Packets for Card {
                 let mut ready = tokio::select! {
                     biased;
                     () = closing => return Err(io::ErrorKind::BrokenPipe.into()),
-                    ready = self.io.readable() => ready?,
+                    ready = self.io.ready(COMES) => ready?,
                 };
+                let ended = ready.ready().is_read_closed();
                 let mut room = pool::Buf::large();
                 // 只有“没有了”才接着等。别的错都是网卡没了，要马上说出来，不能空转。
-                if let Ok(done) = ready.try_io(|_| self.drain(&mut room, into)) {
-                    done?;
+                match ready.try_io(|_| self.drain(&mut room, into)) {
+                    Ok(done) => done?,
+                    // 系统说那头断了，又什么都读不到：以后也不会有了。
+                    Err(_) if ended && into.is_empty() => {
+                        return Err(io::ErrorKind::UnexpectedEof.into());
+                    }
+                    Err(_) => {}
                 }
             }
             Ok(())
@@ -178,14 +193,46 @@ impl Packets for Card {
         self.closed.store(true, Ordering::Release);
         self.closing.notify_waiters();
     }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn check(&self) {
+        if is_shut(self.io.as_raw_fd()) {
+            self.close();
+        }
+    }
 }
 
-/// 描述符已经没用了。
+/// 网卡已经没用了。
 fn is_gone(e: &io::Error) -> bool {
-    matches!(
-        e.raw_os_error(),
-        Some(libc::EBADF | libc::ENXIO | libc::ENODEV | libc::EIO | libc::EPIPE | libc::ENOTCONN)
-    )
+    let Some(code) = e.raw_os_error() else { return false };
+    // 安卓上用户关掉 VPN、别的 VPN 抢走时，网卡是被关停（`EIO`），删掉的是 `EBADFD`。
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if matches!(code, libc::EIO | libc::EBADFD) {
+        return true;
+    }
+    matches!(code, libc::EBADF | libc::ENXIO | libc::ENODEV | libc::EPIPE | libc::ENOTCONN)
+}
+
+/// 网卡是不是被关停或者删掉了。关停时系统一声不吭：没有东西可读，也不报错，只是不能写了。
+/// 这里只问一句，什么都不发，所以不用为了这件事定时醒来。
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) fn is_shut(fd: RawFd) -> bool {
+    // SAFETY: 全是数字，清零就是一份好的。
+    let mut kind: libc::stat = unsafe { std::mem::zeroed() };
+    // SAFETY: `kind` 可写，描述符不对时报错。
+    let known = unsafe { libc::fstat(fd, &raw mut kind) } == 0;
+    // 真网卡是字符设备，随时都能写。别的东西写不进去，可能只是那头忙不过来，不能算。
+    // 直接写数字：32 位的安卓上，系统库给的那两个和这里宽窄不一样。
+    if !known || kind.st_mode & 0o17_0000 != 0o2_0000 {
+        return false;
+    }
+    let mut ask = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
+    // SAFETY: 只有这一个，可写；不等，马上回来。
+    match unsafe { libc::poll(&raw mut ask, 1, 0) } {
+        0 => true,
+        1.. => ask.revents & libc::POLLOUT == 0,
+        _ => false,
+    }
 }
 
 /// 没有东西时马上回来，不许卡住。
@@ -295,6 +342,15 @@ mod tests {
         assert!(timeout(Duration::from_secs(1), waiting).await.unwrap().unwrap().is_err());
         assert!(card.recv(&mut Vec::new()).await.is_err());
         assert!(card.send(&mut vec![v4(20)]).await.is_err());
+        drop(Handle::take(b, true));
+
+        let (a, b) = pair().unwrap();
+        let card = Card::new(Handle::take(a, true), false, true).unwrap();
+        // SAFETY: 只断开，不关描述符。
+        unsafe { libc::shutdown(a, libc::SHUT_RDWR) };
+        let mut got = Vec::new();
+        let end = timeout(Duration::from_secs(1), card.recv(&mut got)).await;
+        assert!(end.expect("一直在等，或者在空转").is_err());
         drop(Handle::take(b, true));
     }
 
