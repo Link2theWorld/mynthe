@@ -484,14 +484,11 @@ impl Datagrams for Direct {
 /// 开一个给外面的人来连的 UDP 口子。
 #[cfg(feature = "server")]
 pub(crate) fn listen(at: SocketAddr) -> io::Result<UdpSocket> {
-    let socket = std::net::UdpSocket::bind(at)?;
-    socket.set_nonblocking(true)?;
-    let socket = UdpSocket::from_std(socket)?;
-    let about = socket2::SockRef::from(&socket);
+    let socket = crate::ports::claim(at, socket2::Type::DGRAM)?;
     // 系统有上限，设不到这么大也没关系。
-    let _ = about.set_recv_buffer_size(crate::dial::UDP_BUFFER);
-    let _ = about.set_send_buffer_size(crate::dial::UDP_BUFFER);
-    Ok(socket)
+    let _ = socket.set_recv_buffer_size(crate::dial::UDP_BUFFER);
+    let _ = socket.set_send_buffer_size(crate::dial::UDP_BUFFER);
+    UdpSocket::from_std(socket.into())
 }
 
 /// 收一个包。有包了才借缓冲，空闲的口子不占内存。

@@ -84,13 +84,16 @@ async fn a_port_can_move_to_another_address() {
         let at: SocketAddr = format!("{ip}:{port}").parse().unwrap();
         engine.apply(plan(&(by("通") + &guarded(at)))).await.unwrap();
         assert_eq!(engine.addresses(), [at]);
-        let here = if at.is_ipv4() { "127.0.0.1" } else { "::1" };
-        let mut conn = TcpStream::connect((here, port)).await.unwrap();
-        // 不带密码的，一直都不让进。
-        conn.write_all(&[5, 1, 0]).await.unwrap();
-        let mut answer = [0; 2];
-        conn.read_exact(&mut answer).await.unwrap();
-        assert_eq!(answer, [5, 0xff], "{at}");
+        // 写 `::` 的，哪个系统上都是两种地址都收。
+        let here = [("127.0.0.1", ip != "[::1]"), ("::1", at.is_ipv6())];
+        for (here, _) in here.into_iter().filter(|(_, heard)| *heard) {
+            let mut conn = TcpStream::connect((here, port)).await.unwrap();
+            // 不带密码的，一直都不让进。
+            conn.write_all(&[5, 1, 0]).await.unwrap();
+            let mut answer = [0; 2];
+            conn.read_exact(&mut answer).await.unwrap();
+            assert_eq!(answer, [5, 0xff], "{here} → {at}");
+        }
     }
     engine.stop().await;
 }

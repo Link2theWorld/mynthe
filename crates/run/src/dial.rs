@@ -116,7 +116,20 @@ impl Dial for Dialer {
         #[cfg(unix)]
         return Box::pin(async move {
             let kind = if to.is_ipv4() { Protocol::ICMPV4 } else { Protocol::ICMPV6 };
-            let open = |how| self.socket(SocketAddr::new(to, 0), how, kind);
+            let open = |how| {
+                let socket = self.socket(SocketAddr::new(to, 0), how, kind);
+                // 普通的开不了才来开原始的。这个也不许，就是真的没有权限。
+                if let (Type::RAW, Err(e)) = (how, &socket)
+                    && e.kind() == io::ErrorKind::PermissionDenied
+                {
+                    // 只说一次：有人一直 ping 的话，日志就满了。
+                    static TOLD: std::sync::Once = std::sync::Once::new();
+                    TOLD.call_once(|| {
+                        tracing::warn!("直连的 ping 不会有回音：{e}。给程序加上 CAP_NET_RAW 就行");
+                    });
+                }
+                socket
+            };
             system::echo::ask(open, to, ask).await
         });
         #[cfg(windows)]

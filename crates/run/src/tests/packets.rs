@@ -1,9 +1,11 @@
 //! 数据报：来回、共用通道、换一条线路传、不许偷偷直连。
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use model::{Aim, Dest};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::timeout;
 
@@ -47,6 +49,33 @@ async fn datagrams_round_trip() {
     assert_eq!(dial.0.load(Ordering::SeqCst), 0);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(engine.flows().is_empty());
+    engine.stop().await;
+}
+
+/// 两种地址都收的口子，程序从哪种地址连进来，就给它开哪种地址的 UDP 口子。
+#[tokio::test]
+async fn a_door_for_both_kinds_of_address_carries_datagrams() {
+    let (engine, _) = engine(
+        "[send]\nall = {line=\"通\"}\n[[listen]]\naddress=\"[::]:0\"\nopen=true\n\
+         users=[{name=\"a\", password=\"b\"}]",
+    )
+    .await;
+    let here: [IpAddr; 2] = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()];
+    for here in here {
+        let mut control = TcpStream::connect((here, gate(&engine).port())).await.unwrap();
+        // 登录，再要一个 UDP 口子。
+        control.write_all(&[5, 1, 2, 1, 1, b'a', 1, b'b']).await.unwrap();
+        control.write_all(&[5, 3, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+        let mut answer = [0; 8];
+        control.read_exact(&mut answer).await.unwrap();
+        let kind = if here.is_ipv4() { 1 } else { 4 };
+        assert_eq!(answer, [5, 2, 1, 0, 5, 0, 0, kind], "{here}");
+        let mut at = vec![0; if here.is_ipv4() { 4 } else { 16 }];
+        control.read_exact(&mut at).await.unwrap();
+        let app = UdpSocket::bind((here, 0)).await.unwrap();
+        app.connect((here, control.read_u16().await.unwrap())).await.unwrap();
+        assert!(echo(&app, "a.example:53", b"hi").await, "{here}");
+    }
     engine.stop().await;
 }
 

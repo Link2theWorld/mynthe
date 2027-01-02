@@ -104,8 +104,9 @@ fn address(kind: u8, data: &[u8]) -> Option<Dest> {
 
 impl Associate {
     /// 程序是从哪个地址连进来的。收数据报的口子要开在同一个地址上，它才找得到。
+    /// 两种地址都收的口子把 IPv4 的写成 `::ffff:1.2.3.4`，要换回平常的写法，程序才认得。
     pub fn gate(&self) -> io::Result<IpAddr> {
-        self.conn.local_addr().map(|a| a.ip())
+        self.conn.local_addr().map(|a| a.ip().to_canonical())
     }
 
     /// 收数据报的口子开好了，把地址告诉程序。

@@ -30,8 +30,11 @@ LAYERS = {
 }
 # 只有拨号口能往外建连接。
 DIALS = re.compile(r"TcpStream::connect|TcpSocket::|UdpSocket::bind|UdpSocket::from_std|Socket::new\(|net::lookup_host|ToSocketAddrs")
-# udp.rs 里开的是给本机程序用的口子，pings.rs 里的只听 ping、回给来问的那台设备，都不往外连。
-DIAL_HERE = {"crates/run/src/dial.rs", "crates/run/src/udp.rs", "crates/system/src/tproxy/pings.rs"}
+# ports.rs、udp.rs 里开的是等别人来连的口子，pings.rs 里的只听 ping、回给来问的那台设备，都不往外连。
+DIAL_HERE = {
+    "crates/run/src/dial.rs", "crates/run/src/ports.rs", "crates/run/src/udp.rs",
+    "crates/system/src/tproxy/pings.rs",
+}
 # 放开“不许崩溃”“不许 unsafe”的地方要在这里登记，并在文件里写明理由。
 ALLOWED = {
     "crates/hello/build.rs": {"clippy::unwrap_used", "clippy::expect_used"},

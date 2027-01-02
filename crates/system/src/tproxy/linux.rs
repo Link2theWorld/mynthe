@@ -268,8 +268,9 @@ fn set_int_opt(
 fn enable_transparent(fd: RawFd, addr: SocketAddr) -> io::Result<()> {
     if addr.is_ipv6() {
         set_int_opt(fd, libc::SOL_IPV6, libc::IPV6_TRANSPARENT, 1)?;
-        // 监听 [::] 双栈时顺带打开 IPv4 透明标志（若内核设了 IPV6_V6ONLY 失败也无妨）。
+        // 监听 [::] 就是两种地址都收，不看系统的 `bindv6only` 怎么配；再打开 IPv4 透明标志。
         if addr.ip().is_unspecified() {
+            set_int_opt(fd, libc::SOL_IPV6, libc::IPV6_V6ONLY, 0)?;
             let _ = set_int_opt(fd, libc::SOL_IP, libc::IP_TRANSPARENT, 1);
         }
     } else {

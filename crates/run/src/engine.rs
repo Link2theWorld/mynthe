@@ -369,7 +369,7 @@ async fn handle(
 ) -> Result<(), Trouble> {
     let watch = Stopwatch::new();
     tune(&conn).map_err(intake::BadAsk::Gone)?;
-    let at = conn.local_addr().ok();
+    let at = conn.local_addr().ok().map(plain);
     let (ask, who) = intake::greet(conn, &listen.users).await?;
     let (name, kind) = (listen.name.clone(), who.kind.into());
     let door = Door { name, kind, port, at: Some(listen.address) };
